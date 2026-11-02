@@ -91,6 +91,8 @@
     var PANIC_TITLE_MUTED = "All outputs muted: the audio gate is closed. " +
         "To play again, use OPEN GATE in the Audio Gate section.";
     var PANIC_TITLE_ABORT = "Emergency mute all outputs (or abort measurement)";
+    // No answer to MUTE within this time counts as a failed mute (F-439 W1).
+    var MUTE_TIMEOUT_MS = 10000;
 
     // -- Helpers --
 
@@ -585,6 +587,19 @@
         setTimeout(function () { btn.classList.remove("error"); }, 1500);
     }
 
+    // F-439 W1: tell the gate banner (gate-banner.js) how a mute went.
+    function reportMute(ok) {
+        document.dispatchEvent(new CustomEvent("pi-audio-mute",
+            { detail: { ok: ok } }));
+    }
+
+    function muteFailed() {
+        flashPanicError();
+        reportMute(false);
+        gateState = "unknown";  // never MUTED after a failed mute
+        updatePanicButton();
+    }
+
     function onPanicClick() {
         if (isMeasuring) {
             // Abort measurement
@@ -597,13 +612,19 @@
             if (gateSection) gateSection.scrollIntoView({ block: "start" });
         } else {
             // Mute = close the gate, no confirmation (also when unknown).
-            fetch("/api/v1/audio/mute", { method: "POST" })
+            // F-439 W1: any failure (502 close_gate_failed / mute_unverified,
+            // network error, timeout) leaves MUTE and the MUTE FAILED banner.
+            var ctl = new AbortController();
+            var timer = setTimeout(function () { ctl.abort(); }, MUTE_TIMEOUT_MS);
+            fetch("/api/v1/audio/mute", { method: "POST", signal: ctl.signal })
                 .then(function (res) {
-                    if (!res.ok) { flashPanicError(); return; }
+                    clearTimeout(timer);
+                    if (!res.ok) { muteFailed(); return; }
+                    reportMute(true);
                     gateState = "closed";
                     updatePanicButton();
                 })
-                .catch(function () { flashPanicError(); });
+                .catch(function () { clearTimeout(timer); muteFailed(); });
         }
     }
 

@@ -257,14 +257,46 @@
                     gateOpen = false;
                     updateGateUI();
                     setStatus("gate-status", "Gate closed", "c-safe");
+                    reportMute(true);
                 } else {
-                    setStatus("gate-status", "Error: " + (data.detail || "unknown"), "c-danger");
+                    closeGateFailed(data);
                 }
             })
-            .catch(function (err) {
-                setStatus("gate-status", "Request failed: " + err.message, "c-danger");
-                if (closeBtn) closeBtn.disabled = false;
+            .catch(function () {
+                closeGateFailed(null);
             });
+    }
+
+    // F-439 W3 (UX 16265b4e): failure text keyed by the error code.  The
+    // button stays usable, because the text says to press it again.
+    var CLOSE_RETRY = " Press Close Gate or MUTE again. If it fails again, " +
+        "turn the amps off.";
+
+    function closeGateFailed(data) {
+        var text;
+        if (data && data.error === "mute_unverified") {
+            var zeroed = data.zeroed || [];
+            var open = (data.channels || []).filter(function (ch) {
+                return zeroed.indexOf(ch) < 0;
+            });
+            text = "Close Gate FAILED: could not confirm all outputs at zero" +
+                (open.length ? " (not confirmed: " + open.join(", ") + ")" : "") +
+                "." + CLOSE_RETRY;
+        } else {
+            // close_gate_failed, any other error, or no answer at all
+            text = "Close Gate FAILED: gate could not be closed. Outputs may " +
+                "still be live." + CLOSE_RETRY;
+        }
+        setStatus("gate-status", text, "c-danger");
+        var closeBtn = document.getElementById("gate-close-btn");
+        if (closeBtn) closeBtn.disabled = false;
+        reportMute(false);
+    }
+
+    function reportMute(ok) {
+        // gate-banner.js shows MUTE FAILED until a mute succeeds (W1/W2)
+        document.dispatchEvent(new CustomEvent("pi-audio-mute",
+            { detail: { ok: ok } }));
     }
 
     // -- Event binding --

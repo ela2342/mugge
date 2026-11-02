@@ -20,6 +20,12 @@
     var API = "/api/v1/speakers";
     var MAX_CHANNELS = 8; // USBStreamer 8-ch limit
 
+    // F-439 W4 (UX 695b493d): activation stopped because the mute failed.
+    var MUTE_FAILED_TEXT = "Not activated: outputs could not be confirmed " +
+        "muted, so the profile was NOT applied. The previous profile is still " +
+        "active. Some outputs may already be silent, others may still be " +
+        "live. Press MUTE, then try again. If MUTE fails, turn the amps off.";
+
     // Valid values for form selects (must match backend validation).
     var VALID_TYPES = ["bandpass", "horn", "open-baffle", "ported", "sealed", "transmission-line"];
     var VALID_ROLES = ["fullrange", "satellite", "subwoofer"];
@@ -1053,6 +1059,9 @@
                         activateBtn.disabled = false;
                         if (resp.body.activated) {
                             setDetailStatus("Activated: " + (resp.body.display_name || name), "c-safe");
+                        } else if (resp.body.error === "mute_failed") {
+                            // F-439 W4 (UX 695b493d): nothing was applied.
+                            setDetailStatus(MUTE_FAILED_TEXT, "c-danger");
                         } else {
                             var errMsg = resp.body.detail || resp.body.error || "Activation failed";
                             setDetailStatus("Error: " + errMsg, "c-danger");

@@ -20,8 +20,9 @@ the re-read narrows it and the close zeroes the gains.  US-159 D1
 
 MUTE (``mute_all``, F-439 B1, Arch 2aee0f77 + AE e5933338): GM's close
 zeroes only its fixed 8 names, so after the close every ``gain_*`` on
-the convolver is zeroed here and read back.  Only an all-zero read-back
-with a closed gate is a mute; anything else sets the ``mute_unverified``
+the convolver (pw-dump plus pw-cli enum-params, addendum e5d95d8b A1) is
+zeroed here and read back with one enum-params call (A2).  Only an
+all-zero read-back with a closed gate is a mute; anything else sets the ``mute_unverified``
 latch, and the status bar shows the gate as unknown, never MUTED.
 """
 
@@ -121,10 +122,11 @@ def clear_mute_unverified() -> None:
 
 
 async def _discover_gains() -> tuple[Optional[int], list[str], str]:
-    """Convolver id and every gain_* name from pw-dump and pw-cli.
+    """Convolver id and every gain_* name, from pw-dump and pw-cli (A1).
 
-    No fallback to a fixed list: no convolver or no names is an empty
-    list, which the caller reports as unverified.
+    N = the pw-dump names plus the ``enum-params`` names.  No fallback to
+    a fixed list.  ``problem`` is set (the mute is unverified) if pw-dump
+    fails, there is no convolver, ``enum-params`` fails, or N is empty.
     """
     pw_data = await pw_helpers.pw_dump()
     if pw_data is None:
@@ -132,16 +134,44 @@ async def _discover_gains() -> tuple[Optional[int], list[str], str]:
     node_id, params = pw_helpers.find_convolver_node(pw_data)
     if node_id is None:
         return None, [], "convolver not found"
-    names = {n for n in params if n.startswith("gain_")}
-    names.update(await pw_helpers.read_gain_names(node_id) or [])
-    if not names:
-        return node_id, [], "no gain_* params on the convolver"
-    return node_id, sorted(names), ""
+    from_dump = {n for n in params if n.startswith("gain_")}
+    from_enum = await pw_helpers.read_gain_mults(node_id)
+    problem = ""
+    if from_enum is None:
+        problem = "pw-cli enum-params failed at discovery"
+        from_enum = {}
+    else:
+        for name in sorted(from_dump - from_enum.keys()):
+            log.warning("Mute: %s is in pw-dump but not in enum-params", name)
+        for name in sorted(from_enum.keys() - from_dump):
+            log.warning("Mute: %s is in enum-params but not in pw-dump", name)
+    names = sorted(from_dump | from_enum.keys())
+    if not names and not problem:
+        problem = "no gain_* params on the convolver"
+    return node_id, names, problem
+
+
+def _verify(names: list[str],
+            mults: Optional[dict[str, Optional[float]]]) -> dict[str, str]:
+    """Read-back check (A2): channel -> why it is not confirmed at 0.
+
+    Every name in ``names`` must read exactly 0.0, and any other gain_*
+    in the read-back must read 0.0 too.
+    """
+    if mults is None:
+        return {name: "read-back failed" for name in names}
+    bad = {}
+    for name in sorted(set(names) | mults.keys()):
+        if name not in mults:
+            bad[name] = "missing"
+        elif mults[name] is None:
+            bad[name] = "unparsable"
+        elif mults[name] != 0.0:
+            bad[name] = f"reads {mults[name]!r}"
+    return bad
 
 
 async def _mute_all() -> MuteResult:
-    from .venue_routes import MOCK_MODE  # the mock GM has no PipeWire
-
     close_error = ""
     try:
         await close_gate()
@@ -149,28 +179,24 @@ async def _mute_all() -> MuteResult:
         close_error = f"close_gate: {type(exc).__name__}: {exc}"
         log.error("Mute: %s; zeroing anyway", close_error)
 
-    if MOCK_MODE:
-        if close_error:
-            return MuteResult(False, CLOSE_GATE_FAILED, detail=close_error)
-        return MuteResult(True)
-
     node_id, names, problem = await _discover_gains()
-    zeroed = []
-    unconfirmed = []
-    for name in names:
-        if (await guarded_set_mult(node_id, name, 0.0)).ok:
-            zeroed.append(name)
-    for name in names:
-        if await pw_helpers.read_mult(node_id, name) != 0.0:
-            unconfirmed.append(name)
-    if unconfirmed:
-        problem = "not confirmed at 0: " + ", ".join(unconfirmed)
+    bad: dict[str, str] = {}
+    if node_id is not None:
+        for name in names:
+            if not (await guarded_set_mult(node_id, name, 0.0)).ok:
+                log.error("Mute: writing %s = 0 failed", name)
+        bad = _verify(names, await pw_helpers.read_gain_mults(node_id))
+    zeroed = tuple(n for n in names if n not in bad)
+    if bad:
+        bad_text = "not confirmed at 0: " + ", ".join(
+            f"{n} ({why})" for n, why in bad.items())
+        problem = "; ".join(p for p in (problem, bad_text) if p)
 
     error = (CLOSE_GATE_FAILED if close_error else
              MUTE_UNVERIFIED if problem else None)
     if error is None:
-        return MuteResult(True, zeroed=tuple(zeroed))
-    return MuteResult(False, error, tuple(unconfirmed), tuple(zeroed),
+        return MuteResult(True, zeroed=zeroed)
+    return MuteResult(False, error, tuple(bad), zeroed,
                       "; ".join(d for d in (close_error, problem) if d))
 
 
@@ -178,9 +204,23 @@ async def mute_all() -> MuteResult:
     """MUTE: close the gate, zero every gain_* and read them all back.
 
     Every step runs even if an earlier one failed.  The result is ok only
-    if the gate closed and every discovered gain reads exactly 0.
+    if the gate closed and the read-back shows every gain_* at exactly 0.
+    ``zeroed`` lists the gains confirmed at 0, ``channels`` the others.
+
+    MOCK_MODE (A5): the mock GM has no PipeWire, so only the gate is
+    closed and the latch is left alone.
     """
     global _mute_unverified
+    from .venue_routes import MOCK_MODE
+
+    if MOCK_MODE:
+        try:
+            await close_gate()
+        except Exception as exc:  # noqa: BLE001
+            return MuteResult(False, CLOSE_GATE_FAILED,
+                              detail=f"close_gate: {type(exc).__name__}: {exc}")
+        return MuteResult(True)
+
     result = await _mute_all()
     _mute_unverified = not result.ok
     if result.ok:

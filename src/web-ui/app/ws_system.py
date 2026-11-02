@@ -53,6 +53,7 @@ async def ws_system(
                     "state", "open" if data["gate"].get("gate_open") else "closed")
                 if gain_guard.mute_unverified():
                     data["gate"].update(state="unknown", gate_open=False)
+                data["gate"]["mute_unverified"] = gain_guard.mute_unverified()
                 data["is_muted"] = data["gate"]["state"] == "closed"
                 data["thermal_limiter"] = _thermal_limiter_section(ws.app)
                 await ws.send_text(json.dumps(data))
@@ -90,9 +91,12 @@ def _gate_section(cdsp_col) -> dict:
     ``state`` is ``open``/``closed``/``unknown`` (F-439): ``unknown`` when
     GM is unreachable, the last reading is stale, or the last mute was not
     verified.  ``gate_open`` is True only for a fresh open reading.
+    ``mute_unverified`` is the latch itself, so the banner can tell a
+    failed mute from an unreachable GM (UX 16265b4e W2).
     """
     state = cdsp_col.gate_state() if cdsp_col else "unknown"
-    if gain_guard.mute_unverified():
+    latched = gain_guard.mute_unverified()
+    if latched:
         state = "unknown"  # a failed mute never reads MUTED (Arch R3)
     gm_state = cdsp_col.get_gm_state() if cdsp_col else None
     if gm_state:
@@ -101,9 +105,10 @@ def _gate_section(cdsp_col) -> dict:
             "venue": gm_state.get("persisted_venue"),
             "venue_loaded": gm_state.get("venue_loaded", False),
             "state": state,
+            "mute_unverified": latched,
         }
     return {"gate_open": False, "venue": None, "venue_loaded": False,
-            "state": state}
+            "state": state, "mute_unverified": latched}
 
 
 def _build_system_snapshot(app) -> dict:

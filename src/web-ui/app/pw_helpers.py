@@ -9,7 +9,7 @@ Functions:
     find_convolver_node() — Find the convolver capture node ID.
     find_gain_node()  — Find a gain node's Mult from the convolver params.
     read_mult()       — Read Mult via pw-cli enum-params (fallback).
-    read_gain_names() — The gain_* names in pw-cli enum-params (F-439 B1).
+    read_gain_mults() — Every gain_* Mult from one pw-cli enum-params (F-439).
     validate_mult()   — G3 check for a Mult value (finite, 0..1, no subnormal).
     set_mult()        — Set a gain node's Mult value via ``pw-cli``.
                         Only ``gain_guard.guarded_set_mult`` may call it.
@@ -281,20 +281,51 @@ def _parse_mult_from_enum(text: str, node_name: str | None = None) -> float | No
     return None
 
 
-_RE_ENUM_GAIN_NAME = re.compile(r'String\s+"(gain_\w+):Mult"')
+_RE_ENUM_GAIN_KEY = re.compile(r'String\s+"(gain_[A-Za-z0-9_]+):Mult"')
+_RE_ENUM_FLOAT = re.compile(r'Float\s+(\S+)')
 
 
-async def read_gain_names(node_id: int) -> list[str] | None:
-    """The ``gain_*`` names on the convolver per ``pw-cli enum-params``.
+def parse_gain_mults(text: str) -> dict[str, float | None]:
+    """Every ``gain_*:Mult`` in pw-cli enum-params Props output.
 
-    Second discovery source next to pw-dump (F-057: pw-dump can leave a
-    gain param out).  Returns None if pw-cli fails.
+    F-439 A2 (AE c9fce2ee): the value comes only from the line directly
+    after the exact ``String "<name>:Mult"`` key.  None (unparsable) if
+    that line is not a Float, the value is not finite, or the key shows
+    up twice with different values.
+    """
+    lines = [line.strip() for line in text.splitlines()]
+    mults: dict[str, float | None] = {}
+    for i, line in enumerate(lines):
+        key = _RE_ENUM_GAIN_KEY.fullmatch(line)
+        if key is None:
+            continue
+        name = key.group(1)
+        value = None
+        m = _RE_ENUM_FLOAT.fullmatch(lines[i + 1]) if i + 1 < len(lines) else None
+        if m is not None:
+            try:
+                value = float(m.group(1))
+            except ValueError:
+                value = None
+            if value is not None and not math.isfinite(value):
+                value = None
+        if name in mults and mults[name] != value:
+            value = None
+        mults[name] = value
+    return mults
+
+
+async def read_gain_mults(node_id: int) -> dict[str, float | None] | None:
+    """One ``pw-cli enum-params`` call: every ``gain_*`` name and its Mult.
+
+    Used by ``gain_guard.mute_all`` for discovery (F-057: pw-dump can leave
+    a gain param out) and for the read-back.  Returns None if pw-cli
+    fails or times out.
     """
     result = await asyncio.to_thread(_read_mult_sync, node_id)
     if result is None or result.returncode != 0:
         return None
-    text = result.stdout.decode("utf-8", errors="replace")
-    return sorted(set(_RE_ENUM_GAIN_NAME.findall(text)))
+    return parse_gain_mults(result.stdout.decode("utf-8", errors="replace"))
 
 
 # D-009: gain Mult must never exceed 1.0 (0 dB).

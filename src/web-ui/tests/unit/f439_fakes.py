@@ -16,8 +16,11 @@ repro tests run unchanged on both.
 
 FakeGM's close zeroes only GM's fixed 8 names (watchdog.rs
 GAIN_PARAM_NAMES), like the real CloseGate; N-way gains (F-439 B1) stay.
-FakePipeWire can also hide the convolver, leave names out of pw-dump,
-fail writes or ignore them, for the mute_all failure paths.
+FakePipeWire can also hide the convolver, leave names out of pw-dump or
+enum-params, fail writes or ignore them, fail or rewrite an enum-params
+call, for the mute_all failure paths.  Its enum-params text has the shape
+of the real Pi output (PR63 session log 7b065085 l.579-647):
+Reload/Bool pairs, then Control/Mult/Add triples, Float printed as %f.
 ``three_way_gains`` names the gains of a 3-way convolver from the
 generator itself (Arch 2aee0f77 R4: no hand-typed list).
 """
@@ -45,9 +48,11 @@ _REPO = Path(__file__).resolve().parents[4]
 THREE_WAY_PROFILE = "workshop-c3d-elf-3way"
 
 
-def three_way_gains(mult: float = 0.001) -> dict[str, float]:
-    """Every gain_* of the generated 3-way conf (6 speaker + 4 monitor), at ``mult``.
+def three_way_gains() -> dict[str, float]:
+    """Every gain_* of the generated 3-way conf (6 speaker + 4 monitor).
 
+    Each gets a distinct non-zero Mult (QE 86666782 C2), so a gain that
+    keeps its value is told apart from one that got another's value.
     validate=False: only the names are needed, and the workshop profile
     does not pass D-029 headroom validation.
     """
@@ -58,7 +63,7 @@ def three_way_gains(mult: float = 0.001) -> dict[str, float]:
         THREE_WAY_PROFILE, profiles_dir=str(speakers / "profiles"),
         identities_dir=str(speakers / "identities"), validate=False)
     names = sorted(set(re.findall(r"name\s*=\s*(gain_\w+)", conf)))
-    return dict.fromkeys(names, mult)
+    return {name: round(0.001 * (i + 1), 6) for i, name in enumerate(names)}
 
 
 class FakePipeWire:
@@ -75,12 +80,42 @@ class FakePipeWire:
         self.dump_omits: set[str] = set()  # names pw-dump leaves out
         self.fail_writes: set[str] = set()  # pw-cli s exits 1 for these
         self.stuck: set[str] = set()  # pw-cli s ok, value unchanged
+        self.enum_omits: set[str] = set()  # names enum-params leaves out
+        self.enum_fail: set[int] = set()  # enum-params call numbers that exit 1
+        self.enum_raw: dict[str, str] = {}  # name -> raw text on its Float line
+        self.on_enum = None  # callable(call number) run before an enum answer
+        self.enum_count = 0
 
     def zero_all(self) -> None:
         """What GM's close_gate does to the gains: its fixed 8 only."""
         for name in GAIN_NAMES:
             if name in self.mults:
                 self.mults[name] = 0.0
+
+    def enum_text(self) -> str:
+        """``pw-cli enum-params <id> Props`` output for the current table."""
+        names = [n for n in self.mults if n not in self.enum_omits]
+        lines = [
+            "  Object: size 344, type Spa:Pod:Object:Param:Props (262146), "
+            "id Spa:Enum:ParamId:Props (2)",
+            "    Prop: key Spa:Pod:Object:Param:Props:volume (65539), "
+            "flags 00000000",
+            "      Float 1.000000",
+            "  Object: size 1496, type Spa:Pod:Object:Param:Props (262146), "
+            "id Spa:Enum:ParamId:Props (2)",
+            "    Prop: key Spa:Pod:Object:Param:Props:params (524289), "
+            "flags 00000000",
+            "      Struct: size 1472",
+        ]
+        for name in names:
+            lines += [f'        String "conv_{name[5:]}:Reload"',
+                      "        Bool false"]
+        for name in names:
+            raw = self.enum_raw.get(name, f"{self.mults[name]:f}")
+            lines += [f'        String "{name}:Control"', "        Float 0.000000",
+                      f'        String "{name}:Mult"', f"        Float {raw}",
+                      f'        String "{name}:Add"', "        Float 0.000000"]
+        return "\n".join(lines) + "\n"
 
     def nonzero_writes(self) -> list[tuple[str, str]]:
         return [(n, v) for n, v in self.writes if float(v) != 0.0]  # nan != 0
@@ -110,11 +145,13 @@ class FakePipeWire:
             }]
             return self._done(args, json.dumps(dump), kwargs)
         if args[:2] == ["pw-cli", "enum-params"] and args[3:] == ["Props"]:
-            lines = []
-            for name, mult in self.mults.items():
-                lines.append(f'      String "{name}:Mult"')
-                lines.append(f"      Float {mult:f}")
-            return self._done(args, "\n".join(lines) + "\n", kwargs)
+            call = self.enum_count
+            self.enum_count += 1
+            if self.on_enum:
+                self.on_enum(call)
+            if call in self.enum_fail:
+                return self._done(args, "", kwargs, returncode=1)
+            return self._done(args, self.enum_text(), kwargs)
         if args[:2] == ["pw-cli", "s"] and args[3] == "Props":
             m = _SET_RE.search(args[4])
             assert m, f"unparsed pw-cli s payload: {args[4]!r}"
@@ -135,6 +172,10 @@ class FakeGM:
 
     def __init__(self, gate: str = "open", pw: FakePipeWire | None = None):
         self.gate = gate
+        # After open_gate, get_gate answers this way: "normal", "no_key"
+        # (no gate_open in the reply) or "error" (ok false).  M11.
+        self.get_gate_after_open = "normal"
+        self._opened = False
         self.pw = pw  # close_gate zeroes its gains, like GM
         self.commands: list[str] = []
         self._release = threading.Event()
@@ -177,7 +218,14 @@ class FakeGM:
             return base
         if cmd == "open_gate":
             self.gate = "open"
+            self._opened = True
             return base
+        if cmd == "get_gate" and self._opened:
+            if self.get_gate_after_open == "no_key":
+                return {**base, "has_pending_gains": False, "venue": "test"}
+            if self.get_gate_after_open == "error":
+                return {"type": "response", "cmd": cmd, "ok": False,
+                        "error": "internal error"}
         if cmd in ("get_gate", "get_state"):
             return {**base, "gate_open": self.gate == "open",
                     "has_pending_gains": False, "venue": "test"}

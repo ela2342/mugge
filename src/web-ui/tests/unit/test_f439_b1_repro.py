@@ -26,7 +26,7 @@ from .test_speaker_routes import _patch_pw_gen, activate_dir  # noqa: F401
 
 @pytest.fixture()
 def fake_pw(monkeypatch):
-    """A 3-way convolver: 6 speaker + 4 monitor gains, all non-zero."""
+    """A 3-way convolver: 6 speaker + 4 monitor gains, distinct, non-zero."""
     pw = FakePipeWire()
     pw.mults = three_way_gains()
     monkeypatch.setattr(pw_helpers, "subprocess", types.SimpleNamespace(
@@ -50,11 +50,12 @@ def _live(mults: dict) -> dict:
 
 
 def test_three_way_fake_shape(fake_pw):
-    """The fake is what R4 asks for: 10 generated names, 6 beyond GM's 8."""
+    """R4 + QE C2: 10 generated names, 6 beyond GM's 8, distinct non-zero."""
     names = set(fake_pw.mults)
     assert len(names) == 10, sorted(names)
     assert len(names - set(GAIN_NAMES)) == 6, sorted(names - set(GAIN_NAMES))
     assert all(m != 0.0 for m in fake_pw.mults.values())
+    assert len(set(fake_pw.mults.values())) == 10
 
 
 @pytest.mark.parametrize("route", [
