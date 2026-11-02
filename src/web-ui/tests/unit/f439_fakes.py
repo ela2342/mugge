@@ -13,6 +13,13 @@ gate modes: ``open``, ``closed``, ``error`` (ok false) and ``silent``
 
 Both work against the code at base ff55d0c8 and at the fix, so the defect
 repro tests run unchanged on both.
+
+FakeGM's close zeroes only GM's fixed 8 names (watchdog.rs
+GAIN_PARAM_NAMES), like the real CloseGate; N-way gains (F-439 B1) stay.
+FakePipeWire can also hide the convolver, leave names out of pw-dump,
+fail writes or ignore them, for the mute_all failure paths.
+``three_way_gains`` names the gains of a 3-way convolver from the
+generator itself (Arch 2aee0f77 R4: no hand-typed list).
 """
 
 from __future__ import annotations
@@ -23,6 +30,7 @@ import socket
 import socketserver
 import subprocess
 import threading
+from pathlib import Path
 
 CONVOLVER_ID = 42
 CONVOLVER_NODE_NAME = "pi4audio-convolver"
@@ -32,6 +40,25 @@ GAIN_NAMES = (
 )
 
 _SET_RE = re.compile(r'"(\w+):Mult"\s+(\S+)\s*\]')
+
+_REPO = Path(__file__).resolve().parents[4]
+THREE_WAY_PROFILE = "workshop-c3d-elf-3way"
+
+
+def three_way_gains(mult: float = 0.001) -> dict[str, float]:
+    """Every gain_* of the generated 3-way conf (6 speaker + 4 monitor), at ``mult``.
+
+    validate=False: only the names are needed, and the workshop profile
+    does not pass D-029 headroom validation.
+    """
+    from room_correction.pw_config_generator import generate_filter_chain_conf
+
+    speakers = _REPO / "configs" / "speakers"
+    conf = generate_filter_chain_conf(
+        THREE_WAY_PROFILE, profiles_dir=str(speakers / "profiles"),
+        identities_dir=str(speakers / "identities"), validate=False)
+    names = sorted(set(re.findall(r"name\s*=\s*(gain_\w+)", conf)))
+    return dict.fromkeys(names, mult)
 
 
 class FakePipeWire:
@@ -44,11 +71,16 @@ class FakePipeWire:
         self.writes: list[tuple[str, str]] = []  # (gain name, raw value)
         self.calls: list[list[str]] = []
         self.on_write = None  # callable(name, raw) run after a write lands
+        self.convolver = True  # False: pw-dump has no convolver node
+        self.dump_omits: set[str] = set()  # names pw-dump leaves out
+        self.fail_writes: set[str] = set()  # pw-cli s exits 1 for these
+        self.stuck: set[str] = set()  # pw-cli s ok, value unchanged
 
     def zero_all(self) -> None:
-        """What GM's close_gate does to the gains."""
-        for name in self.mults:
-            self.mults[name] = 0.0
+        """What GM's close_gate does to the gains: its fixed 8 only."""
+        for name in GAIN_NAMES:
+            if name in self.mults:
+                self.mults[name] = 0.0
 
     def nonzero_writes(self) -> list[tuple[str, str]]:
         return [(n, v) for n, v in self.writes if float(v) != 0.0]  # nan != 0
@@ -62,9 +94,12 @@ class FakePipeWire:
         args = list(args)
         self.calls.append(args)
         if args == ["pw-dump"]:
+            if not self.convolver:
+                return self._done(args, "[]", kwargs)
             params = []
             for name, mult in self.mults.items():
-                params += [f"{name}:Mult", mult]
+                if name not in self.dump_omits:
+                    params += [f"{name}:Mult", mult]
             dump = [{
                 "id": CONVOLVER_ID,
                 "type": "PipeWire:Interface:Node",
@@ -85,7 +120,10 @@ class FakePipeWire:
             assert m, f"unparsed pw-cli s payload: {args[4]!r}"
             name, raw = m.group(1), m.group(2)
             self.writes.append((name, raw))
-            self.mults[name] = float(raw)
+            if name in self.fail_writes:
+                return self._done(args, "", kwargs, returncode=1)
+            if name not in self.stuck:
+                self.mults[name] = float(raw)
             if self.on_write:
                 self.on_write(name, raw)
             return self._done(args, "", kwargs)

@@ -19,6 +19,8 @@ import time
 
 from fastapi import WebSocket, WebSocketDisconnect, Query
 
+from . import gain_guard
+
 log = logging.getLogger(__name__)
 
 MOCK_MODE = os.environ.get("PI_AUDIO_MOCK", "1") == "1"
@@ -49,6 +51,8 @@ async def ws_system(
                                     "venue_loaded": False, "state": "closed"}
                 data["gate"].setdefault(
                     "state", "open" if data["gate"].get("gate_open") else "closed")
+                if gain_guard.mute_unverified():
+                    data["gate"].update(state="unknown", gate_open=False)
                 data["is_muted"] = data["gate"]["state"] == "closed"
                 data["thermal_limiter"] = _thermal_limiter_section(ws.app)
                 await ws.send_text(json.dumps(data))
@@ -84,10 +88,12 @@ def _gate_section(cdsp_col) -> dict:
     """Build the gate state fragment from FilterChainCollector's GM state.
 
     ``state`` is ``open``/``closed``/``unknown`` (F-439): ``unknown`` when
-    GM is unreachable or the last reading is stale.  ``gate_open`` is True
-    only for a fresh open reading.
+    GM is unreachable, the last reading is stale, or the last mute was not
+    verified.  ``gate_open`` is True only for a fresh open reading.
     """
     state = cdsp_col.gate_state() if cdsp_col else "unknown"
+    if gain_guard.mute_unverified():
+        state = "unknown"  # a failed mute never reads MUTED (Arch R3)
     gm_state = cdsp_col.get_gm_state() if cdsp_col else None
     if gm_state:
         return {

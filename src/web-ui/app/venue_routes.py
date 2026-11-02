@@ -8,12 +8,14 @@ Endpoints:
     POST /api/v1/venue/gate/open  Open the audio gate (D-063)
     POST /api/v1/venue/gate/close Close the audio gate (D-063)
 
-All venue/gate operations go through the GraphManager RPC (port 4002).
+All venue/gate operations go through the GraphManager RPC (port 4002);
+gate close also zeroes and reads back every gain_* via pw-cli (F-439 B1).
 The detail endpoint parses the venue YAML locally for channel display.
 
 Safety:
     - Gate open requires explicit operator action + confirmation dialog (UI).
-    - Gate close is always safe (zeroes all gains immediately).
+    - Gate close is always safe: GM closes the gate, then every gain_* is
+      zeroed and confirmed at 0 (gain_guard.mute_all), else 502.
     - Watchdog mute closes the gate automatically (Phase 3 must-fix).
 """
 
@@ -204,6 +206,9 @@ async def gate_open():
             content={"error": "open_gate_failed", "detail": str(exc)},
         )
 
+    if gate.get("gate_open") is True:
+        from . import gain_guard
+        gain_guard.clear_mute_unverified()  # GM confirms open (Arch R3)
     return {
         "ok": True,
         "gate_open": gate.get("gate_open", True),
@@ -213,19 +218,19 @@ async def gate_open():
 
 @router.post("/gate/close")
 async def gate_close():
-    """Close the audio gate (D-063). Zeroes all gains."""
-    try:
-        gm = _gm_client()
-        try:
-            gm.close_gate()
-        finally:
-            gm.close()
-    except (OSError, TimeoutError, ConnectionError) as exc:
-        log.warning("GM unreachable for close_gate: %s", exc)
+    """Close the audio gate (D-063) and confirm every gain at 0.
+
+    Same sweep as MUTE (``gain_guard.mute_all``, AE e5933338 G1): GM's
+    close zeroes only its fixed 8 names.  An unreachable GM is
+    ``close_gate_failed``.
+    """
+    from . import gain_guard
+
+    result = await gain_guard.mute_all()
+    if not result.ok:
         return JSONResponse(
             status_code=502,
-            content={"error": "gm_unreachable",
-                     "detail": f"GraphManager not reachable: {exc}"},
+            content={"ok": False, "error": result.error,
+                     "detail": result.detail, **result.fields()},
         )
-
-    return {"ok": True, "gate_open": False}
+    return {"ok": True, "gate_open": False, "zeroed": list(result.zeroed)}

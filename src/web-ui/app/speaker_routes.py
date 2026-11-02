@@ -1005,7 +1005,7 @@ def _configure_thermal_protection(
 async def _activate_profile_impl(
     name: str,
     profile: dict,
-    close_gate,
+    mute,
     is_mock: bool,
     thermal_monitor=None,
     thermal_limiter=None,
@@ -1014,13 +1014,15 @@ async def _activate_profile_impl(
 
     Steps:
     1. Validate profile — reject if errors
-    2. Mute: close the D-063 gate (skip in mock mode, F-439)
+    2. Mute: close the D-063 gate, zero and verify every gain (skip in
+       mock mode, F-439 B1)
     3. Generate PW filter-chain config
     4. Write config file
     5. Write active-profile marker
     6. Return target gains for frontend ramp-up (no auto-unmute)
 
-    ``close_gate`` is an async callable (``gain_guard.close_gate``) or None.
+    ``mute`` is an async callable returning a ``gain_guard.MuteResult``
+    (``gain_guard.mute_all``) or None.
     """
     # 1. Validate
     validation = _deep_validate_profile(profile)
@@ -1032,15 +1034,16 @@ async def _activate_profile_impl(
         }
 
     # 2. Mute (D-043 safety: mute before any config change).  F-439: mute
-    # is close_gate; gains come back only via Open Gate.
-    if not is_mock and close_gate is not None:
-        try:
-            await close_gate()
-        except Exception as exc:  # noqa: BLE001 — not muted: do not proceed
+    # is mute_all; gains come back only via Open Gate.
+    if not is_mock and mute is not None:
+        muted = await mute()
+        if not muted.ok:  # not confirmed silent: do not proceed
             return {
                 "activated": False,
                 "error": "mute_failed",
-                "detail": f"close_gate failed: {exc}",
+                "detail": f"{muted.error}: {muted.detail}",
+                "mute_error": muted.error,
+                **muted.fields(),
             }
 
     # 3. Generate PW filter-chain config
@@ -1147,7 +1150,7 @@ async def activate_profile(name: str, request: Request):
     is_mock = os.environ.get("PI_AUDIO_MOCK", "1") == "1"
 
     result = await _activate_profile_impl(
-        name, data, gain_guard.close_gate, is_mock,
+        name, data, gain_guard.mute_all, is_mock,
         thermal_monitor=thermal_monitor,
         thermal_limiter=thermal_limiter,
     )

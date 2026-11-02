@@ -9,6 +9,7 @@ Functions:
     find_convolver_node() — Find the convolver capture node ID.
     find_gain_node()  — Find a gain node's Mult from the convolver params.
     read_mult()       — Read Mult via pw-cli enum-params (fallback).
+    read_gain_names() — The gain_* names in pw-cli enum-params (F-439 B1).
     validate_mult()   — G3 check for a Mult value (finite, 0..1, no subnormal).
     set_mult()        — Set a gain node's Mult value via ``pw-cli``.
                         Only ``gain_guard.guarded_set_mult`` may call it.
@@ -278,6 +279,22 @@ def _parse_mult_from_enum(text: str, node_name: str | None = None) -> float | No
                     pass
             found_target = False
     return None
+
+
+_RE_ENUM_GAIN_NAME = re.compile(r'String\s+"(gain_\w+):Mult"')
+
+
+async def read_gain_names(node_id: int) -> list[str] | None:
+    """The ``gain_*`` names on the convolver per ``pw-cli enum-params``.
+
+    Second discovery source next to pw-dump (F-057: pw-dump can leave a
+    gain param out).  Returns None if pw-cli fails.
+    """
+    result = await asyncio.to_thread(_read_mult_sync, node_id)
+    if result is None or result.returncode != 0:
+        return None
+    text = result.stdout.decode("utf-8", errors="replace")
+    return sorted(set(_RE_ENUM_GAIN_NAME.findall(text)))
 
 
 # D-009: gain Mult must never exceed 1.0 (0 dB).

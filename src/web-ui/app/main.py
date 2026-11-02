@@ -396,20 +396,21 @@ async def list_pcm_sources():
 
 
 # -- Audio mute (F-040, F-439) --
-# MUTE closes the D-063 gate (GM zeroes all gains).  There is no unmute:
-# the only way back is Open Gate (/api/v1/venue/gate/open).
+# MUTE closes the D-063 gate, then zeroes and reads back every gain_* on the
+# convolver (GM's close covers only its fixed 8 names; F-439 B1).  There is
+# no unmute: the only way back is Open Gate (/api/v1/venue/gate/open).
 
 @app.post("/api/v1/audio/mute")
 async def audio_mute():
-    """Mute all outputs by closing the audio gate."""
-    try:
-        await gain_guard.close_gate()
-    except Exception as exc:  # noqa: BLE001 — any failure: not muted
-        log.error("Mute failed: close_gate: %s: %s", type(exc).__name__, exc)
+    """Mute all outputs: close the gate and confirm every gain at 0."""
+    result = await gain_guard.mute_all()
+    if not result.ok:
         return JSONResponse(
-            {"ok": False, "error": "close_gate_failed", "detail": str(exc)},
+            {"ok": False, "error": result.error, "detail": result.detail,
+             **result.fields()},
             status_code=502)
-    return JSONResponse({"ok": True, "gate_open": False})
+    return JSONResponse({"ok": True, "gate_open": False,
+                         "zeroed": list(result.zeroed)})
 
 
 @app.post("/api/v1/audio/unmute")
@@ -423,8 +424,14 @@ async def audio_unmute():
 
 @app.get("/api/v1/audio/mute-status")
 async def audio_mute_status():
-    """Current mute state from a fresh gate reading."""
+    """Current mute state from a fresh gate reading.
+
+    After a mute that was not verified the state is unknown, whatever GM
+    says (Arch 2aee0f77 R3).
+    """
     gate = await gain_guard.read_gate_state()
+    if gain_guard.mute_unverified():
+        gate = "unknown"
     return {"is_muted": gate == "closed", "gate": gate}
 
 

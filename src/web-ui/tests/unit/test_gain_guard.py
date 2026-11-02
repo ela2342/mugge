@@ -5,7 +5,8 @@
       dabf64de), and the AE B post-write re-read (AE 00e6f49a).
     - pw_helpers.validate_mult / format_mult (G3, F-352).
     - Grep guard (PO r3 §3): no Mult write outside the helper.
-    - Mute routes: MUTE = close_gate, unmute 410, status from a fresh read.
+    - Mute routes: MUTE = mute_all, unmute 410, status from a fresh read
+      (the mute_all failure paths are in test_f439_mute_all.py).
     - Gate state for the status bar: collector freshness, ws_system.
     - Thermal limiter details beyond the F-345/F-355 repros.
 
@@ -293,17 +294,17 @@ class TestMuteRoutes:
     def test_mute_closes_gate(self, client):
         resp = client.post("/api/v1/audio/mute")
         assert resp.status_code == 200
-        assert resp.json() == {"ok": True, "gate_open": False}
+        assert resp.json() == {"ok": True, "gate_open": False, "zeroed": []}
 
-    def test_mute_sends_close_gate(self, client, gm):
-        fake = gm("open")
+    def test_mute_sends_close_gate(self, client, gm, fake_pw):
+        fake = gm("open", pw=fake_pw)
         resp = client.post("/api/v1/audio/mute")
         assert resp.status_code == 200
         assert "close_gate" in fake.commands
         assert fake.gate == "closed"
 
     @pytest.mark.parametrize("mode", ["error", "unreachable"])
-    def test_mute_failure_is_502(self, client, gm, monkeypatch, mode):
+    def test_mute_failure_is_502(self, client, gm, fake_pw, monkeypatch, mode):
         if mode == "unreachable":
             monkeypatch.setattr(venue_routes, "MOCK_MODE", False)
             monkeypatch.setattr(venue_routes, "GM_PORT", closed_port())

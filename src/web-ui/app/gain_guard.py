@@ -15,8 +15,14 @@ Every gain write in ``src/web-ui/app`` goes through ``guarded_set_mult``
       is logged (AE 00e6f49a B).
 
 A gate close between the read and the write is still possible (TOCTOU);
-the re-read narrows it and GM's own close zeroes the gains.  US-159 D1
+the re-read narrows it and the close zeroes the gains.  US-159 D1
 (GM as the sole writer) replaces this module.
+
+MUTE (``mute_all``, F-439 B1, Arch 2aee0f77 + AE e5933338): GM's close
+zeroes only its fixed 8 names, so after the close every ``gain_*`` on
+the convolver is zeroed here and read back.  Only an all-zero read-back
+with a closed gate is a mute; anything else sets the ``mute_unverified``
+latch, and the status bar shows the gate as unknown, never MUTED.
 """
 
 from __future__ import annotations
@@ -37,6 +43,9 @@ GATE_CLOSED = "gate_closed"
 GATE_UNKNOWN = "gate_unknown"
 INVALID_VALUE = "invalid_value"
 WRITE_FAILED = "write_failed"
+
+CLOSE_GATE_FAILED = "close_gate_failed"
+MUTE_UNVERIFIED = "mute_unverified"
 
 Writer = Callable[[int, str, float], Awaitable[bool]]
 
@@ -82,6 +91,103 @@ async def close_gate() -> None:
     """Close the D-063 gate (MUTE, F-439).  Raises on any RPC error/timeout."""
     await asyncio.wait_for(
         asyncio.to_thread(_close_gate_sync), GATE_READ_TIMEOUT_S)
+
+
+@dataclass(frozen=True)
+class MuteResult:
+    """Outcome of ``mute_all``.  ``channels``: gains not confirmed at 0."""
+    ok: bool
+    error: Optional[str] = None
+    channels: tuple[str, ...] = ()
+    zeroed: tuple[str, ...] = ()
+    detail: str = ""
+
+    def fields(self) -> dict:
+        return {"channels": list(self.channels), "zeroed": list(self.zeroed)}
+
+
+# Set by a mute_all that is not ok; cleared by an ok mute_all or an Open
+# Gate that GM confirms (Arch 2aee0f77 R3).
+_mute_unverified = False
+
+
+def mute_unverified() -> bool:
+    return _mute_unverified
+
+
+def clear_mute_unverified() -> None:
+    global _mute_unverified
+    _mute_unverified = False
+
+
+async def _discover_gains() -> tuple[Optional[int], list[str], str]:
+    """Convolver id and every gain_* name from pw-dump and pw-cli.
+
+    No fallback to a fixed list: no convolver or no names is an empty
+    list, which the caller reports as unverified.
+    """
+    pw_data = await pw_helpers.pw_dump()
+    if pw_data is None:
+        return None, [], "pw-dump failed"
+    node_id, params = pw_helpers.find_convolver_node(pw_data)
+    if node_id is None:
+        return None, [], "convolver not found"
+    names = {n for n in params if n.startswith("gain_")}
+    names.update(await pw_helpers.read_gain_names(node_id) or [])
+    if not names:
+        return node_id, [], "no gain_* params on the convolver"
+    return node_id, sorted(names), ""
+
+
+async def _mute_all() -> MuteResult:
+    from .venue_routes import MOCK_MODE  # the mock GM has no PipeWire
+
+    close_error = ""
+    try:
+        await close_gate()
+    except Exception as exc:  # noqa: BLE001 — still zero (AE a4)
+        close_error = f"close_gate: {type(exc).__name__}: {exc}"
+        log.error("Mute: %s; zeroing anyway", close_error)
+
+    if MOCK_MODE:
+        if close_error:
+            return MuteResult(False, CLOSE_GATE_FAILED, detail=close_error)
+        return MuteResult(True)
+
+    node_id, names, problem = await _discover_gains()
+    zeroed = []
+    unconfirmed = []
+    for name in names:
+        if (await guarded_set_mult(node_id, name, 0.0)).ok:
+            zeroed.append(name)
+    for name in names:
+        if await pw_helpers.read_mult(node_id, name) != 0.0:
+            unconfirmed.append(name)
+    if unconfirmed:
+        problem = "not confirmed at 0: " + ", ".join(unconfirmed)
+
+    error = (CLOSE_GATE_FAILED if close_error else
+             MUTE_UNVERIFIED if problem else None)
+    if error is None:
+        return MuteResult(True, zeroed=tuple(zeroed))
+    return MuteResult(False, error, tuple(unconfirmed), tuple(zeroed),
+                      "; ".join(d for d in (close_error, problem) if d))
+
+
+async def mute_all() -> MuteResult:
+    """MUTE: close the gate, zero every gain_* and read them all back.
+
+    Every step runs even if an earlier one failed.  The result is ok only
+    if the gate closed and every discovered gain reads exactly 0.
+    """
+    global _mute_unverified
+    result = await _mute_all()
+    _mute_unverified = not result.ok
+    if result.ok:
+        log.info("Muted: gate closed, %d gains at 0", len(result.zeroed))
+    else:
+        log.error("Mute not verified (%s): %s", result.error, result.detail)
+    return result
 
 
 async def read_gate_state() -> str:
