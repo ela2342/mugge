@@ -390,7 +390,7 @@ let
       { name = "greetd started only by the udev rule (US-172 AC8)"; ok = c.systemd.services.greetd.wantedBy == [ ] && c.systemd.services.greetd.aliases == [ ]; }
       { name = "PipeWire enabled"; ok = c.services.pipewire.enable; }
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
-      { name = "ktimers/N set to FIFO 87, never above 88 (WS-B, Architect)"; ok = ktimersOk c; }
+      { name = "hardening: ktimers/N set to FIFO 87, never above 88 (WS-B, Architect; not the clock path, D-087)"; ok = ktimersOk c; }
       { name = "WirePlumber disables other ALSA cards"; ok = hasCardBlock c; }
       { name = "8080 open on the LAN (owner ruling, F-037)"; ok = builtins.elem 8080 (tcpPorts c); }
       { name = "TCP inbound exactly [22 8080]"; ok = lib.sort lib.lessThan (allTcpPorts c) == [ 22 8080 ] && allTcpRanges c == [ ]; }
