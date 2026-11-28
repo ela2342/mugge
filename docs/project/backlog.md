@@ -2897,6 +2897,53 @@ priority!"
     F-571 (rename), D-090 / D-093 / D-094 Mixxx keys. #91 reconfirmed
     at 4806dd5a by QE, AD, UX, SecSpec, TW, AE; Architect pending; CI
     re-running. Others as in v357.
+  - v358 PUSHED (CM): bad1ee9a749e4212eb3bf8136cc99bbefdac83a1. v359
+    bases on it and consumes PM addendum 168
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v359-add168-20261128.txt,
+    sha256
+    b852990d9789c05041c337c6100bcf6be5e1b0eb6638eb9fcc8f9abbdc6f6477).
+    Built at MILESTONE: #88 merged.
+  - MERGED: #88 (US-183 Pi 5 production DJ autostart) -> main
+    5d4f0c94b469f87e6fc05e0def86881484c59cd2 (7/7 reconfirmed at
+    99e26537; CI run 46178721152; the D-089 Pi check list on ad7c6b5b;
+    QE C1/C4/C5 met). US-183 stays OPEN: AC6 (F-548; verified on the
+    WS-A generation) and AC8 (F-563; the owner plays their own music).
+    F-555 CLOSES with #88. #91 now conflicts with main (ci.yml);
+    worker-9 merges main in, then 7 reconfirms + CI.
+  - PI EVENT: the owner's accidental power loss ~19:39-19:47Z ("I
+    might have accidentally disconnected pi power"); nothing
+    connected, so no audio risk; the Pi came back on the default boot
+    (#88 gen 8). The web UI is sluggish again: the likely F-548 spin
+    (the live drop-in was runtime-only). worker-10 has the GO for WS-A
+    test gen 1 (CHANGE e3308272; owner: "Go ahead and reboot. I can
+    continue testing with A"): close the gate, phase A switch test,
+    phase B one tryboot; the Pi then stays on the WS-A test generation
+    (a reboot / power pull returns to gen 8).
+  - PROFILE EDITING ON HOLD (team-lead; the owner objected that the
+    team designed profile-editing behaviour without consulting them;
+    the owner is right): the rules (no override of shipped files,
+    copies only tighten, the error texts) and F-572 are OWNER
+    DECISIONS pending. F-566 in WS-A gen 2 = only the install of the
+    shipped profiles + hardware data + the writable location the
+    existing editor saves to, with the existing editor behaviour. The
+    AE's row-22 clause stays as an amps-on check (below).
+  - F-571 / F-558 PLAN (Architect 05e0a579): F-558 = GM subscribes to
+    SPA_PARAM_Props events on the convolver, one source for gain
+    integrity (F-386 GM half) and the push to all tabs (row 23); the
+    pw-dump cache is converted in the same change (in WS-A). F-571 =
+    an idempotent scripts/rename-pi4audio.sh as ONE commit, the last
+    of WS-A (other branches rebase + rerun); a Pi migration oneshot
+    (copy, never delete) BEFORE systemd-tmpfiles-setup; a CI
+    grep-clean check + a board-guard row for the WP no-bypass
+    constants vs the PW node names; the cert copy under SecSpec
+    C-1..C-7 (c72ac42c). D-097 scope (team-lead default, open to owner
+    override): docs/lab-notes and docs/test-evidence keep "pi4audio"
+    as historical records; the repo-name question is moot (Architect
+    addendum-1 4d4cc83c).
+  - OPEN TRACKING (v359; supersedes v358's line): NEXT: WS-A and WS-B
+    merge main (#88 is in), unblocking WS-A gen 2 (F-559, D-090 /
+    D-093 / D-094 keys, F-566 install, F-567 + F-558, F-568, F-569,
+    F-570, F-571 last). Others as in v358.
 
 ## Reserved IDs
 
@@ -3143,6 +3190,8 @@ Next free (v357; supersedes the line above; F-566 and D-096 filed in
 this version): F-567, US-184, D-097, T66.
 Next free (v358; supersedes the line above; F-567 to F-571 and D-097
 filed in this version): F-572, US-184, D-098, T66.
+Next free (v359; supersedes the line above; F-572 filed in this
+version): F-573, US-184, D-098, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -5373,6 +5422,18 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      (closes F-553). Check method (AE): UX's two-browser check (Open
      Gate, MUTE) + one comparison per channel against a pw-cli
      enum-params read of the live Mults, nothing connected.
+  ROW 22 CLAUSE r2 (AE-approved; TW
+     /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/../technical-writer/safety-row22-clause-r2-final.md
+     e9a3da16; lands in safety.md with WS-A docs part 2, together with
+     row 23): row 22 continues after "...and the channel it is loaded
+     on (left, right, sub1, sub2)" with, verbatim: "and every speaker
+     identity used by the active profile is either shipped
+     (byte-identical, by sha256, to the shipped file in the Nix store;
+     a same-name user copy in /var/lib/mugge is not shipped) or
+     AE-reviewed against its datasheet (AE file + sha). The
+     pre-amps-on read lists every identity the active profile
+     resolves, with its path and sha256." The rest of row 22 is
+     unchanged.
   LEAD-IN AND GATE RULE (MIRRORED v316 from safety.md blob 4bec2343;
      SUPERSEDE every earlier lead-in and Gate rule text in this list).
      Lead-in, verbatim: "The list has 17 rows: 1-14 and 19-21 (rows
@@ -17260,6 +17321,14 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-572** P3 UX, ON HOLD as an OWNER DECISION (team-lead): the full
+  speaker/hardware editor flow for shipped vs custom profiles (a
+  "Shipped, read-only" badge, "Save as new name...", "-custom"
+  suggestions, inline limit checks, locked/bounded fields, "(custom)"
+  markers, a separate "New driver..." entry with the AE-review line).
+  The owner decides whether and how profile editing changes; until
+  then the existing editor behaviour stays.
 
 - **F-568** P3 (UX): the web UI shows quantum 256 while GM runs at
   1024 in DJ mode; the display must read the live (effective) quantum.
