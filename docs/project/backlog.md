@@ -2715,6 +2715,37 @@ priority!"
     Mixxx config pins (D-090). worker-9: the CI speed-up PR (Architect
     66fe7345 items 1+2, D-089 point 4) + the F-439 MUTE read-back.
     Others as in v351.
+  - v352 PUSHED (CM): 048205a31d26ca2e6d0376d1092567cfe1babf66. v353
+    bases on it and consumes PM addendum 162
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v353-add162-20261128.txt,
+    sha256
+    8fb7b897c639dc57c1032c783aaca24914c6461d7a799141e4541a35f108b7a8).
+    Built at MILESTONE: #89 merged; #88's generation loaded on the Pi.
+  - MERGED: #89 (manual ARM build workflow -> cachix) aa90c7f9 (7/7 at
+    cd5f5c4e). PI: #88's generation 9v245cbq (gen 8) LOADED after
+    reboot 2 + step S (worker-5, ALL-SUMS 473b95c5); S3 closed; core
+    PASS on boots 1 and 2. Boot findings: Mixxx JACK FIFO 83 is
+    correct (the check list R5 value 70 was stale); the R9 soundconfig
+    check becomes a parsed-field compare (Mixxx rewrites the file);
+    81.5 C during the F-548 spin, 76.5 C after S1 (the >= 10-min idle
+    read follows the owner's look; >= 70 C = a cooling owner question
+    per the owner's 2026-10-25 "Let me know if you run into
+    temperature issues"; the q256 acceptance starts only below 70 C;
+    80 C stop absolute).
+  - US-183 / #88 (team-lead + QE): AC6 (web UI on a fresh boot) stays
+    OPEN at #88's merge ("blocked by F-548, pre-existing"; Architect
+    statement requested); #88 merges as is; US-183 closes only after
+    #90 (WS-A) shows a fresh default boot with no S step + web UI HTTP
+    200 from the LAN, reviewed by the QE.
+  - OPEN TRACKING (v353; supersedes v352's line): next on the Pi:
+    worker-9's F-439 MUTE read-back (CHANGE 78a235fc) -> the owner's
+    look -> WS-A test generation 1 (worker-10). WS-A ws/A 77f67253,
+    toplevel on the ARM runner (run 46178972053); F-559 + the D-090
+    keys land after #88 is merged into WS-A. WS-B kernel run
+    46178799163 (ws/B 799f4021). #91 = worker-9's CI speed-up
+    (d2e55264). Mac disk 22.3 GiB after the D-091 GC; heavy builds on
+    the GitHub ARM runner, the Mac does evals/checks/small builds only
+    (team-lead). Others as in v352.
 
 ## Reserved IDs
 
@@ -2949,6 +2980,8 @@ Next free (v351; supersedes the line above; F-557, F-558 and D-089
 filed in this version): F-559, US-184, D-090, T66.
 Next free (v352; supersedes the line above; F-559, D-090 and D-091
 filed in this version): F-560, US-184, D-092, T66.
+Next free (v353; supersedes the line above; F-560 and F-561 filed in
+this version): F-562, US-184, D-092, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -16482,6 +16515,14 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P2
 
+- **F-561** P2 test gap (QE; team-lead: real; worker-10 in WS-A's
+  tests if small): an upgrade-path test where the persisted venue
+  (last-venue AND last-venue.bak) names a venue the build no longer
+  ships. Expected: GM starts with no venue, gate closed, a WARN, no
+  error (S3 boot 1 showed it, untested). worker-10 first checks
+  whether F-467's test (7) (#72) already covers it; if fully, F-561
+  closes as covered. Related: F-483.
+
 - **F-532** MEDIUM (provisional until the Architect/AE rule; room
   correction; PARKED with F-383; filed 2026-11-28, add131): on the
   F-383 branch (10320a36 pre-rewrite, CI 41403085653) sub1/sub2
@@ -16961,6 +17002,12 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-560** P3 (UX + worker-6): the Hercules DJControl LED / feedback
+  is missing: Mixxx does not open the controller's MIDI OUTPUT port
+  ("not open for output"; PortMidi in/out pairing); input works.
+  worker-6 checks whether it worked at GM-12 (Pi 4); re-check with the
+  D-080 Mixxx-main build in WS-B.
 
 - **F-558** P3 LOW, after WS-A (Architect): GM pushes graph-value
   change events to web-ui over the RPC (rpc.rs protocol change),
