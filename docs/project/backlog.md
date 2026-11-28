@@ -3244,6 +3244,35 @@ priority!"
     worker-6 cherry-picks worker-10's GM commits (d3cd58b4, 061d30df)
     into the native-Mixxx build on the current platform; one ARM build
     ahead. The amps-on state (header) applies. Others as in v368.
+  - v369 PUSHED (CM): 46cb67c248e6ec569d429ad239d200f2cf27e94a. v370
+    bases on it and consumes PM addendum 179
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v370-add179-20261128.txt,
+    sha256
+    9559becd27485e465e15dbd73ea02b758b77dd9701466892be6f04f47585bf91).
+    Built at MILESTONE: a Pi result (0 xruns, the FIRs loaded) + the
+    WS-B kernel built.
+  - PI RESULTS on WS-A 1b (amps on): signal flows end to end (worker-5
+    runs/wsa-1b-noaudio2/ SUMS f01d7c8a: Mixxx -8.9 dBFS pre-gain;
+    post-gain mains -44.7 / -46.3 dBFS, sub -35.3 dBFS; quiet by
+    design with the amp knobs down; the web-UI meter sockets
+    reconnected at 21:31). XRUN / FIR read (owner: "Can you check for
+    over/underruns?"; runs/wsa-1b-xrun-fir/ SUMS ef04c666): 0 xruns
+    since the 21:31 restart, a flat trend; the loaded crossovers = the
+    AE's reviewed set (row 22 holds; sub2 is muted twice by design).
+    The FIR generation's "no filters found" = F-566 (on hold; it only
+    blocks new filters). The force-quantum 1024 left by 1b's GM is
+    fixed by 1c's q256.
+  - WS-B KERNEL BUILT (run 46180897645, 3rd try; the PREEMPT +
+    PREEMPT_RT config fix + the upstream tools __u128 patch):
+    /nix/store/x6gkwy3pljwk2pdzhipnyvddy053r7sz-linux-rpi-6.18.60-stable_20261103,
+    head_sha 0aadcafe, CONFIG_PREEMPT_RT=y confirmed, in mugge cachix
+    (deploy pins the out path + head_sha). ws/B pushed up to d181a879
+    (Mixxx-native + the Architect items); its toplevel and Pi test
+    generation wait behind 1c-native (D-103). The 1c-native ARM build
+    is running (run 46188232073).
+  - OPEN TRACKING (v370; supersedes v369's line): #90's CI failure =
+    F-580 (after 1c). The amps-on state (header) applies. Others as in
+    v369.
 
 ## Reserved IDs
 
@@ -3510,6 +3539,8 @@ Next free (v368; supersedes the line above; F-576 and F-577 filed in
 this version): F-578, US-184, D-104, T66.
 Next free (v369; supersedes the line above; F-578 filed in this
 version; F-577 closed): F-579, US-184, D-104, T66.
+Next free (v370; supersedes the line above; F-579 to F-581 filed in
+this version): F-582, US-184, D-104, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4846,6 +4877,20 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-581** P1 for room correction / any new filter deploy on the Pi
+  (Architect writes the DESIGN before anyone builds; AE for the safety
+  order): the filter GENERATE / DEPLOY path on NixOS: (a) the
+  generator's output dir becomes a writable /var/lib dir (today
+  $PI4AUDIO_RC_DIR/output, a read-only store path); (b) activation
+  must NOT write a second filter-chain conf into ~/.config/pipewire
+  (two convolver nodes, the RT2 lesson); the one declarative conf
+  points at a writable coeffs dir, and a deploy swaps the WAVs
+  atomically + reloads PW (with the amps off: the owner state is amps
+  ON); (c) the graph view reads the LOADED conf from PW's module args,
+  not guessed paths. The D-102 limiter's runtime conf generation (r4
+  E4) depends on it. Related: F-546 / F-348 (the generated conf
+  contents), F-566, F-390, F-571. Waits behind D-103.
 
 - **F-576** P1 for any session with the APC mini (Architect;
   hardware): the AKAI APCmini mk2 or its cable is SUSPECT and the
@@ -17209,6 +17254,19 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P2
 
+- **F-580** P2, WS-A after 1c (worker-10 + Architect; UX for the
+  display); blocks #90's CI until fixed or explained: E2E
+  test_mute_click_closes_gate fails (run 46183703046, log 7499a402).
+  Likely (unproven): the MUTED -> Config view switch needs gateState
+  == "closed"; the server reports "unknown" when GM's get_state is
+  older than 2.0 s (GATE_STATE_MAX_AGE_S); WS-A's 0.25 s /ws/system
+  push (96d99eb0) lets a brief "unknown" reach the browser. Plan:
+  observability first (button-text history, gate requests, the
+  browser-tier stack log as a CI artifact); then, if confirmed, a
+  stale-state debounce, which is user-facing and safety-relevant (no
+  false all-clear, F-439): UX + Architect first; owner decision if
+  team-lead routes it. Related: F-558, F-567, F-439.
+
 - **F-577** P2, WS-A (not 1c; Architect; D-087 consistency):
   pcm-bridge-capture ERR 112 is capture-side (the USBStreamer INPUT
   node), not in the playback path; does not block playing. Likely
@@ -17714,6 +17772,15 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-579** P3 LOW (Architect): a crash-proof Mixxx / PipeWire
+  coupling (an Upholds= drop-in on pipewire.service, retrying until
+  labwc has imported WAYLAND_DISPLAY), so Mixxx comes back after a PW
+  crash too. For 1c, BindsTo + After + PartOf is accepted (Mixxx stays
+  stopped after a PW crash; the runbook restarts it). Any auto-restart
+  must not resume audio with the gate open (G16). Related: F-544
+  (user-facing Mixxx recovery), amps-on row 5 / F2 (the meter bridges
+  after a PW restart: the same systemd pattern).
 
 - **F-578** P3 (Architect; legacy cleanup): RETIRE
   scripts/deploy/deploy.sh (the pre-NixOS Raspbian / .185 deploy
