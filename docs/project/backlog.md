@@ -2334,6 +2334,44 @@ priority!"
     local; run r4c 3f5dddb0 waits for the nix slot; 3 inverted tests
     declared. F-535 priority per D-074; its Pi deploy after K1. Others
     as in v340.
+  - v341 PUSHED (CM): 56d25ca6d89b90f165ff473a88bbe8cf71b1c860 on
+    7c0f65a3. v342 bases on it and consumes PM addenda 150-151 in
+    /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/
+    (held-for-v342-add150-20261128.txt, -add151-20261128.txt; last
+    sha256
+    9fe9a07b48f2788c072fb4445d16bfa70a9ded022ae4aeaa7760e819a361fa90).
+    Built at MILESTONE: #82 and #83 merged.
+  - MERGED: #82 (F-529 CI fix) head 8f879857 -> merge
+    27984767a3ce924974fd2be2e695547c6a20e35f, CI 46146283700; F-529
+    FIXED and CLOSED. #83 (US-172 L1s, H d78b1179) head b45f230d ->
+    merge a7a27c245848dc6f6f578d7b5c01845fa3dc76c3, CI 46151086905,
+    gate DEP-PASS + AC1 warm + AC11 + RT-4 (owner-narrowed, PO
+    96ccc036); post-merge H vs M EQUAL (Architect); K1 ENDED, the next
+    deploy may prune gen 6 (D-077). PR QUEUE: #85 (F-535) -> #87 (TW
+    docs: US-172 r16 5ebe1318 + CLAUDE.md Pi 5 state + safety.md row
+    22) -> #81 / #84 / #86 (F-536).
+  - D-077 (owner 2026-11-28): give up the gen-6 fallback early: K1
+    ends once AC1 warm + AC11 + RT-4 pass (Arch O1 r3 add-2 bd7f9ceb);
+    supersedes the AC1 + AC2 + AC13 keep-window. Next free D-078.
+  - PRE-AMPS-ON GATE GROUP (v342; supersedes the v341 list): before
+    the first session with anything connected to an output, or a gig:
+    (1) F-439/#78 closed (merged, AE veto lifted, deployed, MUTE read
+    back as zero); (2) F-533; (3) AE V3 interim, 2-way only until GM
+    discovers gain_* (code enforcement in F-348b: T36 + T46); (4) LIVE
+    MODE: the US-030 Reaper q256 pre-session RT gate; (5) F-539 WP
+    restore store check; (6) F-540 = amps-on row 22 (speaker FIR
+    content review); (7) F-037 = amps-on row 6 (web UI without auth;
+    fix by auth or a LAN allowlist; CRITICAL at a venue per SecSpec,
+    fine in the home lab); (8) F-541 Hercules faders and gain knobs to
+    zero by hand before the gate opens. For US-173: the manual Mixxx
+    validation is gated by (1) if anything is connected.
+  - OPEN TRACKING (v342; supersedes v341's line): US-172 in VERIFY;
+    #83 accepted; AC2 + US-172 AC13 gate US-172 closure via US-183
+    (the owner's Mixxx soak on the autostart boot; gains 0, gate
+    closed). US-183 IMPLEMENT (worker-6; Pi runner worker-5; SecSpec
+    APPROVED, no exposure change). US-172 r16 (PO consolidated
+    5ebe1318) governs once #87 merges; r15 96614547 until then. Others
+    as in v341.
 
 ## Reserved IDs
 
@@ -2549,6 +2587,9 @@ Next free (v340; supersedes the line above; F-528 to F-534 filed in
 this version, each dup-checked at filing): F-535, US-183, D-074, T66.
 Next free (v341; supersedes the line above; F-535 to F-539 and D-074 to
 D-076 filed in this version, each dup-checked): F-540, US-183, D-077, T66.
+Next free (v342; supersedes the line above; F-540, F-541, US-183 and
+D-077 filed in this version, each dup-checked; US-152 bundle gets
+US-184 if UX makes it a story): F-542, US-184, D-078, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -3886,6 +3927,45 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P1
 
+- **US-183** P1 Pi 5 production DJ autostart (owner 2026-11-28,
+  verbatim: "What I actually do want is for the setup to come up
+  automatically. No manual test scaffolding, as this is a test
+  scenario identical to production anyways. Needs to expose the web UI
+  too."). Story text PO r1
+  /Users/gabriela.bogk/mugge-team-evidence/live/product-owner/US-183-story-po-r1-20261128.md
+  (6a50358a66cf36c77fd3adfc315c7badfdc16995a607e37cb49df738b70e5908)
+  with the final AC5 (PO, verbatim): "- [ ] AC5: Gains and gate. Every
+  gain_* Mult is the production `.conf` default, which is 0.0 (D-063),
+  and the GraphManager gate stays closed at boot and during the
+  owner's session; nothing raises a gain or opens the gate. The
+  owner's Mixxx playback gives the full convolver and GPU load into
+  digital silence, so the soak needs neither. Any gate opening or gain
+  raise needs the owner's OK, and the AE's risk briefing first if
+  anything is connected (F-439 open, AE O4 886c7d9a). No playback
+  starts by itself." AC1 autostart on a plain reboot, no dialogs; AC2
+  declarative Mixxx settings via the launcher (AE drift conditions, CI
+  drift test); AC3 HW GL with US-172 AC1 + AC11 on the same boot; AC4
+  GM dj mode q1024, no Mixxx port directly on the USBStreamer; AC6 web
+  UI 8080 on the LAN (ss check, no scan, VNC off; SecSpec
+  no-new-listener addition); AC7 no scaffolding; AC8 the owner's Mixxx
+  session is the load for US-172 AC2/AC13. Not an amps-on permission.
+  Phase IMPLEMENT: worker-6, branch story/US-183-pi5-dj-autostart
+  (stacked on #83 b45f230d, now merged); Pi runner worker-5. Folds in
+  the backlog line "soundconfig install moves into the Mixxx launcher"
+  (gig auto-start). SecSpec APPROVED.
+- **F-540** AMPS-ON GATE (owner AE; filed 2026-11-28): H's speaker
+  FIRs (combined_*.wav) are real filters; their CONTENT needs the AE
+  review before any amps-on session = amps-on row 22 (above; text from
+  TW r2). Related: row 17 and the US-173 B5b checks prove only which
+  filters run.
+- **F-541** AMPS-ON GATE (owner AE; filed 2026-11-28): with US-183 the
+  Hercules DJControl Mix Ultra mapping is enabled at boot and its init
+  can import the hardware fader / gain-knob positions; before the
+  first amps-on session set the faders and gain knobs to zero/minimum
+  BY HAND before the gate opens. Amps-on row (23) only if the AE rules
+  it. Related: F-539 (same class: stored or physical state raises
+  level at start).
+
 - **F-535** P1 (raised from P2 by D-074; owners Architect + SecSpec;
   filed 2026-11-28, add142/add146): the Pi 5 trusts mugge.cachix.org
   (substituter + pinned key, no token on the Pi), plus Mac nix.conf
@@ -4528,6 +4608,23 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      cross-ref: items 2-3 re-confirmed at 8c23f93f (AE r4 V3, AD B1
      (b), Arch r2 R6); fix F-348b is the row 21 condition (AE
      4c04d715). Related half: F-339 (CloseGate Ok with no convolver).
+  22. F-540 (MIRRORED from TW r2 item 1, AE-approved,
+     /Users/gabriela.bogk/mugge-team-evidence/live/technical-writer/safety-row22-F540-draft-r2.md
+     4fb02541; lands in safety.md with #87; the mirror source becomes
+     main once #87 merges), verbatim: "The speaker FIR filters that
+     will run (`combined_*.wav`) have been reviewed by the AE for
+     CONTENT before any amps-on session: on every speaker channel the
+     D-031 driver-protection highpass is present at or above the
+     protection frequency of that driver's profile (Section 2); the
+     filter gain is <= -0.5 dB at every frequency, cut only (D-009,
+     Section 4); and each filter matches the venue and speaker profile
+     it was generated for and the channel it is loaded on (left,
+     right, sub1, sub2). The US-173 B5b deploy checks (and row 17,
+     reserved) prove only WHICH filters PipeWire runs; this row proves
+     what they contain. AE acceptance required"
+     Row-count sentence after #87 (AE OK): "The list has 18 rows: 1-14
+     and 19-22 ... On the Pi 5, rows 1-3, 5-14 and 19-22 must ALL
+     hold".
   LEAD-IN AND GATE RULE (MIRRORED v316 from safety.md blob 4bec2343;
      SUPERSEDE every earlier lead-in and Gate rule text in this list).
      Lead-in, verbatim: "The list has 17 rows: 1-14 and 19-21 (rows
@@ -6783,6 +6880,17 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
       AC: the owner plays real music on Mixxx with a real controller
       on hardware GL and judges by hand (PO; first amps-on session if
       anything is connected).
+    - US-172 v342 STATE (supersedes v341 where it differs): #83 MERGED
+      (a7a27c24); DEP-PASS + AC1 warm + AC11 + RT-4 PASS; H == M; K1
+      ended (D-077). Phase VERIFY. Closure still needs AC2 + US-172
+      AC13, now run through US-183 (PO 96ccc036): the owner's own
+      Mixxx session on the autostart boot is the load, gains 0, gate
+      closed. MX1 CLOSED (Mixxx stopped, ~/.mixxx restored, gains 0,
+      gate closed). AE A-1 (thermal validity): INVALID = CPU
+      throttling only (cpufreq cooling_device state != 0, cur < max
+      freq, or a throttle flag); fan devices recorded only; devices by
+      type; the >= 80 C STOP stays. US-172 r16 (5ebe1318) governs once
+      #87 merges.
 - WirePlumber threads also get RTKit RR/20 (same RLIMIT_NICE / nice
   -11 EPERM cause as F-358). Outside AC13 and US-163 scope; after
   US-163. (Architect) Deploy-2 finding F1 (CM, QE): on the Pi 5 at
