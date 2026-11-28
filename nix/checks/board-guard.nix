@@ -287,9 +287,39 @@ let
     ../../configs/pipewire/30-filter-chain-convolver.conf ];
   nullSinkOk = lib.all (t: lib.hasInfix t nullSinkCode) [
       "factory.name = support.null-audio-sink" ''node.name = "mugge-null-default"''
-      ''media.class = "Audio/Sink"'' "priority.session = 3000" "priority.driver = 0" ]
+      ''media.class = "Audio/Sink"'' "priority.session = 3000" "node.driver = false" ]
+    && !(lib.hasInfix "priority.driver" nullSinkCode)
     && sessionPrios ../../configs/pipewire/22-mugge-null-default.conf == [ 3000 ]
     && lib.all (x: x < 3000) otherSinkPrios;
+  # D-087 (owner, AE, Architect): the USBStreamer is the graph's ONLY driver,
+  # in IRQ mode with a fixed 256-frame period, and never suspends on idle.
+  # The PipeWire fragments we deploy (pipewire.nix); 20-usbstreamer.conf is
+  # not deployed (F-295).
+  pwDeployed = [ "05-rt-direct.conf" "10-audio-settings.conf" "21-usbstreamer-playback.conf"
+    "22-mugge-null-default.conf" "30-filter-chain-convolver.conf" ];
+  pwDir = ../../configs/pipewire;
+  usbSinkName = ''node.name = "alsa_output.usb-MiniDSP_USBStreamer-00.pro-output-0"'';
+  usbConf = confCode (pwDir + "/21-usbstreamer-playback.conf");
+  countIn = needle: code: builtins.length (builtins.filter builtins.isList (builtins.split (lib.escapeRegex needle) code));
+  usbSinkDefs = lib.foldl' (n: f: n + countIn usbSinkName (confCode (pwDir + "/${f}"))) 0 pwDeployed;
+  othersNoDriver = lib.all (f: let code = confCode (pwDir + "/${f}"); in
+      !(lib.hasInfix "priority.driver" code) && !(lib.hasInfix "node.driver = true" code))
+    (lib.remove "21-usbstreamer-playback.conf" pwDeployed);
+  convCode = confCode (pwDir + "/30-filter-chain-convolver.conf");
+  d087Checks = c: [
+    { name = "exactly one USBStreamer sink definition in the deployed PW fragments (D-087)"; ok = usbSinkDefs == 1
+        && lib.all (f: pwDeploys c f) pwDeployed; }
+    { name = "USBStreamer adapter: IRQ mode, fixed 256-frame period x2 (D-087)"; ok = lib.all (t: lib.hasInfix t usbConf) [
+        "factory.name = api.alsa.pcm.sink" "api.alsa.disable-tsched = true"
+        "api.alsa.period-size = 256" "api.alsa.period-num = 2" ]; }
+    { name = "USBStreamer is the driver: node.driver true, priority.driver 2000 (D-087)"; ok =
+        lib.hasInfix "node.driver = true" usbConf && lib.hasInfix "priority.driver = 2000" usbConf; }
+    { name = "USBStreamer never suspends on idle (AE, D-087)"; ok =
+        lib.hasInfix "session.suspend-timeout-seconds = 0" usbConf && lib.hasInfix "node.pause-on-idle = false" usbConf; }
+    { name = "no other deployed PW fragment can drive: no priority.driver, no node.driver = true (D-087)"; ok = othersNoDriver; }
+    { name = "convolver capture + playback node.driver = false (D-087)"; ok = countIn "node.driver = false" convCode == 2; }
+  ];
+
   f551Checks = c: [
     { name = "WP linking off: exact feature list in 56-mugge-no-wp-linking (F-551)"; ok = wpNoLinkCode == wpNoLinkExpected; }
     { name = "56-mugge-no-wp-linking.conf deployed (F-551)"; ok = wpDeploys c "56-mugge-no-wp-linking.conf"; }
@@ -403,7 +433,7 @@ let
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "no ALSA card-block rule (Pi 4 follow-up)"; ok = !hasCardBlock c; }
       { name = "no mugge cache entry (F-535: Pi 5 only)"; ok = noMugge c; }
-    ] ++ rtPi4Checks c ++ f551Checks c ++ venues c);
+    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ venues c);
 
   pi5Common = conf: c: [
     { name = "board is pi5"; ok = c.mugge.board.name == "pi5"; }
@@ -492,7 +522,7 @@ let
       { name = "web UI PCM channels == both pcm-bridge instances (F-548)"; ok = pcmChannelsMatch c; }
       { name = "web UI passkey origins cover 443 and 8080 (F-548)"; ok =
           ((webUnit c).environment.PI4AUDIO_RP_ORIGIN or "") == "https://mugge.local,https://mugge.local:8080"; }
-    ] ++ rtPi5Checks c ++ f551Checks c ++ venues c);
+    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ venues c);
 
   installer = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) [
