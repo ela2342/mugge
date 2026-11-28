@@ -2590,6 +2590,64 @@ priority!"
     (manual ARM build workflow) 7/7, CI re-running after its update
     onto main. Deploy queue: #88 (+ #78 merged code rides the same
     deploy of main) -> WS-A -> WS-B. Others as in v348.
+  - v349 PUSHED (CM): 14e310938ce21b7f6e3dc7e2124a88a3d0002f50 on
+    03ca92b8. v350 bases on it and consumes PM addendum 159
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v350-add159-20261128.txt,
+    sha256
+    3e92cd2e039713c8ea5eb1e4b518784197845fdeee0c55cb358bfdaa4d40e5f6).
+    Built at MILESTONE: owner decisions D-087, D-088. Deploy plan
+    confirmed: the next deploy = main after #88 (with #85 + #87 + #78
+    + #88); WS-A follows as its own deploy.
+  - D-087 (owner, 2026-11-28): "that whole 'PipeWire is driven by a
+    timer that is not realtime' sends shivers down my spine." /
+    binding: "There shouldn't even be anything timer driven here, the
+    whole graph syncs to the USBStreamer clock!" The clock path = the
+    USBStreamer period IRQ ONLY: api.alsa.disable-tsched = true
+    (MANDATORY), the USBStreamer xhci IRQ thread FIFO 90, the PW data
+    loop FIFO 88, PW client data loops FIFO 83; NO timer in the clock
+    path (ktimers 87 in WS-B is general hardening only). The
+    USBStreamer is the ONLY driver (no null sink, convolver, BT/HDMI
+    or native-PW Mixxx may drive). Not in the path and never
+    outranking it: PW main thread OTHER (F-020 dropped on the Pi 5),
+    GraphManager OTHER + CPUSchedulingResetOnFork + no periodic
+    subprocesses, WP main OTHER (data loop RR 20), other IRQ threads
+    FIFO 50, no foreign RT >= 88 (rtkit dropped). A quantum switch
+    never falls back to timer mode. CHECKS for WS-A and WS-B
+    (Architect r2): (a) board-guard asserts; (b) an on-Pi thread
+    table; (c) >= 10 min ftrace: every PW data-loop.0 wakeup is woken
+    by the USBStreamer xhci IRQ thread only; (d) the F-549
+    verification. Every running node's driver = the USBStreamer, in
+    every mode.
+  - SINGLE QUANTUM (owner statement, not yet a decision): "The DJ/live
+    mode buffer size switch was the result of our performance
+    monitoring on the Pi4. We can re-open that question on the Pi5,
+    especially after fixing a lot of lingering issues." Target ONE
+    quantum 256 for all modes (period-size 256, period-num 2, one
+    retry at 3). The WS-A test boot runs the AE acceptance at q256 (30
+    min idle + 30 min owner playing, 0 ERR, no throttling, < 80 C,
+    latency + CPU headroom). Pass -> GM DJ mode to 256, the TW updates
+    CLAUDE.md design decision 2 + the AC13 P1/P2 split, the PM records
+    it as D-089. CPU fallback order (after D-088): measure the
+    dominant thread first; then (1) Mixxx display settings, (2) 2
+    decks, (3) core placement, (4) a single quantum 512, then the
+    DJ/live split.
+  - D-088 (owner, 2026-11-28): "Fingers off the tap length, we need
+    that for the low frequencies." FIR length stays 16,384 taps, NOT
+    negotiable; the 8,192 fallback is REMOVED (CLAUDE.md design
+    decision 4's fallback line goes in the WS-A docs pass). Next free
+    D-089.
+  - OPEN TRACKING (v350; supersedes v349's line): RT3 runtime test
+    STOPPED (a same-name drop-in created a 2nd USBStreamer node;
+    reverted; the Architect gives the correct form; verify one
+    USBStreamer node on the Pi). F-555 closes with #88 (UX). F-386 (GM
+    half) = gain-integrity via Props SUBSCRIPTIONS, GIG-BLOCKING, per
+    AE C1-C4: threshold = the expected value (0 with the gate closed;
+    the venue Mult + epsilon when open), NOT 1.0; re-subscribe + full
+    read + a 30-60 s TS backstop poll; tests (over-threshold, 1.5,
+    NaN, lost-then-restored); the mute = the watchdog latch, logged.
+    WS-A scope adds: the GM graph-info timer -> a pipewire-rs Metadata
+    listener + node events; no timer-path subprocesses (a grep test).
+    Others as in v349.
 
 ## Reserved IDs
 
@@ -2818,6 +2876,8 @@ Next free (v347; supersedes the line above; F-555, D-084 and D-085
 filed in this version): F-556, US-184, D-086, T66.
 Next free (v348; supersedes the line above; F-556 and D-086 filed in
 this version): F-557, US-184, D-087, T66.
+Next free (v350; supersedes the line above; D-087 and D-088 filed in
+this version): F-557, US-184, D-089, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
