@@ -96,9 +96,11 @@ in
     services.avahi = {
       enable = true;
       nssmdns4 = true;
-      publish = {
-        enable = true;
-        addresses = true;
+      # 26.11: publish.{enable,addresses} became avahi-daemon.conf [publish]
+      # settings. Same values as before: publishing on, addresses only.
+      settings.publish = {
+        "disable-publishing" = false;
+        "publish-addresses" = true;
       };
     };
   };
