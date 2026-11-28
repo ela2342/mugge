@@ -49,6 +49,11 @@ priority!"
   automount, 443-only, the rename) are ON HOLD; the Architect's
   shortest-path plan goes to the owner (via team-lead) before anything
   starts.
+- PARALLEL WORK (D-104, owner 2026-11-28): "Fix the filter gaps while
+  we are waiting." F-566 + F-581 are UNHELD (worker-10; the
+  Architect's short F-581 design first; the stream-restart / gate
+  point goes to the owner before building). D-103 stays the priority;
+  the other gen 2 holds stand.
 - PLAN (owner-approved 2026-11-28: "Start the workers... Focus on
   getting things done."): PM plan r4 3b0cf0ff, updated as r6
   /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/pm-plan-graphics-rt-r6-20261128.md
@@ -3273,6 +3278,33 @@ priority!"
   - OPEN TRACKING (v370; supersedes v369's line): #90's CI failure =
     F-580 (after 1c). The amps-on state (header) applies. Others as in
     v369.
+  - v370 PUSHED (CM): 7b569180ae16a926e916fd565e42fe942ead2374. v371
+    bases on it and consumes PM addendum 180
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v371-add180-20261128.txt,
+    sha256
+    3ed33e68a20ed7fa549995d773fe80547d989935e23f4745e8ceab191a58389f).
+    Built at MILESTONE: owner decision D-104.
+  - D-104 (owner, 2026-11-28, verbatim via team-lead): "Fix the filter
+    gaps while we are waiting." The hold lifts for F-566 (the speaker
+    / hardware / calibration profile install; worker-10's parked
+    a9d32285 is the base) and F-581 (the filter generate / deploy path
+    on NixOS). The Architect writes a short F-581 design first; ONE
+    point goes to team-lead / the owner before building: what a deploy
+    does to the running stream (a PW reload = a stream restart = a
+    thump with the amps on) and whether the gate closes around it.
+    worker-10 builds both in their own worktree on a branch the
+    Architect picks; it lands after or with 1c-native. New paths use
+    mugge names (D-097). The editor refusal rules stay OWNER DECISION
+    PENDING. Still HELD: the D-102 limiter, F-558, USB automount,
+    D-098 443-only, the rename.
+  - 1c-NATIVE BUILD: the first ARM build (run 46188232073) failed on a
+    libsecret 0.21.7 test (test-collection, a D-Bus NoReply SIGTRAP;
+    libsecret was rebuilt, not substituted). Retry running (run
+    46188782748); worker-6 prepares a fallback. No F-ID unless the
+    retry fails too.
+  - OPEN TRACKING (v371; supersedes v370's line): D-104 (F-566 +
+    F-581, worker-10); 1c-native retry; #90's CI = F-580 (after 1c).
+    The amps-on state (header) applies. Others as in v370.
 
 ## Reserved IDs
 
@@ -3541,6 +3573,8 @@ Next free (v369; supersedes the line above; F-578 filed in this
 version; F-577 closed): F-579, US-184, D-104, T66.
 Next free (v370; supersedes the line above; F-579 to F-581 filed in
 this version): F-582, US-184, D-104, T66.
+Next free (v371; supersedes the line above; D-104 filed in this
+version): F-582, US-184, D-105, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4877,6 +4911,12 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-566 + F-581 status (v371):** UNHELD by D-104 (see the
+  changelog). Architect design for F-581 first; the stream-restart /
+  gate question goes to the owner before building; worker-10 builds
+  both. The editor refusal rules for F-566 remain OWNER DECISION
+  PENDING.
 
 - **F-581** P1 for room correction / any new filter deploy on the Pi
   (Architect writes the DESIGN before anyone builds; AE for the safety
