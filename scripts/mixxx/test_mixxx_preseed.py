@@ -8,7 +8,7 @@ really installs, passed in the environment:
   PRESEED_DB           the seeded mixxxdb.sqlite
   PRESEED_SCHEMA       Mixxx's res/schema.xml (the running Mixxx's source)
   MIXXX_VERSION, MUSIC_DIR, SPEAKER_CHANNELS (GraphManager's layout),
-  CONVOLVER_JACK_NAME, MIXXX_EXECSTART, LABWC_AUTOSTART
+  SOUND_JACK_DEVICE, JACK_SELF_CONNECT (the deployed jack.conf.d mode), MIXXX_EXECSTART, LABWC_AUTOSTART
 Without them only the self-contained tests run (python3 test_mixxx_preseed.py).
 """
 import importlib.util
@@ -97,15 +97,17 @@ class BuildDbAndInstall(unittest.TestCase):
 class Installed(unittest.TestCase):
     def test_soundconfig_drift(self):
         """AE drift conditions (US-183 AC2): API JACK, Master offset 0 width 2, Headphones offset 4 width 2;
-        one device = the convolver; no inputs; HP offset == GraphManager's HP port (out_<speaker channels>)."""
+        one device = the USBStreamer JACK client with F-318 ignore-external deployed; no inputs; HP offset == GraphManager's HP port (out_<speaker channels>)."""
         r = ET.parse(ENV("PRESEED_SOUNDCONFIG")).getroot()
         self.assertEqual(r.tag, "SoundManagerConfig")
         self.assertEqual(r.get("api"), "JACK Audio Connection Kit")
         self.assertEqual(r.get("samplerate"), "48000")
         devs = r.findall("SoundDevice")
         self.assertEqual(len(devs), 1)
-        self.assertEqual(devs[0].get("name"), ENV("CONVOLVER_JACK_NAME"))
-        self.assertNotRegex(devs[0].get("name"), r"(?i)usbstreamer|hw:|plughw|default")
+        # The JACK client with physical playback ports (PortAudio lists only those); F-318 makes its own links no-ops.
+        self.assertEqual(devs[0].get("name"), ENV("SOUND_JACK_DEVICE"))
+        self.assertNotRegex(devs[0].get("name"), r"(?i)^(hw:|plughw|default|sysdefault|front:)")
+        self.assertEqual(ENV("JACK_SELF_CONNECT"), "ignore-external", "the device is the hardware: F-318 must hold")
         self.assertEqual(devs[0].findall("input"), [])
         outs = sorted((o.get("type"), o.get("channel"), o.get("channel_count")) for o in devs[0].findall("output"))
         self.assertEqual(outs, [("Headphones", "4", "2"), ("Master", "0", "2")])

@@ -5,7 +5,7 @@
 #   - the soundconfig.xml, managed mixxx.cfg keys and seeded mixxxdb.sqlite
 #     named in mixxx-preseed's ExecStart (AE drift conditions: API JACK,
 #     Master offset 0 width 2, Headphones offset 4 width 2, device = the
-#     convolver; the managed key list exactly, no volume/gain key);
+#     USBStreamer JACK client with F-318 ignore-external deployed; the managed key list exactly, no volume/gain key);
 #   - mixxx's ExecStart (--full-screen, never --start-autodj) and the labwc
 #     autostart (Mixxx started after WAYLAND_DISPLAY is imported);
 #   - GraphManager's speaker channel count (its HP ports are out_<n>, out_<n+1>).
@@ -33,11 +33,20 @@ pkgs.runCommand "mixxx-preseed" {
   MIXXX_VERSION = pkgs.mixxx.version;
   MUSIC_DIR = "${config.users.users.ela.home}/Music";
   SPEAKER_CHANNELS = toString config.services.pi4audio.graph-manager.speakerChannels;
-  CONVOLVER_JACK_NAME = "FIR Convolver (8ch)";
+  SOUND_JACK_DEVICE = "USBStreamer 8ch Output";
+  # F-318: the deployed jack.conf.d fragments (the same files jack-self-connect.nix tests); read at build time.
+  JACK_CONF_PKGS = toString config.services.pipewire.configPackages;
   MIXXX_EXECSTART = config.systemd.user.services.mixxx.serviceConfig.ExecStart;
   LABWC_AUTOSTART = config.environment.etc."xdg/labwc/autostart".text;
 } ''
   export PYTHONDONTWRITEBYTECODE=1
+  JACK_SELF_CONNECT=not-found
+  for p in $JACK_CONF_PKGS; do
+    if [ -d "$p/share/pipewire/jack.conf.d" ] && grep -qh '^ *jack\.self-connect-mode = ignore-external$' "$p"/share/pipewire/jack.conf.d/*.conf; then
+      JACK_SELF_CONNECT=ignore-external
+    fi
+  done
+  export JACK_SELF_CONNECT
   # The whole dir: the test imports mixxx_preseed.py from beside itself.
   python3 -I ${../../scripts/mixxx}/test_mixxx_preseed.py 2>&1 | tee $TMPDIR/log
   grep -q '^OK' $TMPDIR/log

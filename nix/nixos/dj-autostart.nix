@@ -14,11 +14,16 @@
 # closed, Mixxx or no Mixxx (AE 60e81d98).
 #
 # Settings are declarative (mixxx-preseed, before every Mixxx start):
-#   soundconfig.xml  replaced from configs/mixxx/soundconfig.xml. The device is
-#                    the convolver's JACK name, never the USBStreamer: if the
-#                    F-318 ignore-external policy ever failed, PortAudio's own
-#                    links would land on the convolver (gain 0, gate), not on
-#                    the hardware.
+#   soundconfig.xml  replaced from configs/mixxx/soundconfig.xml. The JACK
+#                    device is "USBStreamer 8ch Output": PortAudio's JACK host
+#                    lists only clients with PHYSICAL ports as devices, so the
+#                    convolver (a filter) is not offered and Mixxx would show
+#                    "No Output Devices" (worker-5 MX1, 2026-11-28). PortAudio's
+#                    own connects to it are no-ops under F-318
+#                    jack.self-connect-mode = ignore-external (proven by
+#                    nix/checks/jack-self-connect.nix, whose positive control is
+#                    exactly a client linked to the USBStreamer); GM alone links
+#                    Mixxx into the convolver. MX1 showed that link set.
 #   mixxx.cfg        the keys in configs/mixxx/mixxx-managed.cfg are set; all
 #                    other keys (the user's preferences) are kept.
 #   mixxxdb.sqlite   copied only if absent: Mixxx's own schema plus one library
