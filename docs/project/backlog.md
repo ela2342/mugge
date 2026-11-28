@@ -36,6 +36,13 @@ priority!"
   kernel to merge on its own first. Worker plan in drafting (Architect
   lead, PO, PM). The owner is looking for a USB cable to debug early
   startup.
+- CURRENT PRIORITY (D-103, owner 2026-11-28): "We need a working mixxx
+  first before anyof this makes sense." Mixxx PLAYABLE END TO END (the
+  owner plays tracks through the chain) comes before everything else;
+  the WS-A gen 2 items (per-speaker limiter, F-558, F-566, USB
+  automount, 443-only, the rename) are ON HOLD; the Architect's
+  shortest-path plan goes to the owner (via team-lead) before anything
+  starts.
 - PLAN (owner-approved 2026-11-28: "Start the workers... Focus on
   getting things done."): PM plan r4 3b0cf0ff, updated as r6
   /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/pm-plan-graphics-rt-r6-20261128.md
@@ -3128,6 +3135,28 @@ priority!"
     and WS-B (not a PR yet). worker-10 acked limiter r4 (6edb243d) for
     WS-A gen 2 after the 1b reads; W-2 (idle thermal) running. Others
     as in v364.
+  - v365 PUSHED (CM): 6ad3af4d0261a33a056d43d47ae0431f46b6f0bf. v366
+    bases on it and consumes PM addendum 175
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v366-add175-20261128.txt,
+    sha256
+    203db46aa5b0751dbef5458b8e6b19f57cede305255a1ee7e5114d61aacc80fa).
+    Built at MILESTONE: owner priority D-103.
+  - D-103 (owner, 2026-11-28): "We need a working mixxx first before
+    anyof this makes sense." New owner-set priority: Mixxx playable
+    end to end BEFORE everything else. ON HOLD: the D-102 per-speaker
+    limiter, F-558, F-566, F-564, D-098 443-only (worker-9's local
+    00596cac), F-571. worker-9 and worker-10 HELD. The Architect
+    writes one short plan for the shortest path (incl. whether WS-B's
+    Mixxx-main native-PW switch moves onto the current platform now,
+    and which managed Mixxx keys go with it); team-lead shows it to
+    the owner before anything starts. The amps-on gate group still
+    applies to any amps-on session. Next free D-104.
+  - CLOCK (Architect, worker-10's read on 1b): the USBStreamer Clock
+    Selector = Internal; OUT endpoint ASYNC with feedback at 48002 Hz:
+    the USBStreamer crystal paces the Pi (the D-087 model; the owner's
+    ADA8200 question settled). "ADAT Clock Validity on" is not a lock
+    indicator; use the ADA8200 LED. NEW F-574 (pin the selector to
+    Internal at boot).
 
 ## Reserved IDs
 
@@ -3386,6 +3415,8 @@ Next free (v363; supersedes the line above; F-573 filed in this
 version): F-574, US-184, D-102, T66.
 Next free (v364; supersedes the line above; D-102 filed in this
 version): F-574, US-184, D-103, T66.
+Next free (v366; supersedes the line above; F-574 and D-103 filed in
+this version): F-575, US-184, D-104, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4722,6 +4753,13 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-574** P1 (Architect; worker-10; WS-A gen 2 or backlog; held
+  under D-103): PIN the USBStreamer clock selector to INTERNAL at
+  boot. The selector is a writable ALSA control (Internal / ADAT); a
+  flip to ADAT while the ADA8200 is also on ADAT sync = no clock
+  master. Fix: a oneshot before PipeWire setting Internal + a
+  board-guard row + a Pi read-back. Related: D-087.
 
 - **F-567** P1 AMPS-ON BLOCKER = amps-on row 23 (UX + AE; worker-10,
   WS-A): the web-UI gain display did not refresh after a venue load /
