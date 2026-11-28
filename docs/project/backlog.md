@@ -2567,6 +2567,29 @@ priority!"
     build run's logged head_sha against the reviewed commit; N2 "that
     path's closure" wording fix in WS-B. #88 deploy; #78 as it
     finishes. Others as in v347.
+  - v348 PUSHED (CM): 03ca92b85ad66e2477d2375f22bbec254534aec8 on
+    c4e8b8a4. v349 bases on it and consumes PM addendum 158
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v349-add158-20261128.txt,
+    sha256
+    37ef5eba0730fd1becaeb8c215efa3cf6fe79a3d1aebfdad6576313522c2d555).
+    Built at MILESTONE: #78 merged.
+  - MERGED: #78 (F-439 mute fail-closed + SecSpec H-1 = F-354) at
+    7eaf79e862650a28f2914ba54575cc471a2568d4; 7/7 posted (the AE veto
+    lifted by the AE's re-review approval), CI green. NOT DEPLOYED
+    yet. F-439 and F-354 FIXED in code; F-439 counts as closed for the
+    amps-on gate only after the deploy + MUTE read-back on the Pi (AE
+    O4 R2 (b)(c)). Amps-on row 20 items that "close with the F-439 PR"
+    (F-410, F-344, F-345, F-513) are fixed in code and close only on
+    deploy + AE acceptance; then QE C4 closure wording for rows 9/20
+    (TW). Pre-amps-on gate group item (1) = merged, deploy + MUTE
+    read-back pending.
+  - OPEN TRACKING (v349; supersedes v348's line): CI FAILED on #88
+    (US-183; 3 E2E graph tests vs the clamp collapse in graph.js;
+    worker-6 fixing) and on WS-A #90 (GM graph_info sample_rate 0
+    after the 30-s poll + E2E link counts; worker-10 fixing). #89
+    (manual ARM build workflow) 7/7, CI re-running after its update
+    onto main. Deploy queue: #88 (+ #78 merged code rides the same
+    deploy of main) -> WS-A -> WS-B. Others as in v348.
 
 ## Reserved IDs
 
