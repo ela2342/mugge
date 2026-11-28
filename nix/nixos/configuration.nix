@@ -14,6 +14,9 @@
 # level-bridge, pcm-bridge, signal-gen).
 { config, lib, pkgs, pi4audio-packages, pwUnstablePkg, ... }:
 
+let
+  # F-554: PipeWire 1.6.12 / WirePlumber 0.5.19 source pins.
+in
 {
   imports = [
     # Board-independent base: users, network, kernel, RT tuning, filesystems
@@ -88,9 +91,9 @@
       '';
     });
 
-    # PipeWire: upgrade to 1.6.2 (US-128), disable Bluetooth + libcamera.
-    # Source + nixpkgs patches from nixpkgs-unstable (pwUnstablePkg);
-    # build deps from nixos-25.11.  Adds US-112 convolver-reload patch.
+    # PipeWire: upgrade to 1.6.12 (US-128, F-554), disable Bluetooth + libcamera.
+    # Recipe + nixpkgs patches from nixos-26.11 (pwUnstablePkg, the name is
+    # historical), source 1.6.12.  Adds US-112 convolver-reload patch.
     # D-019: Bluetooth fully disabled (kernel BT=n, dtoverlay=disable-bt).
     # US-119: libcamera not needed (audio workstation, no camera).
     pipewire = (prev.pipewire.override {
@@ -104,11 +107,14 @@
         (prev.lib.mesonEnable "libcamera" false)
       ];
       # Replace nixos-25.11 PW patches with nixpkgs-unstable versions
-      # (written for 1.6.2), plus US-112 convolver-reload patch.
+      # (written for 1.6.11, apply to 1.6.12), plus US-112 convolver-reload patch.
       patches = pwUnstablePkg.patches ++ [
         ../patches/pipewire-convolver-reload.patch
       ];
     });
+
+    # WS-B: WirePlumber 0.5.19 is nixos-26.11's own package (no override); it
+    # builds against the PipeWire above via final.pipewire.
   })];
 
   # Allow specific unfree packages (Reaper DAW)

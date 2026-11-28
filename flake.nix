@@ -7,10 +7,10 @@
   };
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
-    # US-128: PipeWire 1.6.2 source — nixos-25.11 ships 1.4.9.
-    # Only PW is imported from this input; everything else stays on nixos-25.11.
-    nixpkgs-pw.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    # WS-B: nixos-26.11 (PipeWire 1.6.11, WirePlumber 0.5.19, Mixxx 2.5.6).
+    # The separate nixpkgs-pw (unstable) input for PipeWire is gone: 26.11's
+    # own recipe is used, nix/pkgs/audio-pins.nix moves its source to 1.6.12.
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils/11707dc2f618dd54ca8739b309ec4fc024de578b";
     nixos-hardware.url = "github:NixOS/nixos-hardware";
     nixgl = {
@@ -24,7 +24,11 @@
     };
   };
 
-  outputs = { self, nixpkgs, nixpkgs-pw, flake-utils, nixos-hardware, nixgl, disko }:
+  outputs = { self, nixpkgs, flake-utils, nixos-hardware, nixgl, disko }:
+    let
+      # F-554: PipeWire 1.6.12 / WirePlumber 0.5.19 source pins.
+      audioPins = import ./nix/pkgs/audio-pins.nix;
+    in
     (flake-utils.lib.eachSystem [
       "x86_64-darwin"   # macOS Intel dev
       "aarch64-darwin"  # macOS Apple Silicon dev
@@ -178,16 +182,18 @@
             || pkgs.lib.hasPrefix (toString ./src/signal-gen) (toString path);
         };
 
-        # US-128: PipeWire 1.6.2 from nixpkgs-unstable with US-112 reload patch.
+        # US-128/F-554: PipeWire 1.6.12 (nixpkgs-unstable recipe) with US-112 reload patch.
         # nixos-25.11 ships PW 1.4.9; we upgrade source + nixpkgs patches from
         # nixpkgs-unstable while keeping all build deps from nixos-25.11.
         # The convolver-reload patch (1.6.2 version) uses the clean API:
         # plugin_builtin.c, spa_loop_locked, control_changed callback.
-        pwUnstable = ((import nixpkgs-pw { inherit system; }).pipewire.override {
-          # Disable Bluetooth codecs — build deps from nixos-25.11 may lack
-          # ldacbt-dec and other BT libraries present in nixpkgs-unstable.
-          bluezSupport = false;
-        });
+        # F-554/WS-B: recipe from nixos-26.11 (1.6.11), source 1.6.12.
+        pwUnstable = let pwPkgs = import nixpkgs { inherit system; }; in
+          (pwPkgs.pipewire.override {
+            # Disable Bluetooth codecs — build deps from nixos-25.11 may lack
+            # ldacbt-dec and other BT libraries present in nixpkgs-unstable.
+            bluezSupport = false;
+          }).overrideAttrs (audioPins.pinSrc pwPkgs.fetchFromGitLab "pipewire" audioPins.pipewire);
         pipewire-patched = pkgs.pipewire.overrideAttrs (oldAttrs: {
           version = pwUnstable.version;
           src = pwUnstable.src;
@@ -856,16 +862,21 @@
               || pkgs.lib.hasPrefix (toString ./src/signal-gen) (toString path);
           };
 
-          # US-128: PipeWire 1.6.2 from nixpkgs-unstable for NixOS overlay.
+          # US-128/F-554: PipeWire 1.6.12 (nixpkgs-unstable recipe) for NixOS overlay.
           # Apply bluezSupport=false here so mesonFlags already have bluez
           # disabled — the NixOS overlay inherits these flags directly.
-          pwUnstablePkg = ((import nixpkgs-pw { inherit system; }).pipewire.override {
-            bluezSupport = false;
-          });
+          # F-554/WS-B: recipe from nixos-26.11 (1.6.11), source 1.6.12.
+          pwUnstablePkg = let pwPkgs = import nixpkgs { inherit system; }; in
+            (pwPkgs.pipewire.override {
+              bluezSupport = false;
+            }).overrideAttrs (audioPins.pinSrc pwPkgs.fetchFromGitLab "pipewire" audioPins.pipewire);
 
           # Shared specialArgs for both NixOS configurations.
           sharedSpecialArgs = {
             inherit pwUnstablePkg;
+            # WS-B: kernel-rt.nix builds the RT kernel from nixos-hardware's
+            # raspberry-pi/common/kernel.nix (26.11 removed linux_rpi4).
+            nixosHardware = nixos-hardware;
             pi4audio-packages = {
               graph-manager = pkgs.rustPlatform.buildRustPackage (rustPwArgs // {
                 pname = "pi4audio-graph-manager";
