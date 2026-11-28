@@ -180,6 +180,9 @@ jobs:
       - name: pi4audio-rpc pre-flight client check (F-341)
         run: cachix watch-exec mugge -- nix build --no-link --print-build-logs .#checks.aarch64-linux.pi4audio-rpc
 
+      - name: Mixxx preseed drift check (US-183 AC2)
+        run: cachix watch-exec mugge -- nix build --no-link --print-build-logs .#checks.aarch64-linux.mixxx-preseed
+
       - name: Run unit + Rust tests
         run: cachix watch-exec mugge -- nix run .#test-all
 

@@ -56,15 +56,17 @@ let
       --music-dir ${musicDir} --out $out/mixxxdb.sqlite
   '';
 
-  # Mixxx shows a sound-device dialog if its device is missing at start, so
-  # wait (<= 30 s) for the convolver's node before starting it.
-  waitConvolver = pkgs.writeShellScript "mixxx-wait-convolver" ''
+  # Mixxx shows a sound-device dialog if its JACK device is missing at start
+  # (the USBStreamer sink, soundconfig.xml), and GM links it into the
+  # convolver. So wait (<= 30 s) for BOTH nodes before starting Mixxx (AD N4).
+  waitNodes = pkgs.writeShellScript "mixxx-wait-nodes" ''
     for i in $(${pkgs.coreutils}/bin/seq 1 60); do
-      ${config.services.pipewire.package}/bin/pw-cli ls Node 2>/dev/null \
-        | ${pkgs.gnugrep}/bin/grep -q 'node.name = "pi4audio-convolver"' && exit 0
+      n=$(${config.services.pipewire.package}/bin/pw-cli ls Node 2>/dev/null)
+      echo "$n" | ${pkgs.gnugrep}/bin/grep -q 'node.name = "pi4audio-convolver"' \
+        && echo "$n" | ${pkgs.gnugrep}/bin/grep -q 'node.name = "alsa_output.usb-MiniDSP_USBStreamer' && exit 0
       ${pkgs.coreutils}/bin/sleep 0.5
     done
-    echo "pi4audio-convolver node not present after 30 s" >&2
+    echo "pi4audio-convolver or USBStreamer node not present after 30 s" >&2
     exit 1
   '';
 in
@@ -108,7 +110,7 @@ in
       startLimitBurst = 3;
       serviceConfig = {
         Type = "simple";
-        ExecStartPre = "${waitConvolver}";
+        ExecStartPre = "${waitNodes}";
         # Never --start-autodj: nothing plays by itself (AE 60e81d98 P3).
         ExecStart = "${pwJack} ${mixxx}/bin/mixxx --full-screen";
         Restart = "on-failure";

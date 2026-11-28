@@ -150,5 +150,37 @@ class Installed(unittest.TestCase):
         self.assertTrue(imp and imp[0] < st[0], "Mixxx must start after WAYLAND_DISPLAY is imported")
 
 
+@unittest.skipUnless(ENV("CONVOLVER_CONF"), "needs the deployed convolver conf (nix check)")
+class SpeakerClamp(unittest.TestCase):
+    """AE e3fd355e §4: on each speaker channel conv_* -> clamp_* [-1.0, 1.0] -> gain_*, and nothing bypasses the clamp."""
+    CH = ("left_hp", "right_hp", "sub1_lp", "sub2_lp")
+
+    def setUp(self):
+        self.t = open(ENV("CONVOLVER_CONF")).read()
+        self.links = re.findall(r'\{\s*output\s*=\s*"([^"]+)"\s+input\s*=\s*"([^"]+)"\s*\}', self.t)
+
+    def test_chain(self):
+        for c in self.CH:
+            self.assertIn((f"conv_{c}:Out", f"clamp_{c}:In"), self.links)
+            self.assertIn((f"clamp_{c}:Out", f"gain_{c}:In"), self.links)
+            into_gain = [o for o, i in self.links if i == f"gain_{c}:In"]
+            self.assertEqual(into_gain, [f"clamp_{c}:Out"], f"gain_{c} fed only by its clamp")
+            from_conv = [i for o, i in self.links if o == f"conv_{c}:Out"]
+            self.assertEqual(from_conv, [f"clamp_{c}:In"], f"conv_{c} feeds only its clamp")
+
+    def test_clamp_nodes(self):
+        for c in self.CH:
+            m = re.search(r'name\s*=\s*clamp_' + c + r'\s+label\s*=\s*clamp\s+control\s*=\s*\{([^}]*)\}', self.t)
+            self.assertIsNotNone(m, c)
+            ctl = dict(re.findall(r'"(\w+)"\s*=\s*(-?[0-9.]+)', m.group(1)))
+            self.assertEqual((float(ctl["Min"]), float(ctl["Max"])), (-1.0, 1.0), c)
+
+    def test_gain_defaults_still_zero(self):
+        """D-063: every gain_* Mult default stays 0.0 (the clamp changes no gain)."""
+        g = re.findall(r'name\s*=\s*(gain_\w+)\s+label\s*=\s*linear\s+control\s*=\s*\{\s*"Mult"\s*=\s*(-?[0-9.]+)', self.t)
+        self.assertEqual(len(g), 8)
+        self.assertTrue(all(float(v) == 0.0 for _, v in g), g)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

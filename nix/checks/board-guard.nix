@@ -226,7 +226,7 @@ let
   gmVenuesEnv = c: builtins.filter (e: lib.hasPrefix venuesPrefix e)
     (lib.toList (gmUnit c).serviceConfig.Environment);
   gmVenuesDir = c: lib.removePrefix venuesPrefix (builtins.head (gmVenuesEnv c));
-  venueFile = "home-lab-chn50p-ultimax.yml";
+  venueFile = "home-lab-chn50p-ultimax-knobs-up.yml";
   unitText = c: name: c.systemd.user.units."${name}.service".text;
   venues = c: [
     { name = "GM unit sets PI4AUDIO_VENUES_DIR exactly once (F-465)"; ok = builtins.length (gmVenuesEnv c) == 1; }
