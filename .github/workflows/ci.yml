@@ -1,30 +1,48 @@
 # CI Pipeline for mugge
 #
-# Jobs (4 jobs):
-#   changes        — Detect which paths changed (docs-only vs code)
-#   nixos-eval     — NixOS config validation (nix eval, x86_64, fast, always runs)
-#   test-and-build — All tests (aarch64, skipped for docs-only PRs)
-#   ci-gate        — Final status gate (always runs, required by branch protection)
+# Jobs:
+#   changes        — Classify the changed paths and pick the suites to run
+#   nixos-eval     — T0: NixOS config validation (nix eval, x86_64, always runs)
+#   suite (matrix) — One ARM runner per selected suite, in parallel:
+#                      checks   the 4 nix checks                       (T1)
+#                      unit     nix run .#test-all (unit + Rust)       (T1)
+#                      bridges  pcm-bridge, signal-gen, level-bridge   (T1)
+#                      browser  browser integration tests              (T1)
+#                      e2e      E2E with the local-demo stack          (T2)
+#   ci-gate        — Final status gate (always runs, the one check required
+#                    by branch protection)
 #
 # Pipeline:
-#   changes ─┬─> nixos-eval ─┬─> test-and-build (if code changed) ─┬─> ci-gate
-#            └────────────────┘                                      │
-#                             └──────────────────────────────────────┘
+#   changes ─┬─> nixos-eval ─┬─> suite[checks|unit|bridges|browser|e2e] ─┬─> ci-gate
+#            └────────────────┘                                            │
+#                             └────────────────────────────────────────────┘
 #
-# Steps within test-and-build:
-#   T1  — Unit + Rust + browser tests
-#   T2  — E2E tests
+# Path rules (Arch CI speed-up r1 66fe7345, items 1 + 2):
+#   platform = nix/**, flake.*, configs/**, .github/**, plus EVERY changed path
+#              that matches no class below (unclassified counts as platform)
+#   webui    = src/web-ui/**
+#   gm       = src/graph-manager/**
+#   bridges  = src/{audio-common,level-bridge,pcm-bridge,signal-gen}/**, src/Cargo.*
+#   rc       = src/room-correction/**, scripts/room-correction/**
+#   other    = scripts/**, tests/** (minus rc)
+#   docs     = docs/**, **/*.md, .claude/**   (docs-only: T0 only, as before)
 #
-# T3 (SD card image build) removed from PR CI. Moved to separate
-# tag-triggered release workflow.
+#   platform changed -> every suite.
+#   checks:  platform | webui | gm | bridges | other
+#   unit:    platform | webui | gm | bridges | rc | other
+#   bridges: platform | bridges
+#   browser, e2e: platform | webui | gm | bridges | other
+#     ("other" is in the browser/e2e rule because the local-demo stack and the
+#     E2E runner live in scripts/ and tests/: local-demo.sh, test-e2e.sh,
+#     tests/service-integration, tests/e2e-harness.)
+#
+# T3 (SD card image build) is not in PR CI: it runs in the tag-triggered
+# release workflow.
 #
 # Triggers:
-#   PR targeting main     — changes → nixos-eval → test-and-build (if code) → ci-gate
-#   workflow_dispatch      — T1 and/or T2 on any branch (manual, always runs tests)
-#
-# Docs-only PRs (only docs/**, *.md, .claude/**, CLAUDE.md changed):
-#   nixos-eval runs (cheap, catches config errors), test-and-build is skipped,
-#   ci-gate passes. This allows docs-only PRs to merge without ARM runner time.
+#   PR targeting main   — changes → nixos-eval → selected suites → ci-gate
+#   workflow_dispatch   — full: true (default) runs every suite regardless of
+#                         paths; run_e2e: false leaves E2E out.
 #
 # No push trigger — CI runs on PRs only.  Workers run T0+T1 locally
 # before every push (see docs/guide/howto/development.md).  This avoids
@@ -43,6 +61,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      full:
+        description: 'Run every suite, whatever paths changed'
+        type: boolean
+        default: true
       run_e2e:
         description: 'Run E2E tests (T2)'
         type: boolean
@@ -57,9 +79,7 @@ concurrency:
 
 jobs:
   # -----------------------------------------------------------
-  # Path change detection
-  # Determines whether code paths changed (requiring tests) or
-  # only docs/config paths changed (tests can be skipped).
+  # Path classification -> the list of suites to run.
   # -----------------------------------------------------------
   changes:
     runs-on: ubuntu-latest
@@ -68,7 +88,7 @@ jobs:
       contents: read
       pull-requests: read  # paths-filter lists PR files via the API
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      suites: ${{ steps.select.outputs.suites }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6 (= v6.1.0)
 
@@ -76,15 +96,96 @@ jobs:
         id: filter
         with:
           filters: |
-            code:
-              - 'src/**'
+            platform:
               - 'nix/**'
-              - 'configs/**'
-              - 'scripts/**'
               - 'flake.nix'
               - 'flake.lock'
+              - 'configs/**'
               - '.github/**'
+            webui:
+              - 'src/web-ui/**'
+            gm:
+              - 'src/graph-manager/**'
+            bridges:
+              - 'src/audio-common/**'
+              - 'src/level-bridge/**'
+              - 'src/pcm-bridge/**'
+              - 'src/signal-gen/**'
+              - 'src/Cargo.toml'
+              - 'src/Cargo.lock'
+            rc:
+              - 'src/room-correction/**'
+              - 'scripts/room-correction/**'
+            other:
+              - 'scripts/**'
               - 'tests/**'
+
+      # A changed file that no class above (and not docs) covers. With
+      # predicate-quantifier 'every', a file matches only if it matches
+      # '**' and none of the negated patterns.
+      - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad  # v3 (= v3.0.4)
+        id: unclassified
+        with:
+          predicate-quantifier: 'every'
+          filters: |
+            any:
+              - '**'
+              - '!nix/**'
+              - '!flake.nix'
+              - '!flake.lock'
+              - '!configs/**'
+              - '!.github/**'
+              - '!src/web-ui/**'
+              - '!src/graph-manager/**'
+              - '!src/audio-common/**'
+              - '!src/level-bridge/**'
+              - '!src/pcm-bridge/**'
+              - '!src/signal-gen/**'
+              - '!src/Cargo.toml'
+              - '!src/Cargo.lock'
+              - '!src/room-correction/**'
+              - '!scripts/**'
+              - '!tests/**'
+              - '!docs/**'
+              - '!**/*.md'
+              - '!.claude/**'
+
+      - name: Select suites
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          FULL: ${{ inputs.full }}
+          RUN_E2E: ${{ inputs.run_e2e }}
+          PLATFORM: ${{ steps.filter.outputs.platform }}
+          WEBUI: ${{ steps.filter.outputs.webui }}
+          GM: ${{ steps.filter.outputs.gm }}
+          BRIDGES: ${{ steps.filter.outputs.bridges }}
+          RC: ${{ steps.filter.outputs.rc }}
+          OTHER: ${{ steps.filter.outputs.other }}
+          UNCLASSIFIED: ${{ steps.unclassified.outputs.any }}
+        run: |
+          set -euo pipefail
+          t() { [ "$1" = "true" ]; }
+          platform=false
+          if t "$PLATFORM" || t "$UNCLASSIFIED"; then platform=true; fi
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$FULL" != "false" ]; then platform=true; fi
+          echo "classes: platform=$PLATFORM unclassified=$UNCLASSIFIED webui=$WEBUI gm=$GM bridges=$BRIDGES rc=$RC other=$OTHER -> platform=$platform"
+
+          any() { for v in "$@"; do t "$v" && return 0; done; return 1; }
+          suites=()
+          if any "$platform" "$WEBUI" "$GM" "$BRIDGES" "$OTHER"; then suites+=(checks); fi
+          if any "$platform" "$WEBUI" "$GM" "$BRIDGES" "$RC" "$OTHER"; then suites+=(unit); fi
+          if any "$platform" "$BRIDGES"; then suites+=(bridges); fi
+          if any "$platform" "$WEBUI" "$GM" "$BRIDGES" "$OTHER"; then
+            suites+=(browser)
+            if [ "$EVENT" != "workflow_dispatch" ] || [ "$RUN_E2E" != "false" ]; then
+              suites+=(e2e)
+            fi
+          fi
+
+          json=$(printf '%s\n' "${suites[@]}" | jq -R . | jq -sc 'map(select(. != ""))')
+          echo "suites: $json"
+          echo "suites=$json" >> "$GITHUB_OUTPUT"
 
   # -----------------------------------------------------------
   # T0 — NixOS configuration validation
@@ -138,17 +239,19 @@ jobs:
           cat "$out"
 
   # -----------------------------------------------------------
-  # T1 + T2 — Tests (single ARM runner)
-  # One Nix/Cachix setup, shared Nix store across all steps.
-  # Skipped for docs-only PRs. Always runs on workflow_dispatch.
+  # T1 + T2 — one ARM runner per selected suite, in parallel.
+  # Each runner sets up Nix + Cachix; builds come from the cache.
   # -----------------------------------------------------------
-  test-and-build:
+  suite:
+    name: suite (${{ matrix.suite }})
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 180
+    timeout-minutes: 120
     needs: [changes, nixos-eval]
-    if: >-
-      needs.changes.outputs.code == 'true'
-      || github.event_name == 'workflow_dispatch'
+    if: needs.changes.outputs.suites != '[]'
+    strategy:
+      fail-fast: false  # every suite reports, even when one fails
+      matrix:
+        suite: ${{ fromJSON(needs.changes.outputs.suites) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6 (= v6.1.0)
 
@@ -166,74 +269,73 @@ jobs:
           name: mugge
           authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
 
-      # -- T1: Unit + Rust + browser tests (every PR) -------------
-
-      - name: Check app source paths (F-335 guard)
-        run: cachix watch-exec mugge -- nix build --no-link --print-build-logs .#checks.aarch64-linux.app-source-paths
-
-      - name: JACK self-connect policy check (F-318, US-173)
-        run: cachix watch-exec mugge -- nix build --no-link --print-build-logs .#checks.aarch64-linux.jack-self-connect
-
-      - name: conf.d fragment names check (F-400, US-173)
-        run: cachix watch-exec mugge -- nix build --no-link --print-build-logs .#checks.aarch64-linux.conf-fragment-names
-
-      - name: pi4audio-rpc pre-flight client check (F-341)
-        run: cachix watch-exec mugge -- nix build --no-link --print-build-logs .#checks.aarch64-linux.pi4audio-rpc
-
-      - name: Run unit + Rust tests
-        run: cachix watch-exec mugge -- nix run .#test-all
-
-      - name: Run pcm-bridge tests
-        run: cachix watch-exec mugge -- nix run .#test-pcm-bridge
-
-      - name: Run signal-gen tests
-        run: cachix watch-exec mugge -- nix run .#test-signal-gen
-
-      - name: Run level-bridge tests
-        run: cachix watch-exec mugge -- nix run .#test-level-bridge
-
-      - name: Run browser integration tests
-        run: cachix watch-exec mugge -- nix run .#test-integration-browser
-
-      # -- T2: E2E tests (PRs + manual dispatch) ------------------
-
-      - name: Run E2E tests with local-demo stack
-        if: >-
-          github.event_name == 'pull_request'
-          || (github.event_name == 'workflow_dispatch' && inputs.run_e2e)
+      - name: Run ${{ matrix.suite }}
         env:
+          SUITE: ${{ matrix.suite }}
           E2E_STACK_TIMEOUT: '60'
-        run: cachix watch-exec mugge -- nix run .#test-e2e
+        run: |
+          set -euo pipefail
+          run() { echo "::group::$*"; cachix watch-exec mugge -- "$@"; echo "::endgroup::"; }
+          case "$SUITE" in
+            checks)
+              run nix build --no-link --print-build-logs .#checks.aarch64-linux.app-source-paths      # F-335
+              run nix build --no-link --print-build-logs .#checks.aarch64-linux.jack-self-connect     # F-318, US-173
+              run nix build --no-link --print-build-logs .#checks.aarch64-linux.conf-fragment-names   # F-400, US-173
+              run nix build --no-link --print-build-logs .#checks.aarch64-linux.pi4audio-rpc          # F-341
+              ;;
+            unit)    run nix run .#test-all ;;
+            bridges)
+              run nix run .#test-pcm-bridge
+              run nix run .#test-signal-gen
+              run nix run .#test-level-bridge
+              ;;
+            browser) run nix run .#test-integration-browser ;;
+            e2e)     run nix run .#test-e2e ;;
+            *) echo "unknown suite: $SUITE"; exit 1 ;;
+          esac
 
   # -----------------------------------------------------------
   # CI Gate — Final merge-readiness check
-  # Always runs. Required by branch protection instead of
-  # test-and-build (which may be skipped for docs-only PRs).
-  # Fails if any upstream job failed.
+  # Always runs; the one check branch protection requires.
+  # Fails if path classification or T0 did not succeed, or if a
+  # suite failed or was cancelled. The suites may be skipped only
+  # when the path rules selected none (docs-only).
   # -----------------------------------------------------------
   ci-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [nixos-eval, test-and-build]
+    needs: [changes, nixos-eval, suite]
     steps:
       - name: Check job results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          NIXOS_EVAL: ${{ needs.nixos-eval.result }}
+          SUITE: ${{ needs.suite.result }}
+          SUITES: ${{ needs.changes.outputs.suites }}
         run: |
-          echo "nixos-eval: ${{ needs.nixos-eval.result }}"
-          echo "test-and-build: ${{ needs.test-and-build.result }}"
+          echo "changes: $CHANGES (suites: ${SUITES:-none})"
+          echo "nixos-eval: $NIXOS_EVAL"
+          echo "suite: $SUITE"
 
-          if [[ "${{ needs.nixos-eval.result }}" != "success" ]]; then
+          if [[ "$CHANGES" != "success" ]]; then
+            echo "FAIL: changes did not succeed (no suite selection)"
+            exit 1
+          fi
+          if [[ "$NIXOS_EVAL" != "success" ]]; then
             echo "FAIL: nixos-eval did not succeed"
             exit 1
           fi
-
-          # test-and-build is "skipped" only when changes.outputs.code == 'false'
-          # (docs-only PR). In that case nixos-eval (checked above) is the sole
-          # quality gate. Any other non-success state (failure, cancelled) is a
-          # real problem and must block the merge.
-          if [[ "${{ needs.test-and-build.result }}" != "success" \
-             && "${{ needs.test-and-build.result }}" != "skipped" ]]; then
-            echo "FAIL: test-and-build did not succeed or skip cleanly"
+          if [[ "$SUITES" == "[]" ]]; then
+            # Docs-only: no suite selected. T0 (checked above) is the gate.
+            if [[ "$SUITE" != "skipped" ]]; then
+              echo "FAIL: no suite was selected, but suite is $SUITE"
+              exit 1
+            fi
+          elif [[ "$SUITE" != "success" ]]; then
+            # The matrix result is success only if every selected suite
+            # succeeded; failure, cancelled or skipped all block.
+            echo "FAIL: suites $SUITES did not all succeed"
             exit 1
           fi
 
