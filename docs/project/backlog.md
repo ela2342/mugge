@@ -3215,6 +3215,35 @@ priority!"
     session without it is the test of whether the USBStreamer stays
     up. worker-10 committed F-566 (a9d32285) locally while F-566 is on
     hold (branch commit, not pushed; no deviation).
+  - v368 PUSHED (CM): b72c8fecae90ca45346e490e40a4c5f2d0e7f5df. v369
+    bases on it and consumes PM addendum 178
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v369-add178-20261128.txt,
+    sha256
+    0b3e60b668422fd9a71d3fff0b183af9e73473516a1a1c3f172c3536036350a9).
+    Built at MILESTONE: the owner hears audio through the PA.
+  - OWNER RESULT: "Wait. One know turned too little. I see audio now,
+    let me check the amps." The owner plays Mixxx through the PA on
+    WS-A 1b. The no-audio investigation closed with no ID: the chain
+    was healthy (worker-5 runs/wsa-1b-noaudio/ SUMS 47aeeb2a: gate
+    open, gains = the venue values, GM links, the USBStreamer driving,
+    ERR 0); the silence was Mixxx's own state (deck 1 at the track
+    end, faders down) + one amp knob too low. Owner: "Sync light is
+    green." (the ADA8200 is locked to the USBStreamer's ADAT clock).
+    Whether D-103 ("Mixxx playable end to end") is met is the owner's
+    / team-lead's call.
+  - AE owner facts (advice): the amp knobs may go up to fully up with
+    the knobs-up venue; the clamp catches Mixxx overs; the remaining
+    risks are web-UI gain raises (until the per-speaker limiter,
+    D-102) and USB drops (F-575 / F-576). F-577 CLOSED as a start-up
+    burst (Architect: ERR 112 -> 112 over 54 s); the capture-node IRQ
+    consistency stays a low-priority note under D-087.
+  - OPEN TRACKING (v369; supersedes v368's line): #90 (WS-A) CI FAILED
+    at ebecda8a on one E2E (test_mute_click_closes_gate: #view-config
+    never "active"; run 46183703046, log 7499a402); worker-10 looks at
+    it after the 1c GM work; product or test defect TBD. 1c-native:
+    worker-6 cherry-picks worker-10's GM commits (d3cd58b4, 061d30df)
+    into the native-Mixxx build on the current platform; one ARM build
+    ahead. The amps-on state (header) applies. Others as in v368.
 
 ## Reserved IDs
 
@@ -3479,6 +3508,8 @@ Next free (v367; supersedes the line above; F-575 filed in this
 version): F-576, US-184, D-104, T66.
 Next free (v368; supersedes the line above; F-576 and F-577 filed in
 this version): F-578, US-184, D-104, T66.
+Next free (v369; supersedes the line above; F-578 filed in this
+version; F-577 closed): F-579, US-184, D-104, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -17683,6 +17714,20 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-578** P3 (Architect; legacy cleanup): RETIRE
+  scripts/deploy/deploy.sh (the pre-NixOS Raspbian / .185 deploy
+  path). Findings folded here (PM dup correction: add178 said "no
+  deploy.sh item", which was wrong): (1) worker-10: deploy.sh --mode
+  dj still FORCES quantum 1024 (conflicts with the single-quantum
+  target and GM owning the quantum); (2) the F-390 "F-b one-liner"
+  (Architect): check whether deploy.sh is still used on the NixOS Pi
+  5, and if not delete its rsync --delete block (deploy.sh:565-575, it
+  clobbers /etc speaker edits) or the whole script; (3) the P3 item
+  "deploy.sh puts the JACK fragment in the wrong directory"
+  (deploy.sh:80). Fix: confirm nothing calls it on the Pi 5, then
+  delete the script (or reduce it to a pointer to the NixOS deploy
+  how-to).
 
 - **F-573** OWNER DECISION PENDING (team-lead; not a UX check): with
   native-PipeWire Mixxx (D-080), Mixxx channels 3/4 have no native
