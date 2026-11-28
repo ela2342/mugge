@@ -181,9 +181,13 @@ in
         # PortAudio/JACK and rewrites soundconfig.xml (1c test boot, worker-5
         # wsa-1c-native-tb). Side effects: a Developer menu (in the hidden menu
         # bar), performance stats, Debug log level, and a qWarning on each
-        # underflow in the audio callback.
+        # underflow in the audio callback. --log-level warning (Architect)
+        # puts the stderr/journal level back to Mixxx's default (Warning,
+        # util/logging.h kLogLevelDefault): developer mode would raise it to
+        # Debug, which also logs every controller MIDI message. mixxx.log
+        # still gets Debug/Info lines as without --developer (logging.cpp).
         ExecStart = if native
-          then "${mixxx}/bin/mixxx --full-screen --locale C --developer"
+          then "${mixxx}/bin/mixxx --full-screen --locale C --developer --log-level warning"
           else "${pwJack} ${mixxx}/bin/mixxx --full-screen";
         Restart = "on-failure";
         RestartSec = 5;
