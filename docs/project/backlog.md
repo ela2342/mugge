@@ -2475,6 +2475,34 @@ priority!"
     (fix/F-549-rt-driver-wakeup), which also carries F-551. F-469
     stays LINKED (no profiler data), closes when F-549 is verified at
     q256. Others as in v344.
+  - v345 PUSHED (CM): 894d4ac13aa8d124607971eef3d82b2e14862f45 on
+    cedbb239. v346 bases on it and consumes PM addendum 155
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v346-add155-20261128.txt,
+    sha256
+    21a3351c523ecd1fe63314dfc7bf8fd7842fab4a7689e213d8f1b0d64d658cc9).
+    Built at MILESTONE: owner decisions D-082, D-083.
+  - D-082 (owner, 2026-11-28): "T3 for releases only." The per-PR
+    merge gate is T1 + T2; release.yml (the SD-image build) runs only
+    for releases; #83/#85/#87 stand; QE #78 C2 lapses; the TW updates
+    CLAUDE.md Rule 13 in the next docs PR. PM proposes closing F-523
+    as superseded (QE to confirm). D-083 (owner, 2026-11-28): "Latest
+    Pipewire is 1.6.12. I think we should bump our dependencies here.
+    Makes no sense to debug issues that might have long been fixed." =
+    F-554. Next free D-084.
+  - OPEN TRACKING (v346; supersedes v345's line): ORDER: F-554 (PW
+    1.6.12 + WP + audio deps, one PR, worker-10) -> deploy ->
+    re-measure (30 min idle ERR + profiler) -> F-549 / F-551 PR
+    (fix/F-549-rt-driver-wakeup) -> D-080 Mixxx-main build. RT
+    debugging on the Pi HELD until F-554 deploys. F-551 hole
+    (Architect): WP auto-links any autoconnecting stream to the
+    USBStreamer by priority.session 2000, past gains/clamp/gate, and
+    GM reconcile skips those links (F-164, reconcile.rs l.176-193);
+    narrow WP 0.5 fragment + board-guard assert. AE session rule until
+    F-551 lands: right before amps on, a worker proves a quiet pw-play
+    stream gets NO USBStreamer link (else STOP); Mixxx is the only
+    sound-producing program for the whole session; gain_* = 0 before
+    Open Gate, = the venue values after, any higher = amps OFF. Others
+    as in v345.
 
 ## Reserved IDs
 
@@ -2697,6 +2725,8 @@ Next free (v343; supersedes the line above; F-542 to F-550 and D-078,
 D-079 filed in this version, each dup-checked): F-551, US-184, D-080, T66.
 Next free (v345; supersedes the line above; F-551, D-080 and D-081
 filed in this version): F-552, US-184, D-082, T66.
+Next free (v346; supersedes the line above; F-552 to F-554, D-082 and
+D-083 filed in this version): F-555, US-184, D-084, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4033,6 +4063,14 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-554** P1 ON-PATH (Architect; worker-10; branch
+  chore/F-554-pipewire-1.6.12-bump; D-083): bump PipeWire 1.6.2 ->
+  1.6.12, WirePlumber to latest, plus the audio deps the Architect
+  lists, in one PR. After the deploy, re-measure (30 min idle ERR +
+  profiler) before resuming F-549; re-evaluate the legacy-workaround
+  table and F-551 against the new versions; the D-080 Mixxx-main build
+  comes after. Previous bump: US-128 (1.6.2).
 
 - **F-551** HIGH (on a par with F-549; gig-blocking; Architect + AE,
   implementer worker-10): WirePlumber auto-linking is enabled on the
@@ -16669,6 +16707,19 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-552** P3 UX: rename the web-UI banner link "Open in Config"
+  (next to MUTE FAILED / MUTING) to "Go to Audio Gate".
+- **F-553** P3 docs (TW): safety.md l.174 "Pi 5 row (1-3, 5-14,
+  19-21)" is stale since #87 (should be 19-22); the backlog Gate-rule
+  mirror updates with it.
+- UPDATES (no new IDs): F-348b: AD N1 activation guard refusing
+  non-2-way profiles while F-348b is open; AD N2 Open Gate restores
+  only GM's 8 gains (N-way fails silent; UI hint later). F-522:
+  config-management-midi-control.md still plans an unmute/unpanic with
+  a 50 ms ramp, conflicting with F-439/F-315: add a "superseded" note.
+  F-354 = SecSpec #78 H-1 (gain-name injection via POST /config/gain),
+  FIXED in #78; closes when #78 merges and deploys.
 
 - **F-542** CLOSED (tooling, CM): the first `git push` to
   chore/backlog failing was a zsh `$c:r` modifier in
