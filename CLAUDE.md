@@ -396,8 +396,10 @@ Evidence: `docs/lab-notes/US-163-pi5-bootstrap.md`.
 - **OS:** NixOS, flake configuration `mugge-pi5-deploy`. PREEMPT_RT kernel
   6.12.62 built from the flake (`bcm2711_defconfig`, 4K pages).
 - **Boot:** no U-Boot. The firmware boots the generation that the
-  `os_prefix=gens/<id>/` line in `/boot/firmware/config.txt` points to;
-  `gens/MAP.txt` maps profile generations to ids. Deploy with
+  `os_prefix=g/<id8>/` line in `/boot/firmware/config.txt` points to
+  (layout L1s, US-172; `<id8>` = first 8 characters of the toplevel hash;
+  pre-L1s generations use `gens/<id>/`); `g/MAP.txt` maps profile
+  generations to ids. Deploy with
   `nixos-rebuild boot` plus an announced reboot, never `switch`.
 - **Known deviation:** the firmware merges none of the `config.txt`
   `dtoverlay=` lines (US-172): no `/dev/dri`, Bluetooth on. D-022 (hardware

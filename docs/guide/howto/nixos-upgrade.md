@@ -217,6 +217,12 @@ pinned `known_hosts` file with `StrictHostKeyChecking=yes`; never
 
 Builds run on the Mac's aarch64-linux builder (nix-darwin `linux-builder`).
 
+GL self-test tools: the option `mugge.pi5.glDiagnostics.enable`
+(`nix/nixos/boards/pi5/gl-diagnostics.nix`) adds `glmark2`, `mesa-demos`
+(`eglinfo`) and `grim` to the system, as packages only (no services). It
+is on by default, and off in `mugge-pi5-bootstrap`, which has no display
+stack (US-172, architect 6f394d52).
+
 ### 8.3 Deploy (incremental upgrade)
 
 Run from a clean checkout at the commit you want to deploy, on the Mac:
@@ -259,30 +265,67 @@ After the reboot, check:
 
 There is no U-Boot and no boot menu. The EEPROM firmware reads
 `/boot/firmware/config.txt`, whose `os_prefix=` line selects one generation
-directory on the FAT:
+directory on the FAT (layout L1s, US-172):
 
 ```
-/boot/firmware/config.txt        os_prefix=gens/<id>/   (the pointer)
-/boot/firmware/gens/<id>/        Image, initrd, cmdline.txt, DTBs, overlays/, .complete
-/boot/firmware/gens/MAP.txt      system profile generation number -> <id>, present or pruned
+/boot/firmware/config.txt        os_prefix=g/<id8>/   (the pointer)
+/boot/firmware/g/<id8>/          Image, initrd, cmdline.txt, DTBs, overlays/ (with README), .complete
+/boot/firmware/g/MAP.txt         one line per system profile generation: N <id> present|legacy|pruned
 ```
 
-`<id>` is the 32-character store hash of the system toplevel. Every deploy
-writes the new generation completely, marks it `.complete`, and only then
-rewrites `config.txt`. A power loss mid-deploy therefore leaves the previous
-generation bootable (residual risk: vfat has no atomic rename, so a power
-loss during the `config.txt` write itself can leave it unbootable; recover
-as in Section 8.5).
+`<id>` is the 32-character store hash of the system toplevel, and `<id8>`
+its first 8 characters. `.complete` holds the full `<id>`. The short name
+matters: the firmware skips any file whose path (the `os_prefix=` value
+plus the file name) is too long. Under the old `gens/<id>/` layout the
+overlay paths were 51 to 67 characters, so no `dtoverlay=` line took
+effect. The bootloader hook therefore checks two path classes, with
+inclusive limits, before it writes the pointer:
 
-Retention (AC2a): the FAT keeps the new, previous, booted and newest other
-complete generation, so at least two remain whenever at least two exist.
-All other generation directories are pruned. A pruned generation is not
-lost: its store path and `system-N-link` remain, and a rollback (8.5)
-writes its directory again.
+| Class | Files | Limit |
+|-------|-------|-------|
+| Kernel | `Image`, `initrd`, `cmdline.txt`, the three `bcm2712*` DTBs | 48 characters (`KERNEL_CLASS_MAX`) |
+| Overlay | `overlays/README`, `overlays/overlay_map.dtb`, `overlays/hat_map.dtb`, every `dtoverlay=` `.dtbo` | 40 characters (`OVERLAY_CLASS_MAX`; proven by the R5s-c run, architect aa797ef7) |
 
-The firmware currently merges none of the `dtoverlay=` lines in
-`config.txt` (known deviation, fix in US-172): there is no DRM device and
-Bluetooth stays on.
+If a file is missing or over its limit, the hook stops with an error and
+`config.txt` stays unchanged. The same happens if two generations share
+their first 8 characters: the hook stops with "id8 <x> already holds
+toplevel A, new toplevel B", the running system is unaffected, and any
+configuration change (which re-hashes the toplevel) fixes it, as does
+removing the conflicting `g/<x>/` once it is neither booted nor the
+previous generation.
+
+Every deploy writes the new generation completely, marks it `.complete`,
+and only then rewrites `config.txt`. A power loss mid-deploy therefore
+leaves the previous generation bootable (residual risk: vfat has no atomic
+rename, so a power loss during the `config.txt` write itself can leave it
+unbootable; recover as in Section 8.5).
+
+Retention (AC2a): the FAT keeps the new, previous, booted and chosen
+generation (chosen is the prefix the firmware actually booted from) and
+the newest other complete generation, so at least two remain whenever at
+least two exist. All other generation directories in `g/` are pruned.
+Pruning only happens when the previous `os_prefix=` is known; otherwise
+nothing is deleted. A pruned generation is not lost: its store path and
+`system-N-link` remain, and a rollback (8.5) writes its directory again.
+
+Old `gens/<id>/` directories (generations built before L1s) stay on the
+FAT until two L1s generations are present in `g/` and the previous,
+booted and chosen generations are all known, so never on the first L1s
+deploy. Even then, the previous, booted and chosen ones are kept. An
+image build, `nixos-install` or a chroot removes nothing from `gens/`.
+In `g/MAP.txt` such a generation is marked `legacy`.
+
+Stage-only mode: `install-pi5-bootloader --stage-only <toplevel>` runs
+every check and writes `g/<id8>/`, prints the `config.txt` it would
+write, and then stops. It does not write `config.txt` or `g/MAP.txt` and
+prunes nothing (architect 993d02b6).
+
+Under the old `gens/<id>/` layout the firmware merged none of the
+`dtoverlay=` lines (path length, see above): no DRM device, and Bluetooth
+stayed on. L1s keeps every overlay path within the 40-character limit.
+US-172 verifies the result on the Pi 5. A quick secondary cross-check:
+`bcm2708_fb.` tokens in `/proc/cmdline` mean the vc4-kms overlay was not
+applied. Their absence alone proves nothing (architect ead362c2).
 
 ### 8.5 Rollback and recovery
 
@@ -292,14 +335,26 @@ system profile generation to return to (`ls -l /nix/var/nix/profiles/`):
 ```sh
 sudo nix-env --profile /nix/var/nix/profiles/system --switch-generation N
 sudo /nix/var/nix/profiles/system/bin/switch-to-configuration boot
-grep -n '^os_prefix=' /boot/firmware/config.txt   # must name the gens/<id>/ of generation N
+grep -n '^os_prefix=' /boot/firmware/config.txt   # must name g/<id8>/ of N (gens/<id>/ if pre-L1s)
 ```
 
 Then one announced reboot. `switch-to-configuration boot` rewrites the
 generation directory if it was pruned and points `os_prefix` at it. Do not
 use `nixos-rebuild switch --rollback` or `switch-to-configuration switch`:
 both activate live and restart PipeWire. Return to the newer generation the
-same way. This procedure was tested in US-163 T54 and T54b.
+same way. This procedure was tested in US-163 T54 and T54b on the pre-L1s
+layout. Under L1s it is not yet tested on the Pi.
+
+**Known limitation: rollback to a pre-L1s generation.** A generation built
+before L1s still writes the old `gens/<id>/` layout when you roll back to
+it. It boots, but silently without graphics, and with Bluetooth not
+disabled (`disable-bt-pi5` is skipped too). This is the state before
+US-172, not a regression. The security specialist rates the Bluetooth part
+LOW: the mugge RT kernel is built without Bluetooth, and the system runs no
+Bluetooth service (SecSpec acb8fb17 F4,
+`secspec-US172-layout-04d8b687-F4-E3devmem-r1.md`).
+Right after the layout switch, gen 6 (`a11skqm2`) is such a pre-L1s
+rollback target, until it is pruned (QE c639203e).
 
 **Recovery with a card reader** (the Pi does not boot). You need a machine
 with an SD card reader. If `config.txt` is missing or truncated (step 3),
@@ -307,19 +362,27 @@ you also need the Mac with a checkout of this repository, to regenerate it.
 
 1. Power the Pi off and mount the SD card's FAT partition on another
    machine.
-2. Read `gens/MAP.txt` and list `gens/`. Note the id in the current
+2. Read `g/MAP.txt` and list `g/`. (On a card that has no `g/` yet, use
+   `gens/MAP.txt` and `gens/` instead.) Note the directory in the current
    `os_prefix=` line of `config.txt`: that generation is the one that
-   fails. Pick the newest other generation (highest number in `MAP.txt`)
-   that is marked `present` and whose directory contains `.complete`.
-3. Edit the `os_prefix=` line in `config.txt` to `os_prefix=gens/<id>/` for
-   that generation. If `config.txt` is missing or truncated, write a new
-   one. On the Mac, at the commit of a working generation, run
+   fails. Pick the newest other generation (highest number N in `MAP.txt`)
+   that is marked `present` and whose `g/<id8>/.complete` holds that
+   line's full id. Use a `legacy` generation (its `gens/<id>/.complete`
+   holds the id) only as a last resort: it boots without graphics (8.5,
+   known limitation).
+3. Edit the `os_prefix=` line in `config.txt` to `os_prefix=g/<id8>/` for
+   that generation (the first 8 characters of its id). For a `legacy`
+   generation, write `os_prefix=gens/<id>/` with the full 32-character id.
+   If `config.txt` is missing or truncated, write a new one. On the Mac,
+   at the commit of a working generation, run
    `nix eval --raw .#nixosConfigurations.<config>.config.system.build.pi5ConfigTxt`,
    where `<config>` is the configuration that built that generation
    (normally `mugge-pi5-deploy`). `mugge-pi5-bootstrap` gives the same text
    without the `dtoverlay=vc4-kms-v3d-pi5,noaudio` line, and that line only
    affects the display. This prints the exact text the bootloader hook
-   writes; replace `@ID@` in its `os_prefix=` line with the chosen id.
+   writes. Replace `@ID@` in its `os_prefix=` line: with the 8-character id
+   if the line reads `os_prefix=g/@ID@/`, or with the full id if it reads
+   `os_prefix=gens/@ID@/` (a pre-L1s commit).
 4. Put the card back and power on.
 
 The current recovery line for the deployed generations is recorded in the
