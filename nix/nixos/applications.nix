@@ -27,23 +27,10 @@ in
   # check), drop our copy and these two links (Architect, US-173). If we
   # keep it, the mapping must name the Mixxx version it was tested with.
   #
-  # TODO (US-173 P-step): soundconfig.xml. configs/mixxx/soundconfig.xml is
-  # pre-D-040 (CamillaDSP device name, HP at channel offset 2) and does not
-  # match GraphManager's HP ports out_4/out_5 (F-130), so it is NOT
-  # installed. It is captured from Mixxx on the Pi 5 (JACK, Master ch 1-2,
-  # HP ch 5-6) before the next reboot, and replaces the repo file. Then
-  # install it on every boot, owned by ela and writable. Not with tmpfiles
-  # C/C+: in systemd 258.3 (pinned nixpkgs) C+ only merges directories; an
-  # existing file is kept (copy_files passes COPY_MERGE, never COPY_REPLACE).
-  # Use a user oneshot instead, e.g.:
-  #   systemd.user.services.mixxx-soundconfig = {
-  #     wantedBy = [ "default.target" ];
-  #     serviceConfig.Type = "oneshot";
-  #     serviceConfig.ExecStart = "${pkgs.coreutils}/bin/install -m 0644 "
-  #       + "${../../configs/mixxx/soundconfig.xml} ${mixxxHome}/soundconfig.xml";
-  #   };
-  # src/web-ui/tests/unit/test_mixxx_soundconfig.py guards the file
-  # against GraphManager's DJ routing.
+  # soundconfig.xml (was the US-173 P-step TODO, F-130): installed at every
+  # boot by mixxx-preseed in dj-autostart.nix (US-183) on the Pi 5. The repo
+  # file now matches GraphManager's DJ routing (JACK, Master ch 1-2, HP ch
+  # 5-6); nix/checks/mixxx-preseed.nix guards it. The Pi 4 does not install it.
   systemd.tmpfiles.rules = [
     "d ${mixxxHome} 0755 ela users - -"
     "d ${mixxxHome}/controllers 0755 ela users - -"

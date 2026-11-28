@@ -175,6 +175,12 @@ let
   hasAllGl = c: lib.all (n: builtins.elem n (pkgNames c)) glTools;
   hasNoGl = c: !builtins.any (n: builtins.elem n glTools) (pkgNames c);
   # G2: packages only.
+  # US-183: the Mixxx autostart (dj-autostart.nix) exists on the Pi 5 full
+  # system only, and labwc's autostart starts it.
+  hasMixxxAutostart = c: c.systemd.user.services ? mixxx && c.systemd.user.services ? mixxx-preseed
+    && lib.hasInfix "start mixxx.service" (c.environment.etc."xdg/labwc/autostart".text or "");
+  noMixxxAutostart = c: !(c.systemd.user.services ? mixxx) && !(c.systemd.user.services ? mixxx-preseed)
+    && !(lib.hasInfix "mixxx" (c.environment.etc."xdg/labwc/autostart".text or ""));
   unitsAndAccounts = c: map builtins.attrNames
     [ c.systemd.services c.systemd.user.services c.users.users c.users.groups ];
   # G4 (eval): the glmark2 entry builds the wayland-glesv2 flavour, which
@@ -237,6 +243,7 @@ let
   pi4 = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) ([
       { name = "board is pi4"; ok = c.mugge.board.name == "pi4"; }
+      { name = "no Mixxx autostart on the Pi 4 (US-183 is Pi 5 only)"; ok = !c.mugge.dj.autostart.enable && noMixxxAutostart c; }
       { name = "no mugge.pi5 options (GL tools option is pi5 only, 6f394d52)"; ok = !(c.mugge ? pi5); }
       { name = "PREEMPT_RT kernel variant"; ok = c.mugge.board.kernel.variant == "rt"; }
       { name = "kernel 6.12.62 with PREEMPT_RT=y"; ok = isRtKernel c; }
@@ -326,6 +333,7 @@ let
       { name = "PipeWire enabled"; ok = c.services.pipewire.enable; }
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "WirePlumber disables other ALSA cards"; ok = hasCardBlock c; }
+      { name = "Mixxx autostart: mixxx + mixxx-preseed user units, started by labwc (US-183 AC1)"; ok = c.mugge.dj.autostart.enable && hasMixxxAutostart c; }
       { name = "8080 open on the LAN (owner ruling, F-037)"; ok = builtins.elem 8080 (tcpPorts c); }
       { name = "TCP inbound exactly [22 8080]"; ok = lib.sort lib.lessThan (allTcpPorts c) == [ 22 8080 ] && allTcpRanges c == [ ]; }
     ] ++ venues c);

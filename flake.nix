@@ -400,6 +400,7 @@
           jack-self-connect = import ./nix/checks/jack-self-connect.nix { nixos = self.nixosConfigurations.mugge-pi5-deploy; };  # F-318, US-173
           conf-fragment-names = import ./nix/checks/conf-fragment-names.nix { nixos = self.nixosConfigurations.mugge-pi5-deploy; };  # F-400, US-173
           pi4audio-rpc = import ./nix/checks/pi4audio-rpc.nix { nixos = self.nixosConfigurations.mugge-pi5-deploy; };  # F-341
+          mixxx-preseed = import ./nix/checks/mixxx-preseed.nix { nixos = self.nixosConfigurations.mugge-pi5-deploy; };  # US-183 AC2
 
           app-source-paths = appSourceCheck;
 

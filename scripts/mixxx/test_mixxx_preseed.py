@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""US-183 tests for the declarative Mixxx settings (stdlib unittest).
+
+Run by nix/checks/mixxx-preseed.nix with the files the Pi 5 configuration
+really installs, passed in the environment:
+  PRESEED_SOUNDCONFIG  the soundconfig.xml in mixxx-preseed's ExecStart
+  PRESEED_MANAGED_CFG  the managed mixxx.cfg keys (version substituted)
+  PRESEED_DB           the seeded mixxxdb.sqlite
+  PRESEED_SCHEMA       Mixxx's res/schema.xml (the running Mixxx's source)
+  MIXXX_VERSION, MUSIC_DIR, SPEAKER_CHANNELS (GraphManager's layout),
+  CONVOLVER_JACK_NAME, MIXXX_EXECSTART, LABWC_AUTOSTART
+Without them only the self-contained tests run (python3 test_mixxx_preseed.py).
+"""
+import importlib.util
+import os
+import re
+import sqlite3
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+_s = importlib.util.spec_from_file_location("mixxx_preseed", os.path.join(HERE, "mixxx_preseed.py"))
+P = importlib.util.module_from_spec(_s)
+_s.loader.exec_module(P)
+ENV = os.environ.get
+
+MINI_SCHEMA = """<schema>
+ <revision version="1"><sql>CREATE TABLE settings (name TEXT UNIQUE NOT NULL, value TEXT);
+   CREATE TABLE directories (directory TEXT UNIQUE)</sql></revision>
+ <revision version="2" min_compatible="1"><sql>CREATE TABLE library (id INTEGER PRIMARY KEY)</sql></revision>
+</schema>"""
+
+
+class MergeCfg(unittest.TestCase):
+    MANAGED = "[Config]\nVersion 2.5.3\nshow_menubar_hint 0\n\n[Library]\nRescanOnStartup 0\n"
+
+    def test_empty_gets_managed_keys(self):
+        g = dict((k, dict(v)) for k, v in P.parse_cfg(P.merge_cfg("", self.MANAGED)))
+        self.assertEqual(g["[Config]"], {"Version": "2.5.3", "show_menubar_hint": "0"})
+        self.assertEqual(g["[Library]"], {"RescanOnStartup": "0"})
+
+    def test_user_keys_kept_managed_overridden(self):
+        cur = "[Config]\nVersion 2.4.0\nResizableSkin LateNight\n\n[Master]\nnum_decks 4\n"
+        g = dict((k, dict(v)) for k, v in P.parse_cfg(P.merge_cfg(cur, self.MANAGED)))
+        self.assertEqual(g["[Config]"]["Version"], "2.5.3")
+        self.assertEqual(g["[Config]"]["ResizableSkin"], "LateNight")
+        self.assertEqual(g["[Master]"], {"num_decks": "4"})
+
+    def test_value_with_spaces_kept(self):
+        cur = "[Recording]\nPath /home/ela/My Recordings\n"
+        out = P.merge_cfg(cur, self.MANAGED)
+        self.assertIn("Path /home/ela/My Recordings\n", out)
+
+    def test_idempotent(self):
+        once = P.merge_cfg("[X]\na 1\n", self.MANAGED)
+        self.assertEqual(once, P.merge_cfg(once, self.MANAGED))
+
+
+class BuildDbAndInstall(unittest.TestCase):
+    def test_build_db_and_install(self):
+        with tempfile.TemporaryDirectory() as t:
+            schema = os.path.join(t, "schema.xml")
+            open(schema, "w").write(MINI_SCHEMA)
+            db = os.path.join(t, "seed.sqlite")
+            self.assertEqual(P.build_db(schema, "/home/ela/Music", db), 2)
+            c = sqlite3.connect(db)
+            self.assertEqual(c.execute("SELECT directory FROM directories").fetchall(), [("/home/ela/Music",)])
+            self.assertEqual(c.execute("SELECT value FROM settings WHERE name='mixxx.schema.version'").fetchone(), ("2",))
+            c.close()
+            sc, mc, home = os.path.join(t, "sc.xml"), os.path.join(t, "m.cfg"), os.path.join(t, "home", ".mixxx")
+            open(sc, "w").write("<a/>")
+            open(mc, "w").write("[Config]\nVersion 9\n")
+            P.install(home, sc, mc, db)
+            self.assertEqual(open(os.path.join(home, "soundconfig.xml")).read(), "<a/>")
+            # the user's library survives the next boot; soundconfig is replaced
+            c = sqlite3.connect(os.path.join(home, "mixxxdb.sqlite"))
+            c.execute("INSERT INTO directories (directory) VALUES ('/mnt/usb')"); c.commit(); c.close()
+            open(os.path.join(home, "soundconfig.xml"), "w").write("<edited/>")
+            open(os.path.join(home, "mixxx.cfg"), "a").write("\n[User]\nk v\n")
+            P.install(home, sc, mc, db)
+            c = sqlite3.connect(os.path.join(home, "mixxxdb.sqlite"))
+            self.assertEqual(len(c.execute("SELECT * FROM directories").fetchall()), 2)
+            c.close()
+            self.assertEqual(open(os.path.join(home, "soundconfig.xml")).read(), "<a/>")
+            self.assertIn("[User]\nk v", open(os.path.join(home, "mixxx.cfg")).read())
+
+    def test_build_db_refuses_existing(self):
+        with tempfile.TemporaryDirectory() as t:
+            schema = os.path.join(t, "s.xml"); open(schema, "w").write(MINI_SCHEMA)
+            db = os.path.join(t, "x.sqlite"); open(db, "w").write("")
+            with self.assertRaises(FileExistsError):
+                P.build_db(schema, "/m", db)
+
+
+@unittest.skipUnless(ENV("PRESEED_SOUNDCONFIG"), "needs the installed files (nix check)")
+class Installed(unittest.TestCase):
+    def test_soundconfig_drift(self):
+        """AE drift conditions (US-183 AC2): API JACK, Master offset 0 width 2, Headphones offset 4 width 2;
+        one device = the convolver; no inputs; HP offset == GraphManager's HP port (out_<speaker channels>)."""
+        r = ET.parse(ENV("PRESEED_SOUNDCONFIG")).getroot()
+        self.assertEqual(r.tag, "SoundManagerConfig")
+        self.assertEqual(r.get("api"), "JACK Audio Connection Kit")
+        self.assertEqual(r.get("samplerate"), "48000")
+        devs = r.findall("SoundDevice")
+        self.assertEqual(len(devs), 1)
+        self.assertEqual(devs[0].get("name"), ENV("CONVOLVER_JACK_NAME"))
+        self.assertNotRegex(devs[0].get("name"), r"(?i)usbstreamer|hw:|plughw|default")
+        self.assertEqual(devs[0].findall("input"), [])
+        outs = sorted((o.get("type"), o.get("channel"), o.get("channel_count")) for o in devs[0].findall("output"))
+        self.assertEqual(outs, [("Headphones", "4", "2"), ("Master", "0", "2")])
+        self.assertEqual(int(ENV("SPEAKER_CHANNELS")), 4, "GM's HP ports are out_<n>/out_<n+1>; the XML says 4")
+
+    def test_managed_cfg_exact(self):
+        g = P.parse_cfg(open(ENV("PRESEED_MANAGED_CFG")).read())
+        keys = {(grp, k): v for grp, items in g for k, v in items}
+        self.assertEqual(keys, {
+            ("[Config]", "Version"): ENV("MIXXX_VERSION"),
+            ("[Config]", "show_menubar_hint"): "0",
+            ("[Config]", "hide_menubar"): "0",
+            ("[Config]", "StartInFullscreen"): "1",
+            ("[Library]", "RescanOnStartup"): "0",
+        })
+        for grp, k in keys:   # AE 60e81d98 P3
+            self.assertNotRegex(grp + k, r"(?i)vol|gain|master|headphone|eq|crossfader|autodj")
+
+    def test_seed_db(self):
+        revs = [int(x.get("version")) for x in ET.parse(ENV("PRESEED_SCHEMA")).getroot().findall("revision")]
+        c = sqlite3.connect("file:" + ENV("PRESEED_DB") + "?mode=ro", uri=True)
+        self.assertEqual(c.execute("SELECT value FROM settings WHERE name='mixxx.schema.version'").fetchone(), (str(max(revs)),))
+        self.assertEqual(c.execute("SELECT directory FROM directories").fetchall(), [(ENV("MUSIC_DIR"),)])
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM library").fetchone(), (0,))
+        c.close()
+
+    def test_mixxx_execstart(self):
+        e = ENV("MIXXX_EXECSTART")
+        self.assertRegex(e, r"/bin/pw-jack \S+/bin/mixxx --full-screen$")
+        self.assertNotIn("start-autodj", e)
+
+    def test_labwc_autostart(self):
+        lines = [l for l in ENV("LABWC_AUTOSTART").splitlines() if l.strip()]
+        imp = [i for i, l in enumerate(lines) if "import-environment" in l and "WAYLAND_DISPLAY" in l]
+        st = [i for i, l in enumerate(lines) if re.search(r"systemctl --user --no-block start mixxx\.service$", l)]
+        self.assertEqual(len(st), 1)
+        self.assertTrue(imp and imp[0] < st[0], "Mixxx must start after WAYLAND_DISPLAY is imported")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
