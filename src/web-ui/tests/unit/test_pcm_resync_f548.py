@@ -17,8 +17,6 @@ import threading
 import time
 from unittest.mock import patch
 
-from starlette.testclient import TestClient
-
 from tests.unit.test_pcm_mode2 import _build_pcm_frame, _free_port, _start_fake_pcm_bridge
 
 HEARTBEAT = bytes([2]) + bytes(23)
@@ -46,28 +44,30 @@ class TestNextV2Header:
         assert self._f(buf) == len(buf) - 3
 
 
+class _FakeWS:
+    """Collects what the relay forwards (stands in for the browser WebSocket)."""
+    def __init__(self):
+        self.sent = []
+
+    async def send_bytes(self, b):
+        self.sent.append(b)
+
+
 def _relay(frames, channels, caplog):
-    """Run the production relay against a fake pcm-bridge; return (messages, lost-sync warnings, seconds)."""
+    """Run the production relay coroutine against a fake pcm-bridge that sends the frames and closes.
+    The relay returns when the TCP stream ends. Returns (forwarded messages, lost-sync warnings, seconds)."""
+    import asyncio
+    import app.main as m
     port = _free_port()
     ready = threading.Event()
     _start_fake_pcm_bridge("127.0.0.1", port, frames, ready)
     ready.wait(timeout=5)
-    from app.main import app
-    got = []
+    ws = _FakeWS()
     t0 = time.monotonic()
-    with caplog.at_level(logging.INFO, logger="app.main"), \
-            patch("app.main.MOCK_MODE", False), \
-            patch("app.main.PCM_SOURCES", {"monitor": ("127.0.0.1", port)}), \
-            patch("app.main.PCM_CHANNELS", channels):
-        client = TestClient(app)
-        with client.websocket_connect("/ws/pcm/monitor") as ws:
-            try:
-                while True:
-                    got.append(ws.receive_bytes())
-            except Exception:  # the fake bridge closes; the relay ends the WS
-                pass
+    with caplog.at_level(logging.INFO, logger="app.main"), patch("app.main.PCM_CHANNELS", channels):
+        asyncio.run(asyncio.wait_for(m._pcm_tcp_relay(ws, "127.0.0.1", port, "monitor"), timeout=30))
     lost = [r for r in caplog.records if "lost frame sync" in r.getMessage()]
-    return got, lost, time.monotonic() - t0
+    return ws.sent, lost, time.monotonic() - t0
 
 
 class TestRelayResync:
