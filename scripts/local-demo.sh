@@ -425,11 +425,28 @@ install_configs() {
         echo "[local-demo] Dirac passthrough coefficients generated in $COEFFS_DIR"
     fi
 
+    # F-581: the versioned coefficient store the web UI deploys into (as on
+    # the Pi: g<N>/ + current). Seeded once from the passthrough files; the
+    # convolver reads current/. coeffs-loaded = the generation PW starts with.
+    COEFFS_STORE="$DEMO_BASE_DIR/coeffs-store"
+    if [ ! -L "$COEFFS_STORE/current" ]; then
+        mkdir -p "$COEFFS_STORE/g1"
+        for _f in combined_left_hp combined_right_hp combined_sub1_lp combined_sub2_lp dirac; do
+            cp "$COEFFS_DIR/$_f.wav" "$COEFFS_STORE/g1/$_f.wav"
+        done
+        (cd "$COEFFS_STORE/g1" && sha256sum combined_left_hp.wav combined_right_hp.wav \
+            combined_sub1_lp.wav combined_sub2_lp.wav dirac.wav > SHA256SUMS)
+        echo '{"generation": "g1", "source": "local-demo seed (passthrough)", "speakers": {}}' \
+            > "$COEFFS_STORE/g1/meta.json"
+        ln -sfn g1 "$COEFFS_STORE/current"
+    fi
+    basename "$(readlink -f "$COEFFS_STORE/current")" > "$DEMO_BASE_DIR/coeffs-loaded"
+
     # Install convolver config with resolved coefficient paths.
-    sed "s|COEFFS_DIR|$COEFFS_DIR|g" \
+    sed "s|COEFFS_DIR|$COEFFS_STORE/current|g" \
         "$REPO_DIR/configs/local-demo/convolver.conf" \
         > "$PW_CONF_DIR/30-convolver.conf"
-    echo "[local-demo] Convolver config installed (coefficients in $COEFFS_DIR)"
+    echo "[local-demo] Convolver config installed (coefficients in $COEFFS_STORE/current)"
 
     # Remove stale deploy-generated convolver config from previous measurement sessions.
     rm -f "$PW_CONF_DIR/30-filter-chain-convolver.conf"
@@ -673,6 +690,9 @@ start_services() {
     export XDG_STATE_HOME="$DEMO_BASE_DIR/state"
     export PI4AUDIO_PW_CONF_DIR="$XDG_CONFIG_HOME/pipewire/pipewire.conf.d"
     export PI4AUDIO_COEFFS_DIR="$DEMO_BASE_DIR/coeffs"
+    # F-581: the deploy target (see install_configs).
+    export MUGGE_COEFFS_DIR="$DEMO_BASE_DIR/coeffs-store"
+    export MUGGE_COEFFS_LOADED="$DEMO_BASE_DIR/coeffs-loaded"
     export PI4AUDIO_CAL_DIR="$DEMO_BASE_DIR/calibration"
     export PI4AUDIO_SPEAKERS_DIR="$DEMO_BASE_DIR/speakers"
     export PI4AUDIO_HARDWARE_DIR="$DEMO_BASE_DIR/hardware"

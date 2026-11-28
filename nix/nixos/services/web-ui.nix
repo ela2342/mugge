@@ -50,6 +50,15 @@ let
     PI4AUDIO_CAL_DIR = "${stateDir}/calibration";
   };
 
+  # F-581 (Arch 7c602b64 + 627ba451): the generator writes under rc/output,
+  # a deploy publishes coefficient generations, PipeWire reads current/.
+  coeffsEnv = let co = config.mugge.coeffs; in {
+    MUGGE_COEFFS_DIR = co.dir;
+    MUGGE_COEFFS_LOADED = co.loadedMarker;
+    MUGGE_COEFFS_SHIPPED_DIR = "${co.shippedDir}";
+    PI4AUDIO_FILTER_OUTPUT_DIR = co.outputDir;
+  };
+
   # Web UI source bundle: web-ui + room-correction + measurement as siblings.
   # The web-ui code resolves room-correction via ../../room-correction relative
   # to app/__file__, and measurement via PI4AUDIO_MEAS_DIR or relative path.
@@ -146,12 +155,13 @@ in
         PI4AUDIO_MEAS_DIR = "${webUiSrc}/measurement";
         # F-465: the same venue profiles GM reads.
         PI4AUDIO_VENUES_DIR = "${pi4audio-packages.venues}";
-      } // cfgrootEnv // cfg.environment;
+      } // cfgrootEnv // coeffsEnv // cfg.environment;
 
       serviceConfig = {
         Type = "simple";
-        # pw-dump, pw-cli, pw-metadata called by pw_helpers.py + config_routes.py
-        Environment = "PATH=${pkgs.pipewire}/bin:${pkgs.coreutils}/bin";
+        # pw-dump, pw-cli, pw-metadata called by pw_helpers.py + config_routes.py;
+        # systemctl (--user restart pipewire) for the F-581 filter apply step.
+        Environment = "PATH=${pkgs.pipewire}/bin:${pkgs.coreutils}/bin:${config.systemd.package}/bin";
         WorkingDirectory = toString cfg.webUiPath;
         # F-566: $XDG_RUNTIME_DIR/mugge (%t/mugge), ela-owned; the merged view
         # is built before uvicorn starts. A failed build fails the unit (C4).

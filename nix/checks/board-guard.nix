@@ -370,6 +370,55 @@ let
         && builtins.any (lib.hasInfix "-m app.cfgroot") (lib.toList (sc.ExecStartPre or [ ])); }
   ];
 
+  # F-581 (Arch 7c602b64 + 627ba451, AE fbbbd4ba): one conf reading the
+  # versioned coefficient store, seeded from the AE-reviewed set by sha,
+  # the loaded generation recorded at PW start, no deploy-written conf.
+  f581Names = [ "combined_left_hp.wav" "combined_right_hp.wav" "combined_sub1_lp.wav" "combined_sub2_lp.wav" "dirac.wav" ];
+  f581AeShas = {
+    "combined_left_hp.wav" = "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6";
+    "combined_right_hp.wav" = "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6";
+    "combined_sub1_lp.wav" = "c07df63ecbf82230501fcd26cc2f8f7b589945feed13dd7f0c05c64a203880f1";
+    "combined_sub2_lp.wav" = "97b9d9db69ae3abc524a3f87206b9a4c8d40a239ff30a98e4ebdcaf462e40c56";
+    "dirac.wav" = "ba66409c683b6ff98cdd7464100cae1c87aba2ae29a4ade2ba093aa3bc7a65e5";
+  };
+  f581Reviewed = ../../configs/coeffs/markaudio-ultimax-200hz;
+  noCtx = builtins.unsafeDiscardStringContext;
+  convFilenames = map builtins.head (builtins.filter builtins.isList
+    (builtins.split ''filename = "([^"]+)"'' convCode));
+  f581Checks = c: let co = c.mugge.coeffs; e = (webUnit c).environment;
+      tmp = c.systemd.tmpfiles.rules;
+      pre = lib.toList (c.systemd.user.services.pipewire.serviceConfig.ExecStartPre or [ ]); in [
+    { name = "convolver reads only /var/lib/mugge/coeffs/current/<5 names>, 8 filenames (F-581 D2)"; ok =
+        builtins.length convFilenames == 8
+        && lib.unique convFilenames == map (n: "${co.dir}/current/${n}") [
+             "combined_left_hp.wav" "combined_right_hp.wav" "combined_sub1_lp.wav" "combined_sub2_lp.wav" "dirac.wav" ]
+        && co.dir == "/var/lib/mugge/coeffs"; }
+    { name = "seed set = the AE-reviewed set by sha256, never a dirac on ch 1-4 (F-581 D4, AE fbbbd4ba)"; ok =
+        let b = co.shippedDir.buildCommand or ""; in
+        lib.all (n: builtins.hashFile "sha256" (f581Reviewed + "/${n}") == f581AeShas.${n}) (lib.take 4 f581Names)
+        && builtins.hashFile "sha256" ../../configs/coeffs/dirac.wav == f581AeShas."dirac.wav"
+        && lib.all (n: f581AeShas.${n} != f581AeShas."dirac.wav") (lib.take 4 f581Names)
+        && lib.hasInfix (noCtx "${f581Reviewed}") (noCtx b)
+        && lib.hasInfix (noCtx "${../../configs/coeffs/dirac.wav}") (noCtx b); }
+    { name = "PipeWire runs the coeffs seed + loaded-generation snapshot first (F-581 D4, guard)"; ok =
+        let t = co.prepare.text or ""; in
+        builtins.elem (lib.getExe co.prepare) pre
+        && lib.hasInfix "/reviewed/$f.wav" t && lib.hasInfix "mugge-coeffs-loaded" t
+        && lib.hasInfix "if [ ! -L \"$dir/current\" ]" t; }
+    { name = "coeffs + rc/output are ela-owned tmpfiles dirs (F-581 D1/D2, 627ba451)"; ok =
+        lib.all (r: builtins.elem r tmp) [
+          "d ${co.dir} 0755 ela users - -" "d /var/lib/mugge/rc 0755 ela users - -"
+          "d ${co.outputDir} 0750 ela users - -" ]; }
+    { name = "web UI: store, loaded marker, shipped dir, output dir, systemctl on PATH (F-581)"; ok =
+        (e.MUGGE_COEFFS_DIR or "") == co.dir
+        && (e.MUGGE_COEFFS_LOADED or "") == "%t/mugge-coeffs-loaded"
+        && (e.MUGGE_COEFFS_SHIPPED_DIR or "") == "${co.shippedDir}"
+        && (e.PI4AUDIO_FILTER_OUTPUT_DIR or "") == co.outputDir
+        && lib.hasInfix (noCtx "${c.systemd.package}/bin") (noCtx ((webUnit c).serviceConfig.Environment or "")); }
+    { name = "no deploy target for a second filter-chain conf (F-581 D2)"; ok =
+        !(e ? PI4AUDIO_PW_CONF_DIR) && !(e ? PI4AUDIO_SPA_CONFIG) && !(e ? PI4AUDIO_COEFFS_DIR); }
+  ];
+
   f551Checks = c: [
     { name = "WP linking off: exact feature list in 56-mugge-no-wp-linking (F-551)"; ok = wpNoLinkCode == wpNoLinkExpected; }
     { name = "56-mugge-no-wp-linking.conf deployed (F-551)"; ok = wpDeploys c "56-mugge-no-wp-linking.conf"; }
@@ -486,7 +535,7 @@ let
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "no ALSA card-block rule (Pi 4 follow-up)"; ok = !hasCardBlock c; }
       { name = "no mugge cache entry (F-535: Pi 5 only)"; ok = noMugge c; }
-    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ venues c);
+    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ venues c);
 
   pi5Common = conf: c: [
     { name = "board is pi5"; ok = c.mugge.board.name == "pi5"; }
@@ -576,7 +625,7 @@ let
       { name = "web UI PCM channels == both pcm-bridge instances (F-548)"; ok = pcmChannelsMatch c; }
       { name = "web UI passkey origins cover 443 and 8080 (F-548)"; ok =
           ((webUnit c).environment.PI4AUDIO_RP_ORIGIN or "") == "https://mugge.local,https://mugge.local:8080"; }
-    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ venues c);
+    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ venues c);
 
   installer = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) [

@@ -5,7 +5,9 @@
 # F-020 workaround (SCHED_FIFO/88 via systemd override): Pi 4 only. On the
 # Pi 5, module-rt direct (05-rt-direct.conf, F-358) puts only the data loop at
 # FIFO 88; the main thread stays SCHED_OTHER (F-549 cleanup).
-# Creates /etc/pi4audio/coeffs/ for FIR filter WAV files.
+# Creates /etc/pi4audio/coeffs/ for FIR filter WAV files (pre-F-581, kept for
+# rollback reads). F-581: the convolver reads /var/lib/mugge/coeffs/current/,
+# seeded from the AE-reviewed set before PipeWire starts.
 { config, lib, pkgs, ... }:
 
 let
@@ -20,6 +22,62 @@ let
     mkdir -p $out
     python3 ${../../../scripts/generate-dirac.py} $out
   '';
+
+  # F-581 (Arch 7c602b64 + 627ba451, AE fbbbd4ba D4): the shipped
+  # coefficients. dirac.wav (HP/IEM identity), zero.wav (a channel with no
+  # speaker) and the AE-reviewed boot-venue set, byte-identical to the repo.
+  shippedCoeffs = pkgs.runCommand "mugge-coeffs-shipped" { } ''
+    mkdir -p $out/reviewed
+    cp ${../../../configs/coeffs/dirac.wav} $out/dirac.wav
+    cp ${../../../configs/coeffs/zero.wav} $out/zero.wav
+    for f in combined_left_hp combined_right_hp combined_sub1_lp combined_sub2_lp; do
+      cp ${../../../configs/coeffs/markaudio-ultimax-200hz}/$f.wav $out/reviewed/$f.wav
+    done
+  '';
+  coeffs = config.mugge.coeffs;
+  coeffNames = [ "combined_left_hp.wav" "combined_right_hp.wav" "combined_sub1_lp.wav" "combined_sub2_lp.wav" "dirac.wav" ];
+
+  # F-581 D4 + the guard snapshot: before PipeWire starts, (1) seed g1 from
+  # the reviewed set if there is no `current` yet (never a dirac on the
+  # speakers), (2) record which generation PipeWire loads. A failure stops
+  # PipeWire from starting (fail closed: no audio rather than wrong filters).
+  coeffsPrepare = pkgs.writeShellApplication {
+    name = "mugge-coeffs-prepare";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      dir=${coeffs.dir}
+      if [ ! -L "$dir/current" ]; then
+        n=1
+        for g in "$dir"/g[0-9]*; do
+          [ -d "$g" ] || continue
+          k=''${g##*/g}
+          case $k in *[!0-9]*) continue ;; esac
+          if [ "$k" -ge "$n" ]; then n=$((k + 1)); fi
+        done
+        tmp="$dir/.new.seed.$$"
+        rm -rf "$tmp"; mkdir -p "$tmp"
+        for f in combined_left_hp combined_right_hp combined_sub1_lp combined_sub2_lp; do
+          cp ${shippedCoeffs}/reviewed/$f.wav "$tmp/$f.wav"
+        done
+        cp ${shippedCoeffs}/dirac.wav "$tmp/dirac.wav"
+        (cd "$tmp" && sha256sum ${lib.concatStringsSep " " coeffNames} > SHA256SUMS)
+        printf '{"generation": "g%s", "source": "seed (AE-reviewed set, F-581 D4)", "profile": "2way-200hz-markaudio-ultimax", "timestamp": null, "speakers": {}}\n' "$n" > "$tmp/meta.json"
+        chmod 0444 "$tmp"/*
+        sync
+        mv -T "$tmp" "$dir/g$n"
+        ln -sfn "g$n" "$dir/.current.seed.$$"
+        mv -T "$dir/.current.seed.$$" "$dir/current"
+        sync
+        echo "mugge-coeffs-prepare: seeded g$n from the reviewed set"
+      fi
+      gen=$(basename "$(readlink -f "$dir/current")")
+      for f in ${lib.concatStringsSep " " coeffNames}; do
+        [ -f "$dir/$gen/$f" ] || { echo "mugge-coeffs-prepare: $gen lacks $f" >&2; exit 1; }
+      done
+      printf '%s\n' "$gen" > "''${XDG_RUNTIME_DIR:?}/mugge-coeffs-loaded"
+      echo "mugge-coeffs-prepare: PipeWire loads $gen"
+    '';
+  };
 
   # Build a derivation containing all PipeWire config fragments.
   # NixOS merges configPackages into /etc/pipewire/pipewire.conf.d/.
@@ -57,6 +115,40 @@ let
   '';
 in
 {
+  options.mugge.coeffs = {
+    dir = lib.mkOption {
+      type = lib.types.str;
+      default = "/var/lib/mugge/coeffs";
+      readOnly = true;
+      description = "F-581: the coefficient generations; the convolver reads <dir>/current/.";
+    };
+    loadedMarker = lib.mkOption {
+      type = lib.types.str;
+      default = "%t/mugge-coeffs-loaded";
+      readOnly = true;
+      description = "F-581: the generation PipeWire loaded as a unit specifier; the prepare script writes $XDG_RUNTIME_DIR/mugge-coeffs-loaded.";
+    };
+    outputDir = lib.mkOption {
+      type = lib.types.str;
+      default = "/var/lib/mugge/rc/output";
+      readOnly = true;
+      description = "F-581 D1: the filter generator's writable output dir.";
+    };
+    shippedDir = lib.mkOption {
+      type = lib.types.package;
+      default = shippedCoeffs;
+      readOnly = true;
+      description = "F-581: dirac.wav, zero.wav and reviewed/ (the AE-reviewed seed set).";
+    };
+    prepare = lib.mkOption {
+      type = lib.types.package;
+      default = coeffsPrepare;
+      readOnly = true;
+      description = "F-581: the seed + loaded-generation snapshot run before PipeWire.";
+    };
+  };
+
+  config = {
   # PipeWire audio server
   services.pipewire = {
     enable = true;
@@ -83,6 +175,8 @@ in
   # single-user workstation already granted SCHED_FIFO/88 and unlimited memlock.
   systemd.user.services.pipewire = {
     serviceConfig = {
+      # F-581: seed the coefficients if needed, record the loaded generation.
+      ExecStartPre = [ (lib.getExe coeffsPrepare) ];
       NoNewPrivileges = false;
       SystemCallFilter = lib.mkForce [""];
       SystemCallArchitectures = lib.mkForce "";
@@ -119,5 +213,10 @@ in
     "C /etc/pi4audio/coeffs/combined_right_hp.wav  0644 root root - ${diracCoeffs}/combined_right_hp.wav"
     "C /etc/pi4audio/coeffs/combined_sub1_lp.wav   0644 root root - ${diracCoeffs}/combined_sub1_lp.wav"
     "C /etc/pi4audio/coeffs/combined_sub2_lp.wav   0644 root root - ${diracCoeffs}/combined_sub2_lp.wav"
+    # F-581: ela-owned (the web UI writes generations and its output).
+    "d ${coeffs.dir} 0755 ela users - -"
+    "d /var/lib/mugge/rc 0755 ela users - -"
+    "d ${coeffs.outputDir} 0750 ela users - -"
   ];
+  };
 }

@@ -1,12 +1,19 @@
 """FIR filter generation, deployment, versioning and rollback REST endpoints.
 
 POST /api/v1/filters/generate — Generate crossover FIR filters + PW config
-POST /api/v1/filters/deploy — Deploy filters with D-009 safety interlock
-POST /api/v1/filters/reload-pw — Reload convolver node (requires confirmation)
-GET  /api/v1/filters/versions — List deployed filter versions per channel
-GET  /api/v1/filters/active — Return currently active filter files
-POST /api/v1/filters/rollback — Revert to a previous filter version
-POST /api/v1/filters/cleanup — Remove old versions (keeps N most recent)
+POST /api/v1/filters/deploy — Close the gate, validate (AE thresholds), publish
+                             a new coefficient generation (F-581)
+POST /api/v1/filters/reload-pw — "Amps off?" confirmed: close the gate, restart
+                             PipeWire; the gate stays closed (F-581)
+GET  /api/v1/filters/versions — List coefficient generations per channel
+GET  /api/v1/filters/active — The current generation, the loaded one, and
+                             whether a restart is needed
+POST /api/v1/filters/rollback — Re-point ``current`` to an earlier generation
+POST /api/v1/filters/cleanup — Remove old generations (keeps N most recent)
+
+F-581 (Architect 7c602b64 + 627ba451, owner "yes to all questions"): the one
+shipped filter-chain conf reads /var/lib/mugge/coeffs/current/*.wav; deploys
+never write a PipeWire conf (two same-name confs = two convolvers).
 
 CPU-bound operations run in a thread pool to avoid blocking the event loop.
 """
@@ -14,6 +21,7 @@ CPU-bound operations run in a thread pool to avoid blocking the event loop.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import sys
@@ -24,6 +32,8 @@ from typing import Dict, List, Optional
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
+
+from . import gain_guard
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +77,12 @@ DEFAULT_SESSION_DIR = os.environ.get(
     "PI4AUDIO_SESSION_DIR",
     str(_RC_DIR / "sessions"),
 )
+
+_MANIFEST = "manifest.json"
+
+# F-581: shipped identity (HP/IEM) and all-zero (no speaker) coefficients.
+_SHIPPED_COEFFS = Path(os.environ.get(
+    "MUGGE_COEFFS_SHIPPED_DIR", str(_PROJECT_ROOT / "configs" / "coeffs")))
 
 DEFAULT_SAMPLE_RATE = 48000
 DEFAULT_N_TAPS = 16384
@@ -136,7 +152,10 @@ class FilterDeployRequest(BaseModel):
 
 
 class ReloadPWRequest(BaseModel):
-    """Request body for POST /api/v1/filters/reload-pw (convolver reload)."""
+    """Request body for POST /api/v1/filters/reload-pw.
+
+    ``confirmed`` is the owner's answer to "Amps off?" (F-581).
+    """
     confirmed: bool = False
 
 
@@ -146,15 +165,10 @@ class RollbackRequest(BaseModel):
     dry_run: bool = False
 
 
-class SnapshotRequest(BaseModel):
-    """Request body for POST /api/v1/filters/snapshot."""
-    label: str = ""
-
-
 class CleanupRequest(BaseModel):
     """Request body for POST /api/v1/filters/cleanup."""
     confirmed: bool = False
-    keep: int = 2
+    keep: int = 3
     dry_run: bool = False
 
     @field_validator("keep")
@@ -240,9 +254,11 @@ def _run_pipeline(req: FilterGenerateRequest) -> dict:
                 reference_phon=req.reference_phon,
             )
 
-    # Delegate to topology-agnostic pipeline
-    output_dir = os.path.join(DEFAULT_OUTPUT_DIR, req.profile)
+    # Delegate to topology-agnostic pipeline. F-581: one dir per run, so a
+    # deploy takes exactly the files of that run.
     timestamp = datetime.now()
+    ts = timestamp.strftime("%Y%m%d_%H%M%S")
+    output_dir = os.path.join(DEFAULT_OUTPUT_DIR, req.profile, ts)
 
     combined_filters = generate_profile_filters(
         profile=profile,
@@ -256,7 +272,6 @@ def _run_pipeline(req: FilterGenerateRequest) -> dict:
     os.makedirs(output_dir, exist_ok=True)
     output_paths = {}
     for spk_key, fir in combined_filters.items():
-        ts = timestamp.strftime("%Y%m%d_%H%M%S")
         filename = f"combined_{spk_key}_{ts}.wav"
         path = os.path.join(output_dir, filename)
         export_filter(fir, path, n_taps=n_taps, sr=sr)
@@ -302,7 +317,15 @@ def _run_pipeline(req: FilterGenerateRequest) -> dict:
         "slope_db_per_oct": slope,
     }
 
-    # Generate PW filter-chain .conf
+    # F-581: the deploy reads this manifest (which file is which speaker).
+    Path(output_dir, _MANIFEST).write_text(json.dumps({
+        "profile": req.profile, "timestamp": ts, "n_taps": n_taps,
+        "sample_rate": sr, "all_pass": all_pass,
+        "files": {k: os.path.basename(v) for k, v in output_paths.items()},
+    }, indent=1, sort_keys=True))
+
+    # Generate PW filter-chain .conf (a reference artifact in the run dir
+    # only; F-581: it is never deployed)
     if req.generate_pw_conf:
         pw_conf = generate_filter_chain_conf(
             req.profile,
@@ -435,126 +458,116 @@ async def list_profiles():
 
 
 # ---------------------------------------------------------------------------
-# Deploy endpoints (US-090 T-090-2)
+# Deploy, restart, generations (F-581; replaces US-090 T-090-2/3)
 # ---------------------------------------------------------------------------
 
-def _verify_all_wavs(output_dir: str) -> tuple:
-    """Verify D-009 compliance on all combined_*.wav files in output_dir.
+AMPS_OFF_TEXT = (
+    "Amps off? New filters take effect when the audio engine restarts. The "
+    "restart resets the USBStreamer, which can thump through the amps. The "
+    "gate stays closed afterwards; open it again when you are ready.")
+RESTART_NEEDED_TEXT = "Filters changed, restart needed."
 
-    Returns (all_pass, results_list) where results_list contains dicts
-    with channel name, pass status, and peak gain.
-    """
-    from room_correction.verify import verify_d009
 
-    import glob as globmod
-    wav_files = sorted(globmod.glob(os.path.join(output_dir, "combined_*.wav")))
-    if not wav_files:
-        return False, []
+def _store():
+    from room_correction import coeffs_store
+    return coeffs_store
 
-    all_pass = True
-    results = []
-    for wav_path in wav_files:
-        basename = os.path.basename(wav_path)
-        d009 = verify_d009(wav_path)
-        entry = {
-            "file": basename,
-            "d009_pass": d009.passed,
-            "d009_peak_db": round(d009.details.get("max_gain_db", 0.0), 2),
-        }
-        results.append(entry)
-        if not d009.passed:
-            all_pass = False
 
-    return all_pass, results
+def _inside(path: str, base: str) -> bool:
+    real, rbase = os.path.realpath(path), os.path.realpath(base)
+    return os.path.commonpath([real, rbase]) == rbase and real != rbase
 
 
 def _run_deploy(req: FilterDeployRequest) -> dict:
-    """Run filter deployment synchronously (called in thread pool).
+    """Validate one generate run (AE thresholds) and publish it as g<N+1>.
 
-    Verifies D-009 on all WAVs, then copies them to the coeffs dir and
-    deploys the PW config drop-in if present.
+    Called in a thread. The endpoint has already closed the gate.
     """
-    from room_correction.deploy import (
-        deploy_filters,
-        deploy_pw_config,
-        DEFAULT_COEFFS_DIR,
-        DEFAULT_PW_CONF_DIR,
-        DEFAULT_PW_CONF_NAME,
-    )
+    from config_generator import load_profile_with_identities
+    cs = _store()
 
-    output_dir = req.output_dir
-    if not os.path.isdir(output_dir):
-        raise FileNotFoundError(f"Output directory not found: {output_dir}")
+    run_dir = req.output_dir
+    if not os.path.isdir(run_dir):
+        raise FileNotFoundError(f"Output directory not found: {run_dir}")
+    try:
+        manifest = json.loads(Path(run_dir, _MANIFEST).read_text())
+    except (OSError, ValueError):
+        return {"deployed": False, "reason": "no_filters",
+                "detail": f"No generate run (manifest) in {run_dir}",
+                "verification": []}
 
-    # D-009 safety interlock: verify all filters before deploying
-    all_pass, verifications = _verify_all_wavs(output_dir)
-    if not all_pass:
-        return {
-            "deployed": False,
-            "reason": "d009_failed",
-            "detail": "One or more filters exceed D-009 gain ceiling (-0.5 dB). "
-                      "Deployment refused for safety.",
-            "verification": verifications,
-        }
+    profile, identities = load_profile_with_identities(
+        manifest["profile"], profiles_dir=str(_profiles_dir()),
+        identities_dir=str(_identities_dir()))
+    try:
+        slots = cs.plan(profile, identities)
+    except cs.StoreError as exc:
+        return {"deployed": False, "reason": "profile_does_not_fit",
+                "detail": str(exc), "verification": []}
 
-    if not verifications:
-        return {
-            "deployed": False,
-            "reason": "no_filters",
-            "detail": f"No combined_*.wav files found in {output_dir}",
-            "verification": [],
-        }
+    files = {cs.DIRAC: str(_SHIPPED_COEFFS / cs.DIRAC)}
+    labels = {}
+    for name, slot in slots.items():
+        spk = slot["speaker"]
+        if spk is None:
+            files[name] = str(_SHIPPED_COEFFS / "zero.wav")
+            continue
+        fname = manifest.get("files", {}).get(spk)
+        if not fname or "/" in fname:
+            return {"deployed": False, "reason": "no_filters",
+                    "detail": f"run has no file for speaker {spk}",
+                    "verification": []}
+        files[name] = os.path.join(run_dir, fname)
+        labels[spk] = fname
 
-    # Deploy WAV coefficients
-    deployed_paths = deploy_filters(
-        output_dir,
-        coeffs_dir=DEFAULT_COEFFS_DIR,
-        verified=True,
-        dry_run=req.dry_run,
-    )
+    ok, findings = cs.validate_set({n: files[n] for n in slots}, slots)
+    if not ok:
+        return {"deployed": False, "reason": "validation_failed",
+                "detail": "Deployment refused: " + cs.refusal_text(findings),
+                "verification": findings}
+    if req.dry_run:
+        return {"deployed": False, "dry_run": True, "verification": findings,
+                "detail": "Dry run: the filters pass; nothing was changed."}
 
-    # Deploy PW config if present in output_dir
-    pw_conf_path = os.path.join(output_dir, DEFAULT_PW_CONF_NAME)
-    pw_conf_deployed = None
-    if os.path.isfile(pw_conf_path):
-        with open(pw_conf_path, "r") as f:
-            conf_content = f.read()
-        pw_conf_deployed = deploy_pw_config(
-            conf_content,
-            pw_conf_dir=DEFAULT_PW_CONF_DIR,
-            dry_run=req.dry_run,
-        )
-
+    gen = cs.publish(files, {
+        "profile": manifest["profile"], "timestamp": manifest.get("timestamp"),
+        "source_run": os.path.realpath(run_dir), "speakers": labels,
+        "slots": {n: s["speaker"] for n, s in slots.items()}})
     return {
         "deployed": True,
-        "dry_run": req.dry_run,
-        "deployed_paths": deployed_paths,
-        "pw_conf_deployed": pw_conf_deployed,
-        "verification": verifications,
+        "dry_run": False,
+        "generation": gen,
+        "deployed_paths": [str(cs.root() / gen / n) for n in cs.NAMES],
+        "verification": findings,
         "reload_required": True,
-        "reload_warning": (
-            "Convolver must be reloaded to apply new filters. "
-            "Brief audio gap (~1-2 s) while GraphManager re-links. "
-            "Call POST /api/v1/filters/reload-pw with confirmed=true."
-        ),
+        "restart_required": True,
+        "gate": "closed",
+        "reload_warning": AMPS_OFF_TEXT,
     }
+
+
+async def _close_gate_or_refuse(action: str) -> JSONResponse | None:
+    muted = await gain_guard.mute_all()
+    if muted.ok:
+        return None
+    log.warning("%s refused: the gate did not close (%s)", action, muted.error)
+    return JSONResponse(status_code=409, content={
+        "error": "gate_not_closed",
+        "detail": f"{action} needs the gate closed first; MUTE failed "
+                  f"({muted.error}: {muted.detail})",
+        **muted.fields()})
 
 
 @router.post("/deploy")
 async def deploy_filters_endpoint(req: FilterDeployRequest):
-    """Deploy generated filters to PipeWire coefficients directory.
+    """Deploy one generate run (F-581).
 
-    Pre-deploy safety interlock: all filters must pass D-009 verification
-    (gain <= -0.5 dB at every frequency). Deployment is refused if any
-    filter fails.
-
-    Does NOT auto-reload the convolver. Use POST /api/v1/filters/reload-pw
-    separately to apply filters (brief audio gap).
+    Closes the gate, validates every speaker file against the AE thresholds
+    (format, D-009, high-pass / low-pass bounds), then writes a new
+    generation and switches ``current``. PipeWire still runs the old
+    filters until POST /reload-pw (the "Amps off?" step).
     """
-    # S-001 residual: restrict output_dir to within DEFAULT_OUTPUT_DIR
-    if not os.path.abspath(req.output_dir).startswith(
-        os.path.abspath(DEFAULT_OUTPUT_DIR)
-    ):
+    if not _inside(req.output_dir, DEFAULT_OUTPUT_DIR):
         return JSONResponse(
             status_code=400,
             content={
@@ -562,7 +575,10 @@ async def deploy_filters_endpoint(req: FilterDeployRequest):
                 "detail": "output_dir must be within the server's output directory.",
             },
         )
-
+    if not req.dry_run:
+        refused = await _close_gate_or_refuse("Filter deploy")
+        if refused is not None:
+            return refused
     try:
         result = await asyncio.to_thread(_run_deploy, req)
     except FileNotFoundError as e:
@@ -577,402 +593,159 @@ async def deploy_filters_endpoint(req: FilterDeployRequest):
             content={"error": "deploy_failed", "detail": str(e)},
         )
 
-    if not result["deployed"]:
+    if not result["deployed"] and not result.get("dry_run"):
         return JSONResponse(status_code=422, content=result)
 
     return JSONResponse(content=result, status_code=200)
 
 
+def _restart_pipewire() -> bool:
+    from room_correction.deploy import reload_pipewire
+    return reload_pipewire()
+
+
 @router.post("/reload-pw")
 async def reload_pw_endpoint(req: ReloadPWRequest):
-    """Reload PipeWire convolver node to pick up new filter coefficients.
+    """Apply the current generation: close the gate, restart PipeWire.
 
-    Uses ``pw-cli destroy`` to remove the convolver node — PipeWire
-    auto-recreates it from ``.conf.d/`` drop-ins with updated WAV files.
-    This is NON-DISRUPTIVE: only the convolver is affected, all other
-    PW clients stay connected, no USBStreamer reset, no transient risk.
-
-    Requires ``confirmed: true`` as acknowledgment of brief audio gap
-    (~1-2 s while GraphManager re-links).
+    ``confirmed: true`` is the answer to "Amps off?" (F-581, owner-approved
+    flow). PipeWire comes back with every gain at 0, so the gate stays
+    closed until the owner opens it.
     """
     if not req.confirmed:
         return JSONResponse(
             status_code=400,
-            content={
-                "error": "confirmation_required",
-                "detail": (
-                    "Reloading the convolver causes a brief audio gap "
-                    "(~1-2 seconds) while GraphManager re-links. Set "
-                    "'confirmed: true' to acknowledge."
-                ),
-            },
+            content={"error": "confirmation_required", "detail": AMPS_OFF_TEXT},
         )
+    refused = await _close_gate_or_refuse("Audio engine restart")
+    if refused is not None:
+        return refused
 
-    from room_correction.deploy import reload_convolver
-
-    log.warning("Convolver reload requested via API (confirmed=true)")
+    log.warning("PipeWire restart requested via API (amps off confirmed)")
     try:
-        success = await asyncio.to_thread(reload_convolver)
+        success = await asyncio.to_thread(_restart_pipewire)
     except Exception as e:
-        log.exception("Convolver reload failed")
+        log.exception("PipeWire restart failed")
         return JSONResponse(
             status_code=500,
             content={"error": "reload_failed", "detail": str(e)},
         )
 
     if success:
-        log.info("Convolver reloaded successfully via API")
-        return {"reloaded": True}
-    else:
-        return JSONResponse(
-            status_code=503,
-            content={
-                "error": "reload_unavailable",
-                "detail": "pw-cli not available or convolver node did not "
-                          "reappear. Manual reload may be required.",
-            },
-        )
-
-
-# ---------------------------------------------------------------------------
-# Versioning and rollback endpoints (US-090 T-090-3)
-# ---------------------------------------------------------------------------
-
-def _list_all_versions(coeffs_dir: str) -> dict:
-    """Scan coeffs_dir for versioned filter files, grouped by channel.
-
-    Returns dict: {channel: [{file, timestamp, path, active}, ...]}
-    sorted newest-first per channel.
-    """
-    import re
-    import glob as globmod
-    from room_correction.deploy import (
-        _VERSIONED_RE,
-        _get_active_filenames,
-        DEFAULT_PW_CONF_DIR,
+        log.info("PipeWire restarted via API; gate closed")
+        return {"reloaded": True, "restarted": True, "gate": "closed"}
+    return JSONResponse(
+        status_code=503,
+        content={
+            "error": "reload_unavailable",
+            "detail": "The audio engine could not be restarted from here. "
+                      "Restart it manually (amps off).",
+        },
     )
 
-    active_basenames = _get_active_filenames(DEFAULT_PW_CONF_DIR)
 
-    pattern = os.path.join(coeffs_dir, "combined_*.wav")
-    channels = {}
-
-    for fpath in sorted(globmod.glob(pattern)):
-        basename = os.path.basename(fpath)
-        m = _VERSIONED_RE.match(basename)
-        if not m:
-            continue
-        channel = m.group(1)
-        ts = m.group(2)
-        entry = {
-            "file": basename,
-            "timestamp": ts,
-            "path": fpath,
-            "active": basename in active_basenames,
-        }
-        channels.setdefault(channel, []).append(entry)
-
-    # Sort newest first within each channel
-    for ch in channels:
-        channels[ch].sort(key=lambda e: e["timestamp"], reverse=True)
-
+def _list_all_versions(coeffs_dir: str) -> dict:
+    """Generations grouped by speaker: {speaker: [{file, timestamp,
+    generation, active, loaded}, ...]}, newest first."""
+    cs = _store()
+    base = Path(coeffs_dir)
+    cur, loaded = cs.current_generation(base), cs.loaded_generation()
+    channels: dict = {}
+    for gen in reversed(cs.generations(base)):
+        m = cs.meta(gen, base)
+        for spk, fname in sorted((m.get("speakers") or {}).items()):
+            channels.setdefault(spk, []).append({
+                "file": fname, "timestamp": m.get("timestamp"),
+                "generation": gen, "path": str(base / gen),
+                "active": gen == cur, "loaded": gen == loaded})
     return channels
 
 
-def _get_active_map(pw_conf_dir: str) -> dict:
-    """Return dict mapping channel name to active file path.
+def _get_active_map(coeffs_dir: str) -> dict:
+    """{speaker: generated file name} of the current generation."""
+    cs = _store()
+    base = Path(coeffs_dir)
+    cur = cs.current_generation(base)
+    return dict((cs.meta(cur, base).get("speakers") or {})) if cur else {}
 
-    Parses PW .conf files for filename references and extracts channel
-    names from the versioned filename pattern.
-    """
-    import re
-    from room_correction.deploy import (
-        _get_active_filenames,
-        _VERSIONED_RE,
-        DEFAULT_COEFFS_DIR,
-    )
 
-    active_basenames = _get_active_filenames(pw_conf_dir)
-    result = {}
-
-    for basename in active_basenames:
-        m = _VERSIONED_RE.match(basename)
-        if m:
-            channel = m.group(1)
-            result[channel] = basename
-        else:
-            # Unversioned file — try to extract channel from combined_{ch}.wav
-            if basename.startswith("combined_") and basename.endswith(".wav"):
-                ch = basename[len("combined_"):-len(".wav")]
-                result[ch] = basename
-
-    return result
+def _generation_state(coeffs_dir: str) -> dict:
+    cs = _store()
+    base = Path(coeffs_dir)
+    need = cs.restart_needed(base)
+    return {"generation": cs.current_generation(base),
+            "loaded_generation": cs.loaded_generation(),
+            "restart_needed": need,
+            "message": RESTART_NEEDED_TEXT if need else ""}
 
 
 @router.get("/versions")
 async def list_versions():
-    """List deployed filter versions per channel.
-
-    Scans the coefficients directory for versioned ``combined_*.wav``
-    files, groups by channel, and marks which version is currently
-    active in the PipeWire config.
-    """
-    from room_correction.deploy import DEFAULT_COEFFS_DIR
-
-    if not os.path.isdir(DEFAULT_COEFFS_DIR):
-        return {"channels": {}, "coeffs_dir": DEFAULT_COEFFS_DIR}
-
+    """List coefficient generations per speaker (newest first)."""
+    coeffs_dir = str(_store().root())
     try:
-        channels = await asyncio.to_thread(_list_all_versions, DEFAULT_COEFFS_DIR)
+        channels = await asyncio.to_thread(_list_all_versions, coeffs_dir)
+        state = await asyncio.to_thread(_generation_state, coeffs_dir)
     except Exception as e:
         log.exception("Failed to list filter versions")
         return JSONResponse(
             status_code=500,
             content={"error": "list_failed", "detail": str(e)},
         )
-
-    return {"channels": channels, "coeffs_dir": DEFAULT_COEFFS_DIR}
+    return {"channels": channels, "coeffs_dir": coeffs_dir, **state}
 
 
 @router.get("/active")
 async def get_active_filters():
-    """Return the currently active filter files referenced by PipeWire config.
-
-    Parses ``*.conf`` files in the PipeWire config drop-in directory for
-    ``filename = "..."`` entries and maps them to channel names.
-    """
-    from room_correction.deploy import DEFAULT_PW_CONF_DIR
-
+    """The current generation's files, and whether PipeWire still runs an
+    older one ("Filters changed, restart needed")."""
+    coeffs_dir = str(_store().root())
     try:
-        active = await asyncio.to_thread(_get_active_map, DEFAULT_PW_CONF_DIR)
+        active = await asyncio.to_thread(_get_active_map, coeffs_dir)
+        state = await asyncio.to_thread(_generation_state, coeffs_dir)
     except Exception as e:
         log.exception("Failed to get active filters")
         return JSONResponse(
             status_code=500,
             content={"error": "active_failed", "detail": str(e)},
         )
-
-    return {"active": active, "pw_conf_dir": DEFAULT_PW_CONF_DIR}
-
-
-def _run_snapshot(label: str) -> dict:
-    """Snapshot current active filter files as versioned copies.
-
-    Copies each active coefficient file (versioned or unversioned) to a new
-    versioned file with the current timestamp. This creates a rollback point
-    for manually created or otherwise untracked filter files.
-    """
-    import shutil
-    import glob as globmod
-    from room_correction.deploy import (
-        DEFAULT_COEFFS_DIR,
-        DEFAULT_PW_CONF_DIR,
-        _VERSIONED_RE,
-        _PW_FILENAME_RE,
-    )
-    from room_correction.export import CHANNEL_FILENAMES, TIMESTAMP_FORMAT
-
-    coeffs_dir = DEFAULT_COEFFS_DIR
-    if not os.path.isdir(coeffs_dir):
-        raise FileNotFoundError(f"Coefficients directory not found: {coeffs_dir}")
-
-    # Parse active filenames from PW config
-    active_basenames = set()
-    conf_dir = DEFAULT_PW_CONF_DIR
-    if os.path.isdir(conf_dir):
-        for conf_file in globmod.glob(os.path.join(conf_dir, "*.conf")):
-            with open(conf_file) as f:
-                for line in f:
-                    m = _PW_FILENAME_RE.search(line)
-                    if m:
-                        active_basenames.add(os.path.basename(m.group(1)))
-
-    # If no active files found in PW config, fall back to unversioned filenames
-    if not active_basenames:
-        for ch_file in CHANNEL_FILENAMES.values():
-            if os.path.exists(os.path.join(coeffs_dir, ch_file)):
-                active_basenames.add(ch_file)
-
-    if not active_basenames:
-        raise FileNotFoundError("No active filter files found to snapshot")
-
-    # Generate timestamp for the snapshot
-    ts = datetime.now()
-    ts_str = ts.strftime(TIMESTAMP_FORMAT)
-    copied = []
-
-    for basename in sorted(active_basenames):
-        src = os.path.join(coeffs_dir, basename)
-        if not os.path.exists(src):
-            continue
-
-        # Determine channel name
-        m = _VERSIONED_RE.match(basename)
-        if m:
-            channel = m.group(1)
-        elif basename.startswith("combined_") and basename.endswith(".wav"):
-            channel = basename[len("combined_"):-len(".wav")]
-        else:
-            continue
-
-        dst_name = f"combined_{channel}_{ts_str}.wav"
-        dst = os.path.join(coeffs_dir, dst_name)
-        shutil.copy2(src, dst)
-        copied.append({"channel": channel, "source": basename, "snapshot": dst_name})
-
-    return {
-        "timestamp": ts_str,
-        "label": label,
-        "files": copied,
-        "coeffs_dir": coeffs_dir,
-    }
-
-
-@router.post("/snapshot")
-async def snapshot_filters(req: SnapshotRequest):
-    """Snapshot current active filters as a versioned rollback point.
-
-    Copies the currently active coefficient files to new versioned copies
-    with the current timestamp. Use this to preserve manually-created
-    filters before running automated room correction.
-    """
-    try:
-        result = await asyncio.to_thread(_run_snapshot, req.label)
-    except FileNotFoundError as e:
-        return JSONResponse(
-            status_code=404,
-            content={"error": "not_found", "detail": str(e)},
-        )
-    except Exception as e:
-        log.exception("Filter snapshot failed")
-        return JSONResponse(
-            status_code=500,
-            content={"error": "snapshot_failed", "detail": str(e)},
-        )
-
-    log.info("Filter snapshot created: %s (%d files, label=%s)",
-             result["timestamp"], len(result["files"]), req.label)
-    return result
+    return {"active": active, "coeffs_dir": coeffs_dir, **state}
 
 
 def _run_rollback(req: RollbackRequest) -> dict:
-    """Execute filter rollback synchronously (called in thread pool).
-
-    Finds versioned files matching the requested timestamp, verifies D-009
-    on each, then copies them to the active coeffs location.
-    """
-    import re
-    import shutil
-    import glob as globmod
-    from room_correction.deploy import (
-        DEFAULT_COEFFS_DIR,
-        DEFAULT_PW_CONF_DIR,
-        _VERSIONED_RE,
-    )
-    from room_correction.verify import verify_d009
-
-    coeffs_dir = DEFAULT_COEFFS_DIR
-    if not os.path.isdir(coeffs_dir):
-        raise FileNotFoundError(f"Coefficients directory not found: {coeffs_dir}")
-
+    """Re-point ``current`` at the generation deployed from run
+    ``version_timestamp`` (or named "g<N>"). Called in a thread."""
+    cs = _store()
+    base = cs.root()
     ts = req.version_timestamp
-
-    # Find all files with the requested timestamp
-    pattern = os.path.join(coeffs_dir, f"combined_*_{ts}.wav")
-    matched = sorted(globmod.glob(pattern))
-    if not matched:
+    match = [g for g in reversed(cs.generations(base))
+             if g == ts or cs.meta(g, base).get("timestamp") == ts]
+    if not match:
         return {
             "rolled_back": False,
             "reason": "version_not_found",
-            "detail": f"No filter files found for timestamp {ts} in {coeffs_dir}",
+            "detail": f"No generation for {ts} in {base}",
         }
-
-    # Verify D-009 on all matched files
-    verifications = []
-    all_pass = True
-    for wav_path in matched:
-        basename = os.path.basename(wav_path)
-        d009 = verify_d009(wav_path)
-        entry = {
-            "file": basename,
-            "d009_pass": d009.passed,
-            "d009_peak_db": round(d009.details.get("max_gain_db", 0.0), 2),
-        }
-        verifications.append(entry)
-        if not d009.passed:
-            all_pass = False
-
-    if not all_pass:
-        return {
-            "rolled_back": False,
-            "reason": "d009_failed",
-            "detail": "Rollback target version fails D-009 verification. "
-                      "Cannot deploy unsafe filters.",
-            "verification": verifications,
-        }
-
-    # Update PW .conf to reference the rollback files
-    pw_conf_dir = DEFAULT_PW_CONF_DIR
-    pw_conf_path = os.path.join(
-        pw_conf_dir, "30-filter-chain-convolver.conf",
-    )
-
-    conf_updated = False
-    if os.path.isfile(pw_conf_path):
-        with open(pw_conf_path, "r") as f:
-            conf_content = f.read()
-
-        # Replace each filename reference with the rollback version
-        for wav_path in matched:
-            basename = os.path.basename(wav_path)
-            m = _VERSIONED_RE.match(basename)
-            if not m:
-                continue
-            channel = m.group(1)
-            # Replace any combined_{channel}_*.wav reference with new version
-            old_pattern = re.compile(
-                rf'(filename\s*=\s*")([^"]*combined_{re.escape(channel)}_[^"]*\.wav)(")'
-            )
-            new_path = os.path.join(coeffs_dir, basename)
-            conf_content, count = old_pattern.subn(
-                rf'\g<1>{new_path}\3', conf_content,
-            )
-            if count > 0:
-                conf_updated = True
-
-        if conf_updated and not req.dry_run:
-            os.makedirs(pw_conf_dir, exist_ok=True)
-            with open(pw_conf_path, "w") as f:
-                f.write(conf_content)
-
-    rolled_back_files = [os.path.basename(p) for p in matched]
-
+    gen = match[0]
+    if not cs.check_generation(gen, base):
+        return {"rolled_back": False, "reason": "generation_damaged",
+                "detail": f"{gen} does not match its SHA256SUMS"}
+    if not req.dry_run:
+        cs.set_current(gen, base)
     return {
         "rolled_back": True,
         "dry_run": req.dry_run,
         "version_timestamp": ts,
-        "files": rolled_back_files,
-        "conf_updated": conf_updated,
-        "verification": verifications,
+        "generation": gen,
+        "files": sorted((cs.meta(gen, base).get("speakers") or {}).values()),
         "reload_required": True,
-        "reload_warning": (
-            "Convolver must be reloaded to apply rolled-back filters. "
-            "Brief audio gap (~1-2 s) while GraphManager re-links. "
-            "Call POST /api/v1/filters/reload-pw with confirmed=true."
-        ),
+        "reload_warning": AMPS_OFF_TEXT,
     }
 
 
 @router.post("/rollback")
 async def rollback_filters(req: RollbackRequest):
-    """Revert to a previous filter version by timestamp.
-
-    Finds versioned files matching the requested timestamp, verifies D-009
-    compliance on each (safety interlock), and updates the PipeWire config
-    to reference them.
-
-    Does NOT auto-reload the convolver (brief audio gap).
-    """
+    """Revert to an earlier generation (applies at the next restart)."""
     try:
         result = await asyncio.to_thread(_run_rollback, req)
     except FileNotFoundError as e:
@@ -994,38 +767,31 @@ async def rollback_filters(req: RollbackRequest):
 
 
 def _run_cleanup(req: CleanupRequest) -> dict:
-    """Execute coefficient cleanup synchronously (called in thread pool)."""
-    from room_correction.deploy import (
-        cleanup_old_coefficients,
-        DEFAULT_COEFFS_DIR,
-        DEFAULT_PW_CONF_DIR,
-    )
-
-    coeffs_dir = DEFAULT_COEFFS_DIR
-    pw_conf_dir = DEFAULT_PW_CONF_DIR
-
-    removed = cleanup_old_coefficients(
-        coeffs_dir=coeffs_dir,
-        keep=req.keep,
-        dry_run=req.dry_run,
-        pw_conf_dir=pw_conf_dir,
-    )
-
+    """Remove old generations (never current or loaded). In a thread."""
+    cs = _store()
+    base = cs.root()
+    if req.dry_run:
+        protect = {cs.current_generation(base), cs.loaded_generation()}
+        gens = cs.generations(base)
+        removed = [g for g in (gens[:-req.keep] if len(gens) > req.keep else [])
+                   if g not in protect]
+    else:
+        removed = cs.prune(base, keep=req.keep)
     return {
         "cleaned": True,
         "dry_run": req.dry_run,
         "keep": req.keep,
-        "removed": [os.path.basename(p) for p in removed],
+        "removed": removed,
         "removed_count": len(removed),
     }
 
 
 @router.post("/cleanup")
 async def cleanup_old_filters(req: CleanupRequest):
-    """Remove old versioned coefficient files, keeping the N most recent.
+    """Remove old generations, keeping the N most recent.
 
-    Requires ``confirmed: true`` as a safety acknowledgment. Never deletes
-    the currently active version (parsed from PipeWire config).
+    Requires ``confirmed: true``. Never deletes the current generation or
+    the one PipeWire runs.
     """
     if not req.confirmed:
         return JSONResponse(

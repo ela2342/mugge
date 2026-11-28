@@ -117,7 +117,7 @@ class TestExtractTopology:
     def test_convolver_has_config(self, topology):
         conv = next(n for n in topology["nodes"] if n["name"] == "conv_left_hp")
         assert "config" in conv
-        assert conv["config"]["filename"] == "/etc/pi4audio/coeffs/combined_left_hp.wav"
+        assert conv["config"]["filename"] == "/var/lib/mugge/coeffs/current/combined_left_hp.wav"  # F-581
 
     def test_gain_has_control(self, topology):
         # D-063: universal audio gate — all Mult defaults to 0.0 (muted at startup).

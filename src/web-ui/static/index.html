@@ -536,7 +536,7 @@
                 </div>
                 <div class="fir-deploy-actions">
                     <button class="cfg-apply-btn fir-deploy-btn" id="fir-deploy-btn" type="button" disabled
-                            title="Copy generated WAV files to /etc/pi4audio/coeffs/">
+                            title="Close the gate, check the filters and store them as a new version (applies at the next audio engine restart)">
                         DEPLOY TO PI
                     </button>
                     <span class="fir-spinner hidden" id="fir-deploy-spinner"></span>
@@ -545,16 +545,16 @@
                 <div class="fir-deploy-result hidden" id="fir-deploy-result"></div>
                 <div class="fir-reload-section hidden" id="fir-reload-section">
                     <div class="fir-reload-warning">
-                        Reloading the convolver causes a brief audio gap (~1-2 s) while GraphManager re-links.
+                        Amps off? New filters take effect when the audio engine restarts. The restart resets the USBStreamer, which can thump through the amps. The gate stays closed afterwards; open it again when you are ready.
                     </div>
                     <label class="fir-reload-confirm-label">
                         <input type="checkbox" id="fir-reload-confirm-cb">
-                        <span>I acknowledge the brief audio interruption</span>
+                        <span>The amps are off</span>
                     </label>
                     <div class="fir-deploy-actions">
                         <button class="cfg-apply-btn fir-reload-btn" id="fir-reload-btn" type="button" disabled
-                                title="Reload convolver to apply new filters — brief audio gap">
-                            RELOAD FILTERS
+                                title="Close the gate and restart the audio engine with the new filters">
+                            RESTART AUDIO ENGINE
                         </button>
                         <span class="fir-spinner hidden" id="fir-reload-spinner"></span>
                     </div>

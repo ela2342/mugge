@@ -19,7 +19,10 @@ Usage:
     nix run .#test-e2e
 """
 
+import json
 import os
+import pathlib
+import shutil
 import subprocess
 import time
 
@@ -108,44 +111,90 @@ class TestFilterGenerate:
         assert body.get("all_pass") is True
 
 
+# F-581: a deploy must pass the AE validator (fbbbd4ba, M3/S4 per ruling (b)).
+# Most tests deploy a run made from the AE-reviewed set, laid out as the
+# generator lays it out (one dir per run + manifest.json): fast and exact.
+REPO = pathlib.Path(__file__).resolve().parents[4]
+REVIEWED = REPO / "configs" / "coeffs" / "markaudio-ultimax-200hz"
+BOOT_PROFILE = "2way-200hz-markaudio-ultimax"
+
+
+def _output_base() -> str:
+    return os.environ.get("PI4AUDIO_FILTER_OUTPUT_DIR", "/tmp/pi4audio-demo/filters")
+
+
+def _reviewed_run(ts: str) -> str:
+    run = pathlib.Path(_output_base()) / BOOT_PROFILE / ts
+    run.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for spk, src in (("sat_left", "combined_left_hp.wav"),
+                     ("sat_right", "combined_right_hp.wav"),
+                     ("sub1", "combined_sub1_lp.wav")):
+        fname = f"combined_{spk}_{ts}.wav"
+        shutil.copy(REVIEWED / src, run / fname)
+        files[spk] = fname
+    (run / "manifest.json").write_text(json.dumps(
+        {"profile": BOOT_PROFILE, "timestamp": ts, "files": files}))
+    return str(run)
+
+
+def _ts() -> str:
+    return time.strftime("%Y%m%d_%H%M%S") + f"{time.monotonic_ns() % 1000:03d}"
+
+
 class TestFilterDeployAndVerify:
-    """Generate + deploy filters, verify convolver state."""
+    """Deploy -> a new generation is current; PipeWire keeps the old one."""
 
     def test_deploy_and_verify_active(self, api_post, api_get):
-        """Generate -> deploy -> verify active filters match deployed version."""
-        # Step 1: Generate
+        run = _reviewed_run(_ts())
+        dep_status, dep_body = api_post(
+            "/api/v1/filters/deploy",
+            {"output_dir": run},
+            timeout=30.0,
+        )
+        assert dep_status == 200, f"Deploy failed: {dep_status} {dep_body}"
+        assert dep_body.get("deployed") is True
+        assert dep_body.get("reload_required") is True
+        assert dep_body.get("gate") == "closed"
+        gen = dep_body["generation"]
+
+        act_status, act_body = api_get("/api/v1/filters/active")
+        assert act_status == 200
+        assert act_body["generation"] == gen
+        assert set(act_body["active"]) == {"sat_left", "sat_right", "sub1"}
+        # The convolver still runs the generation it started with.
+        assert act_body["restart_needed"] is True
+        assert act_body["message"] == "Filters changed, restart needed."
+
+    def test_generate_then_deploy(self, api_post, api_get):
+        """The real path: generate (16384 taps) -> the validator -> g<N>."""
+        gen_status, gen_body = api_post(
+            "/api/v1/filters/generate", {"profile": PROFILE}, timeout=120.0)
+        assert gen_status == 200 and gen_body.get("all_pass"), gen_body
+        dep_status, dep_body = api_post(
+            "/api/v1/filters/deploy", {"output_dir": gen_body["output_dir"]},
+            timeout=30.0)
+        assert dep_status == 200, dep_body
+        _, act = api_get("/api/v1/filters/active")
+        assert act["generation"] == dep_body["generation"]
+        assert set(act["active"]) == EXPECTED_CHANNELS
+
+    def test_generated_8192_tap_set_is_refused(self, api_post):
+        """FIR length is fixed at 16384 (owner): a shorter set never deploys."""
         gen_status, gen_body = api_post(
             "/api/v1/filters/generate",
             {"profile": PROFILE, "n_taps": 8192},
             timeout=60.0,
         )
-        assert gen_status == 200 and gen_body.get("all_pass"), (
-            f"Generation failed: {gen_status} {gen_body}"
-        )
-        output_dir = gen_body["output_dir"]
-
-        # Step 2: Deploy
+        assert gen_status == 200 and gen_body.get("all_pass"), gen_body
         dep_status, dep_body = api_post(
             "/api/v1/filters/deploy",
-            {"output_dir": output_dir},
+            {"output_dir": gen_body["output_dir"]},
             timeout=30.0,
         )
-        assert dep_status == 200, (
-            f"Deploy failed: {dep_status} {dep_body}"
-        )
-        assert dep_body.get("deployed") is True, (
-            f"Deploy not confirmed: {dep_body}"
-        )
-        assert dep_body.get("reload_required") is True
-
-        # Step 3: Verify active filters via API
-        act_status, act_body = api_get("/api/v1/filters/active")
-        assert act_status == 200
-        active = act_body.get("active", {})
-        # At least some channels should have active filters after deploy
-        assert len(active) > 0, (
-            f"No active filters after deploy: {act_body}"
-        )
+        assert dep_status == 422, dep_body
+        assert dep_body["reason"] == "validation_failed"
+        assert "8192 taps (need 16384)" in json.dumps(dep_body["verification"])
 
     @pytest.mark.needs_pw
     def test_convolver_survives_deploy(self, api_post):
@@ -154,26 +203,15 @@ class TestFilterDeployAndVerify:
         assert node_id_before is not None, (
             f"Convolver node '{CONVOLVER_NODE}' not found before deploy"
         )
-
-        # Generate + deploy
-        gen_status, gen_body = api_post(
-            "/api/v1/filters/generate",
-            {"profile": PROFILE, "n_taps": 8192},
-            timeout=60.0,
-        )
-        assert gen_status == 200 and gen_body.get("all_pass")
-
         dep_status, dep_body = api_post(
             "/api/v1/filters/deploy",
-            {"output_dir": gen_body["output_dir"]},
+            {"output_dir": _reviewed_run(_ts())},
             timeout=30.0,
         )
         assert dep_status == 200 and dep_body.get("deployed")
-
-        # Convolver should still be alive
         node_id_after = _find_node_id(CONVOLVER_NODE)
-        assert node_id_after is not None, (
-            "Convolver node disappeared after deploy"
+        assert node_id_after == node_id_before, (
+            "the deploy must not touch the running convolver"
         )
 
 
@@ -244,7 +282,7 @@ class TestDeployEmptyDir:
 
 
 class TestFilterVersionsAndRollback:
-    """Generate v1 -> deploy -> generate v2 -> deploy -> rollback to v1."""
+    """Deploy v1 -> deploy v2 -> roll back to v1 (re-points current)."""
 
     def test_versions_endpoint_returns_data(self, api_get):
         """GET /api/v1/filters/versions returns channel data."""
@@ -254,85 +292,32 @@ class TestFilterVersionsAndRollback:
         assert "coeffs_dir" in body
 
     def test_rollback_restores_previous_version(self, api_post, api_get):
-        """Full rollback cycle: gen v1 -> deploy -> gen v2 -> deploy -> rollback v1."""
-        # Generate v1
-        _, v1 = api_post(
-            "/api/v1/filters/generate",
-            {"profile": PROFILE, "n_taps": 8192},
-            timeout=60.0,
-        )
-        assert v1.get("all_pass"), f"v1 generation failed: {v1}"
-        v1_dir = v1["output_dir"]
-
-        # Deploy v1
-        _, d1 = api_post(
-            "/api/v1/filters/deploy",
-            {"output_dir": v1_dir},
-            timeout=30.0,
-        )
+        ts1 = _ts()
+        _, d1 = api_post("/api/v1/filters/deploy",
+                         {"output_dir": _reviewed_run(ts1)}, timeout=30.0)
         assert d1.get("deployed"), f"v1 deploy failed: {d1}"
-
-        # Record v1 active state
-        _, active_v1 = api_get("/api/v1/filters/active")
-        v1_active = active_v1.get("active", {})
-
-        # Get v1 timestamp from versions listing
-        _, versions_after_v1 = api_get("/api/v1/filters/versions")
-        v1_timestamps = set()
-        for ch, entries in versions_after_v1.get("channels", {}).items():
-            for entry in entries:
-                if entry.get("active"):
-                    v1_timestamps.add(entry["timestamp"])
-
-        # Brief pause to ensure v2 gets a different timestamp
-        time.sleep(2)
-
-        # Generate v2
-        _, v2 = api_post(
-            "/api/v1/filters/generate",
-            {"profile": PROFILE, "n_taps": 8192},
-            timeout=60.0,
-        )
-        assert v2.get("all_pass"), f"v2 generation failed: {v2}"
-
-        # Deploy v2
-        _, d2 = api_post(
-            "/api/v1/filters/deploy",
-            {"output_dir": v2["output_dir"]},
-            timeout=30.0,
-        )
+        time.sleep(0.01)
+        ts2 = _ts()
+        _, d2 = api_post("/api/v1/filters/deploy",
+                         {"output_dir": _reviewed_run(ts2)}, timeout=30.0)
         assert d2.get("deployed"), f"v2 deploy failed: {d2}"
+        assert d2["generation"] != d1["generation"]
 
-        # Verify v2 is now active (different from v1)
-        _, active_v2 = api_get("/api/v1/filters/active")
-        v2_active = active_v2.get("active", {})
-        assert v2_active != v1_active, (
-            "v2 active should differ from v1 active after deploy"
-        )
+        _, versions = api_get("/api/v1/filters/versions")
+        listed = {e["timestamp"] for entries in versions["channels"].values() for e in entries}
+        assert {ts1, ts2} <= listed
 
-        # Rollback to v1 timestamp
-        if not v1_timestamps:
-            pytest.skip("No v1 timestamp found in versions listing")
-
-        v1_ts = next(iter(v1_timestamps))
         rb_status, rb_body = api_post(
             "/api/v1/filters/rollback",
-            {"version_timestamp": v1_ts},
+            {"version_timestamp": ts1},
             timeout=30.0,
         )
-        assert rb_status == 200, (
-            f"Rollback failed: {rb_status} {rb_body}"
-        )
-        assert rb_body.get("rolled_back") is True, (
-            f"Rollback not confirmed: {rb_body}"
-        )
+        assert rb_status == 200, f"Rollback failed: {rb_status} {rb_body}"
+        assert rb_body.get("rolled_back") is True
         assert rb_body.get("reload_required") is True
+        assert rb_body["generation"] == d1["generation"]
 
-        # Verify rolled-back active filters reference v1 timestamp
         _, active_rb = api_get("/api/v1/filters/active")
-        rb_active = active_rb.get("active", {})
-        for ch, filename in rb_active.items():
-            assert v1_ts in filename, (
-                f"After rollback, channel {ch} active file '{filename}' "
-                f"does not contain v1 timestamp '{v1_ts}'"
-            )
+        assert active_rb["generation"] == d1["generation"]
+        for ch, filename in active_rb["active"].items():
+            assert ts1 in filename, (ch, filename)
