@@ -2277,6 +2277,63 @@ priority!"
     scratch worktrees; worker-6 rebuilds desk-test kit r2. team-lead
     parallel plan ADOPTED: the US-172 Pi work does not wait for F-529;
     only the L1s MERGE does.
+  - v340 PUSHED (CM, ls-remote):
+    7c0f65a3d4ab746263047c699940bb040f114974, parent 9fd3e4eb
+    (post-rewrite). v341 bases on it and consumes PM addenda 141-149
+    in /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/
+    (held-for-v341-add141-20261128.txt to -add149-20261128.txt; last
+    one -add149 sha256
+    4be53f1192591169a85e9411cf56c8f2c37915b1b01e763737f5845e1246a706).
+    SPEED MODE (owner 2026-11-28, "Your turnaround times are
+    unfathomably slow anyways."): addenda and versions are frozen only
+    at milestones; one review round; fixes without re-review; no sha
+    ceremony for non-merge items. Rule 13, the vetoes and Pi access
+    are unchanged.
+  - EVIDENCE REDACTION (worker-8 step 9; list
+    /Users/gabriela.bogk/mugge-team-evidence/live/worker-8/evidence-redaction-list.txt
+    b105714c3d45d8480d36ca0acebc1ae4c0e96b28c7f84e4f6662e953d1a9c1c7):
+    three evidence files cited in this backlog have new content shas
+    (file names keep the old sha): 246b1c48 ->
+    d40b74c76215ec513f9c562772369fd1908ffe9f3fb6158a306d56a8e1a5a9c8
+    (F341 merge check); 9a0c6caa ->
+    adab431faa5d00399943ea94b4706bc6895607b39cc6865bcd66c191720ce17b
+    (F-320D w3 diff); 583a7827 ->
+    985200472b0790202605eb6cd3f1e261775955b217139c489288f3fed4e68ad7
+    (R6a build report). Re-verify those by the new shas.
+  - OWNER DECISIONS 2026-11-28 (cont.): D-074 the cache setup is TOP
+    priority and may interrupt ongoing work ("I do not mind
+    interrupting ongoing work to prioritize the cache setup.");
+    CACHIX_AUTH_TOKEN stays in ~/.zshenv (owner decision; SecSpec
+    64e5ca20 usage rules T1-T6 + owner advice S1-S4 via team-lead;
+    pushes gated only by "never print the token"); it serves D-072, it
+    does not replace it. D-075 the automated Mixxx test is cancelled
+    ("...This test is meaningless."): DT1 cancelled, AC2a removed from
+    US-172 (PO r16 e9b412d6 + e112ada0), all test WAVs deleted, no
+    large audio payloads for tests; a MANUAL owner Mixxx validation
+    becomes a US-173 AC. D-076 Mixxx ready for the owner, the owner is
+    the load ("Just make sure mixxx starts up properly (full screen,
+    no initial dialog, audio configured, system ready for playback),
+    let me know, and I load a track and loop it."): worker-5 CHANGE
+    grant MX1 b7bb8652, gains unchanged; worker-6 step-3 kit PAUSED.
+  - PRs: #82 (F-529 CI fix, head 8f879857 pre-merge; 7/7; QE C3 met).
+    #83 = US-172 L1s at H d78b1179 (body r2 411df140; #52 CLOSED as
+    superseded; TW L1s docs kit r2 56a957d6 applied by worker-5). #84
+    = US-030 docs (kit r2b; 7/7; waits for CI after #82). #85 = F-535
+    Pi cache trust (7/7 at e79b5af6; small fixes without re-review).
+    MERGE ORDER (Arch MO-1, binding): #82 -> #83 -> #85. After #82,
+    update-branch on #81/#83/#78 voids approvals: plan re-review
+    rounds; H stands (Arch efded049), H' accepted by fail-closed
+    equality.
+  - OPEN TRACKING (v341; supersedes v340's line): US-172 step 1
+    TB-PASS, step 2 DEP-PASS: H is the Pi 5 default boot (boot
+    6b9d9bdd); AE accepted step-2 findings 1-5 (56432f62). Step 3 (AC1
+    warm, AC11, RT-4, AC2, US-172 AC13) now runs with the owner's own
+    Mixxx playback as the load (D-076); which verdicts that run
+    carries is the Architect/QE/AE's call afterwards. Gen-6 keep (K1)
+    until AC1 + AC2 + AC13 pass. #78 (worker-9): V4 fix 2ae27065
+    local; run r4c 3f5dddb0 waits for the nix slot; 3 inverted tests
+    declared. F-535 priority per D-074; its Pi deploy after K1. Others
+    as in v340.
 
 ## Reserved IDs
 
@@ -2490,6 +2547,8 @@ this version, checked free across main docs/, the backlog and every
 .claude/worktrees checkout): F-528, US-183, D-074, T66.
 Next free (v340; supersedes the line above; F-528 to F-534 filed in
 this version, each dup-checked at filing): F-535, US-183, D-074, T66.
+Next free (v341; supersedes the line above; F-535 to F-539 and D-074 to
+D-076 filed in this version, each dup-checked): F-540, US-183, D-077, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -3826,6 +3885,38 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-535** P1 (raised from P2 by D-074; owners Architect + SecSpec;
+  filed 2026-11-28, add142/add146): the Pi 5 trusts mugge.cachix.org
+  (substituter + pinned key, no token on the Pi), plus Mac nix.conf
+  defaults so --accept-flake-config is not needed. JOINTLY RULED: Arch
+  48770701 + SecSpec 4283319a (co-released 2cda1846 / fdcb1c3d);
+  SUPERSEDES the 2026-10-25 "mugge.cachix stays OFF the Pi 5" line
+  (v340 l.17892ff). F-456 is ENABLED, not discharged (SecSpec). PR #85
+  (worker-10, fix/F-535-pi5-cachix-trust), 7/7 at e79b5af6; merges
+  after #83 (MO-1); its Pi deploy after the US-172 K1 window. AD N2:
+  the bootstrap image trusts mugge from first boot. AE note: the
+  safety code integrity now rests on control of the mugge write token.
+- **F-539** AMPS-ON GATE (US-173; owners AE + Architect; filed
+  2026-11-28, add147): the WirePlumber restore store
+  ~/.local/state/wireplumber/stream-properties could re-apply volume,
+  mute or channelVolumes (>1.0 = a boost) on pi4audio-convolver(-out)
+  or the USBStreamer node. Before the first amps-on session: (1) dump
+  it; (2) read channelVolumes/volume/mute on those nodes, must be 1.0
+  and unmuted or ruled; (3) Arch + AE decide on disabling WP restore
+  for them. Source AE 56432f62. Related: the P3 AE item "convolver
+  audioconvert Props ... GM should pin them at 1.0" (may merge). An
+  amps-on list row only by AE ruling + TW safety.md update.
+- **PRE-AMPS-ON GATE GROUP** (v341; supersedes the v340 changelog
+  line): before the first session with anything connected to an
+  output, or a gig: (1) F-439/#78 closed (merged, AE veto lifted,
+  deployed, MUTE read back as zero); (2) F-533; (3) AE V3 interim:
+  amps-on 2-way only until GM discovers gain_* (code enforcement goes
+  in F-348b: T36 open_gate refusal while the discovered gain_* set !=
+  the fixed 8, T46 duplicate-node refusal; AE + Arch); (4) LIVE MODE:
+  the US-030 Reaper q256 pre-session RT gate; (5) F-539. Also, for
+  US-173: the manual Mixxx validation (D-075) is gated by (1) if
+  anything is connected.
 
 - **F-529** P1 ON-PATH BLOCKER (CI infra; filed 2026-11-28, add130):
   the CI nixos-eval job fails with "qemu-user-static has no
@@ -6676,6 +6767,22 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
       refresh (Pi 5 / D-040; waits for Live mode priority) also adds
       "Blocker: F-469 (see backlog)" (PO 74522966) and fixes the
       remaining 0-based channel lines (l.25/l.28).
+    - US-172 v341 STATE (supersedes the v340 lines above where they
+      differ): step 1 TB-PASS and step 2 DEP-PASS; H d78b1179 is the
+      default boot (6b9d9bdd). D-075: AC2a REMOVED (PO r16 e9b412d6 +
+      e112ada0: the AC2a body stays only as AC2's method reference;
+      milestone = AC1 + AC11 + the AC2 renderer read on one boot; AC11
+      reads "AC1/AC2"; the AC13 AC2a sentence removed); all Mixxx
+      desk-test and two-track-player rulings are MOOT (kept on file).
+      US-172 AC13 load without Mixxx: Arch d1b448e6 released (QE; AE
+      1e386513 C1-C3 + L1-L5 33b94d46). D-076: step 3 runs with the
+      owner's own Mixxx playback as the load (worker-5 grant MX1
+      b7bb8652: Mixxx full screen, no initial dialog, audio
+      configured, gains unchanged); which verdicts it carries is ruled
+      afterwards. TW builds r16 after #83 merges. US-173 gets a new
+      AC: the owner plays real music on Mixxx with a real controller
+      on hardware GL and judges by hand (PO; first amps-on session if
+      anything is connected).
 - WirePlumber threads also get RTKit RR/20 (same RLIMIT_NICE / nice
   -11 EPERM cause as F-358). Outside AC13 and US-163 scope; after
   US-163. (Architect) Deploy-2 finding F1 (CM, QE): on the Pi 5 at
@@ -16273,6 +16380,37 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-536** P3 docs-only (TW; filed 2026-11-28, add142):
+  docs/guide/howto/development.md l.525 (§7.2 CI table, nixos-eval
+  row) says "Uses QEMU user-mode for aarch64", false after #82.
+  Replacement (TW D1, tw-pr82-review-8f879857-r1.txt 603e5c8a): "NixOS
+  configuration validation (pure `nix eval`, import-from-derivation
+  off; no aarch64 build, so no QEMU; F-529)." One-line follow-up after
+  #82 merges.
+- **F-537** P3 LOW security (owners SecSpec + Architect; filed
+  2026-11-28, add143; PO RULED f6174176): after US-172, the gig image
+  keeps glmark2 only; mesa-demos and grim off by default. Shape (Arch
+  edfc665c): mugge.pi5.glDiagnostics.enable stays the master
+  (glmark2); new extraTools.enable (default false) for mesa-demos +
+  grim, with a comment citing the PO ruling; board-guard checks both.
+  Same PR updates nixos-upgrade.md §8.2 (TW). #83/US-172 keep all
+  three.
+- **F-538** P3 (Architect; filed 2026-11-28, add146): the L1s install
+  hook EXIT trap only cleans once built=1, so a cp failure leaves
+  g/<id8>.tmp (removed by the next run or a prune). Fix: clean
+  $gen.tmp from the start of step 1, plus a negative test. Not in H.
+  Source Arch edfc665c l.22-30.
+- Deferred GitHub Support list (owner-deferred): Actions run records
+  with the old address; 37 closed-PR refs/pull reaching 269 commits;
+  stale refs/pull/{36,45,52,66}/merge (PRs conflict with main;
+  worker-8 recheck 7703e92f). worker-8 mission complete.
+- CLAUDE.md IEM line (UPDATE to the v340 "CLAUDE.md IEM-path sentence
+  outdated" item; TW from UX #84 N3 b015be1c): l.446 "ch 6-7" should
+  read "ch 7-8 (AUX6-7)" (AE numbering line da35b89d, now in US-030
+  via #84); the bypass half stays tied to US-115 AC#4 and the US-030
+  joint file; owner's file, team-lead tells the owner; TW takes it in
+  the next docs vehicle touching CLAUDE.md.
 
 - **F-528** CLOSED (process; filed and closed 2026-11-28,
   add129/add133): the Co-Authored-By trailer convention. Ruling
