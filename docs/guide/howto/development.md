@@ -71,6 +71,48 @@ environment setup. They are not the intended interface for running code.
   (untrusted user context). CI Cachix setup is handled by `cachix-action` in
   the GitHub Actions workflow, not by the flake.
 
+### 1.5 Binary Cache (mugge.cachix.org, F-535)
+
+CI pushes everything it builds to `mugge.cachix.org`. Use it locally too, so
+nothing that CI or another machine already built gets rebuilt.
+
+**Pulling (no token needed, the cache is publicly readable).** Add the cache
+to your user-level `~/.config/nix/nix.conf`, with the key copied exactly from
+`flake.nix` `nixConfig`:
+
+```
+extra-substituters = https://mugge.cachix.org
+extra-trusted-public-keys = mugge.cachix.org-1:5p6UsgwD9LPWgJJaTGrRp5qahNcaq86Ew7Oro9HTevc=
+```
+
+This only takes effect for a Nix trusted user. Check with
+`nix config show trusted-users`, and check the result with
+`nix config show substituters`. Do **not** set
+`accept-flake-config = true`: it lets any flake you evaluate set Nix options,
+including substituters, keys and post-build hooks.
+
+**Pushing your builds.** It needs a mugge write token in `CACHIX_AUTH_TOKEN`
+(on the owner's Mac it is in the shell environment). Wrap the build the same
+way CI does:
+
+```bash
+nix run nixpkgs#cachix -- watch-exec mugge -- \
+  nix build .#nixosConfigurations.mugge-pi5-deploy.config.system.build.toplevel \
+  --out-link <persistent dir>/top
+```
+
+For paths that are already built, use
+`nix run nixpkgs#cachix -- push mugge <store path>`. It pushes the whole
+closure and skips paths the cache already has.
+
+- Never print the token: no `env`, `printenv`, `set -x` or verbose flags
+  around a push, and never put it on a command line, in a file or in a log.
+- `watch-exec` uploads every new store path that appears while the command
+  runs, including paths from another build running at the same time.
+- Every pushed path is signed by the mugge key, and the Pi 5 trusts that key
+  (see [nixos-upgrade.md](nixos-upgrade.md) §8.2). Push only builds of
+  this repository.
+
 
 ## 2. Test Suites
 
