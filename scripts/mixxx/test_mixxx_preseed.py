@@ -58,6 +58,39 @@ class MergeCfg(unittest.TestCase):
         self.assertEqual(once, P.merge_cfg(once, self.MANAGED))
 
 
+class RepairFlag(unittest.TestCase):
+    """Architect a222e188 (b): the one-off DB repair of Mixxx's skipped 2.5->2.6 upgrade."""
+    NEW = "[Config]\nVersion 2.7.0-alpha\n"
+
+    def test_set_once_from_2_5(self):
+        self.assertEqual(P.repair_flag("[Config]\nVersion 2.5.6\n", self.NEW), "[TrackCollection]\nRepairDatabaseOnNextRestart 1\n")
+        self.assertTrue(P.repair_flag("[Config]\nVersion 2.5.3\n", self.NEW))
+
+    def test_not_set(self):
+        self.assertEqual(P.repair_flag("[Config]\nVersion 2.7.0-alpha\n", self.NEW), "")   # 2nd boot
+        self.assertEqual(P.repair_flag("[Config]\nVersion 2.6.0\n", self.NEW), "")
+        self.assertEqual(P.repair_flag("", self.NEW), "")                                   # fresh: seeded DB
+        self.assertEqual(P.repair_flag("[Config]\nVersion 2.5.3\n", "[Config]\nVersion 2.5.6\n"), "")  # pw-jack fallback
+        self.assertEqual(P.repair_flag("[Config]\nVersion junk\n", self.NEW), "")
+
+    def test_install_sets_it_once_and_keeps_mixxx_clearing(self):
+        with tempfile.TemporaryDirectory() as t:
+            sc, mc, db, home = (os.path.join(t, n) for n in ("sc.xml", "m.cfg", "db.sqlite", "home"))
+            open(sc, "w").write("<a/>"); open(mc, "w").write(self.NEW); open(db, "w").write("")
+            os.makedirs(home); open(os.path.join(home, "mixxx.cfg"), "w").write("[Config]\nVersion 2.5.6\n")
+            open(os.path.join(home, "mixxxdb.sqlite"), "w").write("")
+            P.install(home, sc, mc, db)
+            g = P.parse_cfg(open(os.path.join(home, "mixxx.cfg")).read())
+            self.assertEqual(P.cfg_value(g, "[Config]", "Version"), "2.7.0-alpha")
+            self.assertEqual(P.cfg_value(g, "[TrackCollection]", "RepairDatabaseOnNextRestart"), "1")
+            # Mixxx clears the flag after the repair; the next boot must not set it again.
+            cfg = open(os.path.join(home, "mixxx.cfg")).read().replace("RepairDatabaseOnNextRestart 1", "RepairDatabaseOnNextRestart 0")
+            open(os.path.join(home, "mixxx.cfg"), "w").write(cfg)
+            P.install(home, sc, mc, db)
+            g = P.parse_cfg(open(os.path.join(home, "mixxx.cfg")).read())
+            self.assertEqual(P.cfg_value(g, "[TrackCollection]", "RepairDatabaseOnNextRestart"), "0")
+
+
 class BuildDbAndInstall(unittest.TestCase):
     def test_build_db_and_install(self):
         with tempfile.TemporaryDirectory() as t:
@@ -99,6 +132,10 @@ NATIVE_APP_KEYS = {
     ("[App]", "pipewire_patchbay_sync"): "1",
     ("[App]", "force_buffer_size"): "0",
     ("[App]", "force_samplerate"): "0",
+    # Architect a222e188 (a): the skipped 2.5->2.6 waveform migration, pinned.
+    ("[Waveform]", "WaveformType"): "12",
+    ("[Waveform]", "use_hardware_acceleration"): "3",
+    ("[Waveform]", "waveform_options"): "0",
 }
 
 
