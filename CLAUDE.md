@@ -383,9 +383,10 @@ passwordless sudo. The IP is pinned to the MAC and canonical;
 `mugge.lab.andreas.org` is an alias only. Pinned `known_hosts`, never
 `accept-new`. Deploy and rollback: `docs/guide/howto/nixos-upgrade.md` Section 8.
 
-## Pi 5 State (verified 2026-10-25)
+## Pi 5 State (verified 2026-10-25; boot and graphics updated 2026-11-28)
 
-Evidence: `docs/lab-notes/US-163-pi5-bootstrap.md`.
+Evidence: `docs/lab-notes/US-163-pi5-bootstrap.md`; for the L1s layout and graphics, the US-172
+session records (step 1 tryboot, step 2 deploy, 2026-11-28).
 
 - **Status:** bootstrap/dev image, **NOT gig-capable**. Before amps on, see
   `docs/operations/safety.md`, "Pi 5 Platform Status".
@@ -401,10 +402,14 @@ Evidence: `docs/lab-notes/US-163-pi5-bootstrap.md`.
   pre-L1s generations use `gens/<id>/`); `g/MAP.txt` maps profile
   generations to ids. Deploy with
   `nixos-rebuild boot` plus an announced reboot, never `switch`.
-- **Known deviation:** the firmware merges none of the `config.txt`
-  `dtoverlay=` lines (US-172): no `/dev/dri`, Bluetooth on. D-022 (hardware
-  V3D GL) is therefore NOT re-confirmed on the Pi 5. No desktop runs (greetd
-  is condition-skipped, no labwc).
+- **Graphics (US-172, in progress):** since 2026-11-28 the default boot is
+  the L1s build (commit `d78b1179`, system generation 7; deploy DEP-PASS, boot
+  `6b9d9bdd`). On its test boot the firmware applied the overlays: v3d and
+  vc4 up, HDMI connected, labwc running, GL renderer V3D 7.1.10.2, Bluetooth
+  disabled in the device tree. D-022 (hardware V3D GL) is NOT yet
+  re-confirmed: that needs the US-172 AC2 soak. Generation 6 (pre-L1s, no
+  graphics) stays the rollback target until it is pruned; the owner chose
+  on 2026-11-28 to give it up once the US-172 checks pass.
 - **Audio:** PipeWire 1.6.2 at SCHED_FIFO 88 without RTKit
   (`configs/pipewire/05-rt-direct.conf`, F-358); D-013 re-confirmed on the
   Pi 5. The WirePlumber allowlist disables every ALSA card except the
@@ -467,7 +472,8 @@ pre-flight checklists, and PREEMPT_RT as a safety requirement (D-013).
   Mult 0.0 and Add 0.0 (the universal audio gate is closed); any other
   value after a boot is a FAIL. Opening the gate steps each channel
   instantly to the active venue profile's `gain_db`, with no ramp (F-315;
-  D-009 hard cap 0 dB). The old fixed
+  D-009 hard cap 0 dB). Opening the gate is therefore a gain increase and
+  needs the owner's explicit OK (AE). The old fixed
   defaults 0.001 (-60 dB mains) and 0.000631 (-64 dB subs) are pre-D-063;
   since F-320 D, GraphManager no longer writes them on watchdog unlatch.
   Runtime `pw-cli` changes are session-only and revert to the `.conf` boot
