@@ -63,14 +63,18 @@ in
         Restart = "on-failure";
         RestartSec = 3;
 
-        # RT scheduling: FIFO/80 for watchdog safety mute (T-044-4).
-        # Below PipeWire (FIFO/88) but above all non-audio processes.
-        CPUSchedulingPolicy = "fifo";
-        CPUSchedulingPriority = 80;
+        # F-549 (Architect root cause 35f8285f, AE R3): GM is control plane
+        # and runs SCHED_OTHER, the watchdog included. The former FIFO 80
+        # made GM's 5-s pw-dump child inherit FIFO 80 and starve the soft
+        # hrtimer that wakes PipeWire's driver (dropouts on all outputs).
+        # ResetOnFork: defence in depth, children (pw-dump, pw-metadata,
+        # pw-cli) always start SCHED_OTHER. LimitRTPRIO 0: neither GM nor a
+        # child can promote itself to RT.
+        CPUSchedulingResetOnFork = true;
 
         OOMScoreAdjust = -500;
         LimitMEMLOCK = "infinity";
-        LimitRTPRIO = 88;
+        LimitRTPRIO = 0;
 
         # Security hardening — PipeWire client profile (SEC-PW-CLIENT / F-035)
         NoNewPrivileges = true;

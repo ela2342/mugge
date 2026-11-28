@@ -212,6 +212,46 @@ let
     && builtins.any (p: lib.hasInfix "pipewire.conf.d/05-rt-direct.conf" (p.buildCommand or ""))
       c.services.pipewire.configPackages;
 
+  # F-549: RT priorities (Architect root cause 35f8285f, legacy table 9bfe4c15).
+  # Source confs, comments stripped and whitespace-normalised (as rtFragment).
+  confCode = path: let
+    lines = lib.splitString "\n" (builtins.readFile path);
+    code = builtins.filter (l: builtins.match "[[:space:]]*#.*" l == null) lines;
+  in lib.concatStringsSep " " (builtins.filter (t: builtins.isString t && t != "")
+    (builtins.split "[[:space:]]+" (lib.concatStringsSep " " code)));
+  jackConf = confCode ../../configs/pipewire/80-jack-no-autoconnect.conf;
+  irqPrio = c: c.mugge.audio.usbIrqPrio;
+  gmSc = c: c.systemd.user.services.pi4audio-graph-manager.serviceConfig;
+  pwSc = c: c.systemd.user.services.pipewire.serviceConfig;
+  noSchedPolicy = sc: !(sc ? CPUSchedulingPolicy) && !(sc ? CPUSchedulingPriority);
+  # Both boards: GM is control plane, SCHED_OTHER, children reset on fork.
+  rtGmChecks = c: [
+    { name = "GM unit has no RT policy/priority (F-549 R3)"; ok = noSchedPolicy (gmSc c); }
+    { name = "GM unit resets scheduling on fork (F-549 R1)"; ok = ((gmSc c).CPUSchedulingResetOnFork or false) == true; }
+    { name = "GM unit LimitRTPRIO 0 (F-549 R3)"; ok = ((gmSc c).LimitRTPRIO or null) == 0; }
+    { name = "no rt.prio key in the jack conf (clients at 83 via module-rt) (F-549)"; ok = !(lib.hasInfix "rt.prio" jackConf); }
+  ];
+  rtPi5Checks = c: rtGmChecks c ++ [
+    { name = "FIX-1 xhci IRQ-thread unit enabled for the USBStreamer (F-549)"; ok = (irqPrio c).enable
+        && (irqPrio c).cardId == "USBStreamer" && c.systemd.services ? usb-audio-irq-prio; }
+    { name = "FIX-1 IRQ thread FIFO 90, above PW's data loop 88 (F-549)"; ok = (irqPrio c).priority == 90
+        && lib.hasInfix "rt.prio = 88" rtFragment; }
+    { name = "FIX-1 udev starts the unit on the USBStreamer card (F-549)"; ok =
+        lib.hasInfix ''ATTR{id}=="USBStreamer"'' c.services.udev.extraRules
+        && lib.hasInfix ''ENV{SYSTEMD_WANTS}+="usb-audio-irq-prio.service"'' c.services.udev.extraRules; }
+    { name = "PipeWire unit has no whole-process FIFO override (F-020 dropped, F-549)"; ok = noSchedPolicy (pwSc c); }
+    { name = "rtkit disabled (legacy table 9bfe4c15)"; ok = !c.security.rtkit.enable; }
+  ];
+  rtPi4Checks = c: rtGmChecks c ++ [
+    { name = "no FIX-1 IRQ-thread unit (F-549: Pi 5 only)"; ok = !(irqPrio c).enable && !(c.systemd.services ? usb-audio-irq-prio); }
+    { name = "PipeWire unit keeps F-020 fifo/88 (Pi 4 unchanged)"; ok = ((pwSc c).CPUSchedulingPolicy or null) == "fifo"
+        && ((pwSc c).CPUSchedulingPriority or null) == 88; }
+    { name = "rtkit kept (Pi 4 unchanged)"; ok = c.security.rtkit.enable; }
+  ];
+  # The bootstrap does not import the audio modules, so the option may be absent.
+  noIrqPrioUnit = c: !((c.mugge.audio or { }) ? usbIrqPrio && (irqPrio c).enable)
+    && !(c.systemd.services ? usb-audio-irq-prio);
+
   # F-465: GM and the web UI read one packaged venues dir from the store,
   # and no unit arms a default venue (AE 013d2fa8 (B)3).
   gmUnit = c: c.systemd.user.services.pi4audio-graph-manager;
@@ -303,7 +343,7 @@ let
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "no ALSA card-block rule (Pi 4 follow-up)"; ok = !hasCardBlock c; }
       { name = "no mugge cache entry (F-535: Pi 5 only)"; ok = noMugge c; }
-    ] ++ venues c);
+    ] ++ rtPi4Checks c ++ venues c);
 
   pi5Common = conf: c: [
     { name = "board is pi5"; ok = c.mugge.board.name == "pi5"; }
@@ -348,6 +388,7 @@ let
   pi5Bootstrap = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) (pi5Common conf c ++ [
       { name = "cached nixpkgs kernel"; ok = (kernel c).outPath == cachedKernel.outPath; }
+      { name = "no FIX-1 IRQ-thread unit without the audio stack (F-549)"; ok = noIrqPrioUnit c; }
       { name = "bootstrap.minimal set"; ok = c.mugge.bootstrap.minimal; }
       { name = "no audio stack"; ok = !c.services.pipewire.enable; }
       { name = "no audio/display units"; ok = audioUnits c == [ ]; }
@@ -386,7 +427,7 @@ let
       { name = "WirePlumber disables other ALSA cards"; ok = hasCardBlock c; }
       { name = "8080 open on the LAN (owner ruling, F-037)"; ok = builtins.elem 8080 (tcpPorts c); }
       { name = "TCP inbound exactly [22 8080]"; ok = lib.sort lib.lessThan (allTcpPorts c) == [ 22 8080 ] && allTcpRanges c == [ ]; }
-    ] ++ venues c);
+    ] ++ rtPi5Checks c ++ venues c);
 
   installer = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) [

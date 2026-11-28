@@ -1,6 +1,7 @@
 # usb-audio-irq-prio.nix — RT priority of the USBStreamer's USB controller IRQ thread (F-549)
 #
-# DRAFT, pending worker-5's runtime proof (rtla timerlat + chrt test).
+# Hardening next to the F-549 fix (Architect 35f8285f): the USB clock path
+# sits above every audio thread, so no control-plane thread can delay it.
 #
 # On PREEMPT_RT every IRQ handler runs in a thread "irq/<n>-<action>" at
 # SCHED_FIFO 50, below PipeWire's data loop (FIFO 88). The USBStreamer's
@@ -67,7 +68,14 @@ let
 in
 {
   options.mugge.audio.usbIrqPrio = {
-    enable = lib.mkEnableOption "FIFO priority for the USBStreamer's USB controller IRQ thread (F-549)";
+    # Imported by configuration.nix (the audio stack), so never in the Pi 5
+    # bootstrap. On by default on the Pi 5; off on the Pi 4 (not verified there).
+    enable = lib.mkOption {
+      type = lib.types.bool;
+      default = config.mugge.board.name == "pi5";
+      defaultText = lib.literalExpression ''config.mugge.board.name == "pi5"'';
+      description = "FIFO priority for the USBStreamer's USB controller IRQ thread (F-549).";
+    };
     cardId = lib.mkOption {
       type = lib.types.str;
       default = "USBStreamer";

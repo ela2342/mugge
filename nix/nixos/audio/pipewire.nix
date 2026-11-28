@@ -2,7 +2,9 @@
 #
 # Enables PipeWire with ALSA, PulseAudio compat, and JACK bridge.
 # Deploys all PipeWire config fragments from configs/pipewire/.
-# Applies F-020 workaround (SCHED_FIFO/88 via systemd override).
+# F-020 workaround (SCHED_FIFO/88 via systemd override): Pi 4 only. On the
+# Pi 5, module-rt direct (05-rt-direct.conf, F-358) puts only the data loop at
+# FIFO 88; the main thread stays SCHED_OTHER (F-549 cleanup).
 # Creates /etc/pi4audio/coeffs/ for FIR filter WAV files.
 { config, lib, pkgs, ... }:
 
@@ -74,13 +76,19 @@ in
       SystemCallArchitectures = lib.mkForce "";
       LockPersonality = false;
       MemoryDenyWriteExecute = false;
-      CPUSchedulingPolicy = "fifo";
-      CPUSchedulingPriority = 88;
+      # F-549 cleanup: the Pi 5 drops this whole-process override, so
+      # PipeWire's main thread is SCHED_OTHER and only module-rt's data
+      # loop runs at FIFO 88. The Pi 4 keeps it until verified there.
+      CPUSchedulingPolicy = lib.mkIf (config.mugge.board.name != "pi5") "fifo";
+      CPUSchedulingPriority = lib.mkIf (config.mugge.board.name != "pi5") 88;
     };
   };
 
-  # rtkit allows PipeWire to request RT scheduling (backup path).
-  security.rtkit.enable = true;
+  # rtkit: unused since F-358 (PipeWire promotes its data loop directly). On
+  # the Pi 5 it is off (Architect legacy table 9bfe4c15): an unowned RR-99
+  # daemon; WirePlumber's own data loop then stays SCHED_OTHER (not in the
+  # audio cycle). The Pi 4 keeps it until verified there.
+  security.rtkit.enable = config.mugge.board.name != "pi5";
 
   # RT limits for the audio user (ela).
   security.pam.loginLimits = [

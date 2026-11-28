@@ -248,7 +248,7 @@ impl LinkSnapshot {
 
 /// Cached PipeWire graph info (quantum, sample rate, xruns).
 ///
-/// Updated by a 1s timer on the PW main loop thread via `pw-metadata`
+/// Updated every 30 s (F-549 R2) on the PW main loop thread via `pw-metadata`
 /// subprocess. The RPC handler returns the cached values — zero latency.
 #[derive(Debug, Clone)]
 pub struct GraphInfoSnapshot {
@@ -261,6 +261,15 @@ pub struct GraphInfoSnapshot {
 }
 
 impl GraphInfoSnapshot {
+    /// F-549 R2: record a force-quantum GM has just set, so the RPC reports
+    /// it before the next (30 s) graph-info poll.
+    pub fn record_force_quantum(&mut self, quantum: u32) {
+        self.force_quantum = quantum;
+        if quantum > 0 {
+            self.graph_state = "running".to_string();
+        }
+    }
+
     /// Default snapshot before first update.
     pub fn empty() -> Self {
         Self {
@@ -1621,6 +1630,26 @@ fn handle_client(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // F-549 R2: a quantum GM sets is visible without waiting for the poll.
+    #[test]
+    fn record_force_quantum_updates_snapshot() {
+        let mut snap = GraphInfoSnapshot::empty();
+        assert_eq!(snap.graph_state, "unknown");
+        snap.record_force_quantum(1024);
+        assert_eq!(snap.force_quantum, 1024);
+        assert_eq!(snap.graph_state, "running");
+        snap.record_force_quantum(256);
+        assert_eq!(snap.force_quantum, 256);
+    }
+
+    #[test]
+    fn record_force_quantum_zero_keeps_state() {
+        let mut snap = GraphInfoSnapshot::empty();
+        snap.record_force_quantum(0);
+        assert_eq!(snap.force_quantum, 0);
+        assert_eq!(snap.graph_state, "unknown");
+    }
 
     /// Resolve the venues directory for tests without env vars.
     fn test_venues_dir() -> std::path::PathBuf {

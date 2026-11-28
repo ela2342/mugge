@@ -200,7 +200,8 @@ fn run_pipewire(
     info!("Gain integrity check initialized (checking {} gain params)", watchdog::GAIN_PARAM_NAMES.len());
 
     // Graph info cache — quantum, sample rate, xruns (Phase 2a).
-    // Updated by a 1s timer via pw-metadata subprocess. RPC returns cached values.
+    // Updated every 30 s (F-549 R2) via pw-metadata + pw-dump; GM records the
+    // quantum it sets itself. RPC returns cached values.
     let graph_info_cache = Rc::new(RefCell::new(rpc::GraphInfoSnapshot::empty()));
     info!("Graph info cache initialized");
 
@@ -263,7 +264,9 @@ fn run_pipewire(
     // US-123 / F-249: Set quantum on startup to match initial mode.
     // Previously only called during mode transitions, leaving quantum unset
     // at boot (reported as F-249).
-    set_quantum_for_mode(initial_mode);
+    if let Some(q) = set_quantum_for_mode(initial_mode) {
+        graph_info_cache.borrow_mut().record_force_quantum(q);
+    }
 
     // Shutdown timer: poll the AtomicBool every 100ms and quit the PW loop.
     let mainloop_ptr = mainloop.as_raw_ptr();
@@ -422,10 +425,11 @@ fn run_pipewire(
         .expect("Failed to arm gain integrity timer");
     info!("Gain integrity timer armed (30s polling)");
 
-    // Graph info timer: every 5s, run pw-metadata + pw-dump to cache
-    // quantum/rate/xruns (Phase 2a, F-095: reduced from N+1 to 2 subprocesses).
-    // F-127: reduced from 1s to 5s — quantum/rate/xruns change infrequently,
-    // and 1s polling caused ~1 pw-dump/sec driving journald + PW CPU overhead.
+    // Graph info timer: run pw-metadata + pw-dump to cache quantum/rate/xruns
+    // (Phase 2a, F-095: reduced from N+1 to 2 subprocesses).
+    // F-127: reduced from 1s to 5s. F-549 R2: 5s -> 30s (GRAPH_INFO_INTERVAL).
+    // The 5-s pw-dump starved PipeWire's driver wakeup (Architect root cause
+    // 35f8285f); GM records the quantum it sets itself (record_force_quantum).
     let _graph_info_timer = mainloop.loop_().add_timer({
         let graph_info_cache = graph_info_cache.clone();
         let graph = graph.clone();
@@ -435,12 +439,12 @@ fn run_pipewire(
     });
     _graph_info_timer
         .update_timer(
-            Some(Duration::from_secs(5)),
-            Some(Duration::from_secs(5)),
+            Some(GRAPH_INFO_INTERVAL),
+            Some(GRAPH_INFO_INTERVAL),
         )
         .into_result()
         .expect("Failed to arm graph info timer");
-    info!("Graph info timer armed (5s polling)");
+    info!("Graph info timer armed ({}s polling)", GRAPH_INFO_INTERVAL.as_secs());
 
     info!("PipeWire main loop starting");
     mainloop.run();
@@ -512,7 +516,11 @@ fn dispatch_rpc_command(
 
             // 1b. Set quantum for the new mode (F-230, F-249).
             // DJ: force-quantum=1024; all other modes: force-quantum=256.
-            set_quantum_for_mode(mode);
+            // F-549 R2: the graph-info poll runs only every 30 s, so record
+            // the quantum GM just set instead of waiting for the next poll.
+            if let Some(q) = set_quantum_for_mode(mode) {
+                graph_info_cache.borrow_mut().record_force_quantum(q);
+            }
 
             // 2. Run reconciliation.
             let g = graph.borrow();
@@ -1112,15 +1120,14 @@ fn parse_pw_dump_xruns(json_str: &str) -> Result<(u64, String), String> {
 /// Uses `pw-metadata -n settings 0 clock.force-quantum <value>`.
 /// Errors are logged but not fatal — quantum mismatch is a performance issue,
 /// not a correctness issue.
+///
+/// Returns the quantum on success (F-549 R2: the caller records it in the
+/// graph-info cache), `None` on failure.
 #[cfg(feature = "pipewire-backend")]
-fn set_quantum_for_mode(mode: Mode) {
+fn set_quantum_for_mode(mode: Mode) -> Option<u32> {
     use std::process::Command;
 
-    let quantum = match mode {
-        Mode::Dj => 1024,
-        // F-249: Explicitly set 256 instead of clearing to 0.
-        _ => 256,
-    };
+    let quantum = quantum_for_mode(mode);
 
     let quantum_str = quantum.to_string();
     match Command::new("pw-metadata")
@@ -1129,6 +1136,7 @@ fn set_quantum_for_mode(mode: Mode) {
     {
         Ok(output) if output.status.success() => {
             info!("F-230: Set clock.force-quantum={} for {} mode", quantum, mode);
+            Some(quantum)
         }
         Ok(output) => {
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1136,12 +1144,30 @@ fn set_quantum_for_mode(mode: Mode) {
                 "F-230: pw-metadata set force-quantum={} failed (exit {}): {}",
                 quantum, output.status, stderr.trim()
             );
+            None
         }
         Err(e) => {
             log::warn!("F-230: pw-metadata not available: {}", e);
+            None
         }
     }
 }
+
+/// The quantum GM forces for each mode (F-230, F-249).
+#[cfg(any(feature = "pipewire-backend", test))]
+fn quantum_for_mode(mode: Mode) -> u32 {
+    match mode {
+        Mode::Dj => 1024,
+        // F-249: Explicitly set 256 instead of clearing to 0.
+        _ => 256,
+    }
+}
+
+/// F-549 R2: how often GM polls pw-metadata + pw-dump for the graph-info
+/// cache. Each pw-dump is tens of ms of CPU; at 5 s it starved PipeWire's
+/// driver wakeup. Must stay >= 30 s (Architect 35f8285f).
+#[cfg(any(feature = "pipewire-backend", test))]
+const GRAPH_INFO_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Update the cached PipeWire graph info (quantum, sample rate, xruns).
 ///
@@ -1153,7 +1179,7 @@ fn set_quantum_for_mode(mode: Mode) {
 /// tracked node), causing 62% CPU on Pi via journald log flooding. Now uses
 /// exactly 2 subprocesses per cycle: pw-metadata + pw-dump.
 ///
-/// Called every 5s on the PW main loop thread (F-127: reduced from 1s).
+/// Called every GRAPH_INFO_INTERVAL (30 s, F-549 R2) on the PW main loop thread.
 #[cfg(feature = "pipewire-backend")]
 fn update_graph_info_cache(
     cache: &std::rc::Rc<std::cell::RefCell<rpc::GraphInfoSnapshot>>,
@@ -1397,6 +1423,20 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // F-549 R2: the periodic pw-dump must not come back at a short interval.
+    #[test]
+    fn graph_info_poll_is_at_least_30s() {
+        assert!(GRAPH_INFO_INTERVAL >= std::time::Duration::from_secs(30));
+    }
+
+    #[test]
+    fn quantum_for_mode_dj_1024_others_256() {
+        assert_eq!(quantum_for_mode(Mode::Dj), 1024);
+        for m in [Mode::Live, Mode::Standby, Mode::Measurement] {
+            assert_eq!(quantum_for_mode(m), 256, "mode {}", m);
+        }
+    }
 
     #[test]
     fn parse_mode_valid() {
