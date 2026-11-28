@@ -844,7 +844,12 @@
           # units can reference Nix store paths instead of ~/bin.
           rustPwArgs = {
             nativeBuildInputs = [ pkgs.pkg-config pkgs.llvmPackages.libclang ];
-            buildInputs = [ pkgs.pipewire ];
+            # WS-B (worker-10 F-554 finding): build GM, level-bridge, pcm-bridge
+            # and signal-gen against the PipeWire the Pi runs (26.11 recipe +
+            # the 1.6.12 source pin), not the plain pkgs.pipewire. On 25.11 that
+            # pulled pipewire-1.4.9 into the toplevel closure; on 26.11 it would
+            # be an unpatched 1.6.11.
+            buildInputs = [ pwUnstablePkg ];
             LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
             BINDGEN_EXTRA_CLANG_ARGS = builtins.toString [
               "-isystem ${pkgs.llvmPackages.libclang.lib}/lib/clang/${pkgs.llvmPackages.libclang.version}/include"
