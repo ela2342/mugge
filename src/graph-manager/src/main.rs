@@ -52,7 +52,7 @@ use std::sync::Arc;
 use clap::Parser;
 use log::info;
 
-use routing::{Mode, SpeakerLayout};
+use routing::{MixxxPorts, Mode, SpeakerLayout};
 
 // ---------------------------------------------------------------------------
 // CLI
@@ -86,6 +86,12 @@ struct Args {
     /// Comma-separated list of 1-based sub channel numbers (e.g. "3,4" or "1,2").
     #[arg(long, default_value = "3,4")]
     sub_channels: String,
+
+    /// Mixxx output port naming (WS-B): "jack" = Mixxx 2.5 under pw-jack
+    /// (out_N), "native" = Mixxx's native PipeWire backend (Main:FL/FR,
+    /// Headphones:FL/FR).
+    #[arg(long, default_value = "jack")]
+    mixxx_ports: String,
 
     /// Write the actual bound port to this file after binding.
     /// Used by orchestration scripts when --listen uses port 0.
@@ -142,6 +148,7 @@ fn parse_listen_addr(addr: &str) -> Result<String, String> {
 fn run_pipewire(
     initial_mode: Mode,
     speaker_layout: SpeakerLayout,
+    mixxx_ports: MixxxPorts,
     cmd_rx: std::sync::mpsc::Receiver<rpc::RpcCommand>,
     event_tx: std::sync::mpsc::Sender<rpc::GraphEvent>,
     shutdown: Arc<AtomicBool>,
@@ -175,7 +182,7 @@ fn run_pipewire(
         "Speaker layout: {} channels, subs {:?}, stereo mains {:?}",
         speaker_layout.num_speaker_channels, speaker_layout.sub_channels, speaker_layout.stereo_main_channels,
     );
-    let routing_table = Rc::new(RoutingTable::production_for(speaker_layout));
+    let routing_table = Rc::new(RoutingTable::production_for_with(speaker_layout, mixxx_ports));
     info!("Routing table loaded ({} modes)", Mode::ALL.len());
 
     // Current mode — shared so RPC can update it for mode transitions.
@@ -1262,7 +1269,13 @@ fn main() {
 
     // Run PipeWire main loop (blocks until shutdown). The PW thread
     // owns cmd_rx (receives commands) and event_tx (emits events).
-    run_pipewire(initial_mode, speaker_layout, cmd_rx, event_tx, shutdown);
+    let mixxx_ports: MixxxPorts = args.mixxx_ports.parse().unwrap_or_else(|e: String| {
+        eprintln!("Error: {}", e);
+        std::process::exit(1);
+    });
+    info!("Mixxx port naming: {:?}", mixxx_ports);
+
+    run_pipewire(initial_mode, speaker_layout, mixxx_ports, cmd_rx, event_tx, shutdown);
 
     info!("pi4audio-graph-manager exited");
 }

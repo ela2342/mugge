@@ -34,6 +34,12 @@ in
       default = "3,4";
       description = "Comma-separated 1-based sub channel numbers (e.g. '3,4' for 2-way, '1,2' for 3-way).";
     };
+
+    mixxxPorts = lib.mkOption {
+      type = lib.types.enum [ "jack" "native" ];
+      default = "jack";
+      description = "Mixxx's output port naming in the dj table (WS-B): jack = Mixxx 2.5 under pw-jack (out_N); native = Mixxx's native PipeWire backend (Main:FL/FR, Headphones:FL/FR).";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -59,7 +65,7 @@ in
           "PATH=${pkgs.pipewire}/bin"
           "PI4AUDIO_VENUES_DIR=${pi4audio-packages.venues}"
         ];
-        ExecStart = "${pi4audio-packages.graph-manager}/bin/pi4audio-graph-manager --mode ${cfg.mode} --log-level ${cfg.logLevel} --speaker-channels ${toString cfg.speakerChannels} --sub-channels ${cfg.subChannels}";
+        ExecStart = "${pi4audio-packages.graph-manager}/bin/pi4audio-graph-manager --mode ${cfg.mode} --log-level ${cfg.logLevel} --speaker-channels ${toString cfg.speakerChannels} --sub-channels ${cfg.subChannels} --mixxx-ports ${cfg.mixxxPorts}";
         Restart = "on-failure";
         RestartSec = 3;
 
