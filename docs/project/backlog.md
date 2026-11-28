@@ -2440,6 +2440,41 @@ priority!"
     request; worker-5 read-only, Arch + AE "current vs should be"):
     xHCI IRQ thread at FIFO 50 below Mixxx 83 / PW 88. US-172 AC2 AT
     RISK. Others as in v343.
+  - v344 PUSHED (CM): cedbb239abb1f1e247e3172614c911666ce4fa22 on
+    330f60fa. v345 bases on it and consumes PM addendum 154
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v345-add154-20261128.txt,
+    sha256
+    a7b84abc3d0d42a114ff16edbfaad6d45fc9997c3278414decf628d1b1905be1).
+    Built at MILESTONE: #87 merged; owner decisions D-080, D-081.
+  - MERGED: #87 (TW docs: US-172 r16, CLAUDE.md Pi 5 state, safety.md
+    amps-on row 22 F-540) b965400f ->
+    3d1d291400c530bb40eed59484aa7232219d1d72. US-172 Part D r16 (PO
+    5ebe1318) now GOVERNS. Amps-on row 22 mirror source = safety.md on
+    main 3d1d2914; the list has 18 rows (1-14, 19-22). #88 and #78 now
+    conflict with main; their workers resolve. Queue: #88 (+F-548),
+    #78, then #81/#84/#86.
+  - D-080 (owner, 2026-11-28): switch Mixxx to a main-branch build
+    with the NATIVE PipeWire backend (worker-6); likely lifts F-545
+    (AE/Architect confirm). D-081 (owner, 2026-11-28): D-065 REJECTED
+    ("I guess a change violating the split between pipewire and
+    graphmanager, not approved to me, looks exactly like a serious
+    issue."); the D-043 split is BINDING again: WirePlumber = device
+    management only, never links; GraphManager = the only link manager
+    (fix = F-551). Next free D-082.
+  - OPEN TRACKING (v345; supersedes v344's line): F-549 retitled "PW
+    driver wakeup stalls ~8.5 ms" (Architect PROF1 6a4da2e1): one
+    graph-level defect (the USBStreamer driver at FIFO 88 wakes ~8.5
+    ms late, period 21.3 -> ~29.9 ms); the Mixxx ERR and the
+    driver-ERR finding are consequences (no new ID); gates US-172
+    closure (D-079) and gigs. Acceptance (Architect): Pi 5 production
+    setup with Mixxx, 30 min q1024 + 30 min q256: driver ERR = 0,
+    Mixxx-stream ERR = 0 (pw-top deltas), pw-profiler shows no driver
+    period > nominal + 2 ms; nothing connected, gains 0, gate closed.
+    Next: rtla timerlat (worker-5), runtime stage-1 test (xhci IRQ to
+    FIFO 90, GM off RT), then the PR by worker-10
+    (fix/F-549-rt-driver-wakeup), which also carries F-551. F-469
+    stays LINKED (no profiler data), closes when F-549 is verified at
+    q256. Others as in v344.
 
 ## Reserved IDs
 
@@ -2660,6 +2695,8 @@ D-077 filed in this version, each dup-checked; US-152 bundle gets
 US-184 if UX makes it a story): F-542, US-184, D-078, T66.
 Next free (v343; supersedes the line above; F-542 to F-550 and D-078,
 D-079 filed in this version, each dup-checked): F-551, US-184, D-080, T66.
+Next free (v345; supersedes the line above; F-551, D-080 and D-081
+filed in this version): F-552, US-184, D-082, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -3997,6 +4034,17 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P1
 
+- **F-551** HIGH (on a par with F-549; gig-blocking; Architect + AE,
+  implementer worker-10): WirePlumber auto-linking is enabled on the
+  Pi (D-065, now REJECTED by D-081), violating the D-043 split. Fix: a
+  NARROW disable of WP linking with the WP 0.5 per-component switches
+  (NOT policy.standard=disabled, cf. F-292), designed by the Architect
+  + AE, bundled into the F-549 PR, with a board-guard assert; verified
+  on the Pi: zero WP-created links on all ports, DJ routing intact
+  after two reboots. Related, not the same: F-318 (layer (a) WP rule),
+  US-175, F-292, F-545; once verified, the AE/Architect re-assess
+  F-318/F-545.
+
 - **F-548** HIGH owner-facing (web UI; worker-6; branch
   fix/F-548-webui-pcm-channels-443): the web UI shows "connection
   lost" ~20 s after the dashboard opens. Cause (worker-5 WU1
@@ -4731,6 +4779,8 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      cross-ref: items 2-3 re-confirmed at 8c23f93f (AE r4 V3, AD B1
      (b), Arch r2 R6); fix F-348b is the row 21 condition (AE
      4c04d715). Related half: F-339 (CloseGate Ok with no convolver).
+     (v345: rows 22 and the count below are now MERGED in safety.md on
+     main 3d1d2914 via #87; the mirror source is main.)
   22. F-540 (MIRRORED from TW r2 item 1, AE-approved,
      /Users/gabriela.bogk/mugge-team-evidence/live/technical-writer/safety-row22-F540-draft-r2.md
      4fb02541; lands in safety.md with #87; the mirror source becomes
