@@ -12,9 +12,7 @@
 #   - QML off keeps the classic widget skins; main needs Qt ShaderTools.
 # Called from dj-autostart.nix with the system's PipeWire
 # (services.pipewire.package, the 1.6.12 pin), so client and server match.
-# The source hash comes from the first ARM-runner build (the Mac disk hold:
-# no large fetch on the Mac).
-{ lib, mixxx, fetchFromGitHub, pipewire, kdePackages, glib }:
+{ mixxx, fetchFromGitHub, pipewire, kdePackages, glib }:
 
 mixxx.overrideAttrs (old: {
   version = "2.7.0-alpha-unstable-2026-11-28";
@@ -22,7 +20,9 @@ mixxx.overrideAttrs (old: {
     owner = "mixxxdj";
     repo = "mixxx";
     rev = "fae4009a0ba0762db4a54dc02e6e885331a76999";
-    hash = lib.fakeHash;
+    # nix store prefetch-file --unpack of the GitHub archive and nix flake
+    # prefetch github:mixxxdj/mixxx/<rev> agree (worker-6, 2026-11-28).
+    hash = "sha256-ASMcsMwPUJFfqWiSJMwMb/2kd2LEQkTsD1gAYFuFaTM=";
   };
   # nixpkgs' 2.5.x postPatch (a libdjinterop version substitution) does not
   # apply to main.
