@@ -21,6 +21,7 @@ import pytest
 import yaml
 from starlette.testclient import TestClient
 
+from app.gain_guard import MuteResult
 from app.main import app
 
 from app.speaker_routes import (
@@ -1758,57 +1759,59 @@ class TestActivateProfileImpl:
         conf_path = activate_dir["pw_conf"] / _PW_CONF_FILENAME
         assert not conf_path.exists()
 
-    def test_mute_failure_blocks_activation(self, activate_dir):
-        """If mute fails (non-mock), activation should abort."""
+    @pytest.mark.parametrize("muted", [
+        MuteResult(False, "close_gate_failed", detail="close_gate: GM timeout"),
+        MuteResult(False, "mute_unverified", channels=("gain_mid_left",),
+                   zeroed=("gain_hf_left",), detail="not confirmed at 0"),
+    ])
+    def test_mute_failure_blocks_activation(self, activate_dir, muted):
+        """A mute that is not ok (non-mock) aborts activation (F-439 B1)."""
         profile = _make_profile()
-        mock_mute = AsyncMock(return_value={"ok": False, "error": "pw-cli timeout"})
-        mute_mgr = MagicMock()
-        mute_mgr.mute = mock_mute
+        mute = AsyncMock(return_value=muted)
 
         result = _run_async(
-            _activate_profile_impl("test-2way", profile, mute_mgr, False)
+            _activate_profile_impl("test-2way", profile, mute, False)
         )
         assert result["activated"] is False
         assert result["error"] == "mute_failed"
-        assert "pw-cli timeout" in result["detail"]
+        assert result["mute_error"] == muted.error
+        assert result["detail"] == f"{muted.error}: {muted.detail}"
+        assert result["channels"] == list(muted.channels)
+        assert result["zeroed"] == list(muted.zeroed)
         # No config file should be written
         conf_path = activate_dir["pw_conf"] / _PW_CONF_FILENAME
         assert not conf_path.exists()
 
     def test_mute_skipped_in_mock_mode(self, activate_dir):
-        """Mock mode skips mute even if mute_manager is provided."""
+        """Mock mode skips the mute even if a mute callable is provided."""
         profile = _make_profile()
-        mock_mute = AsyncMock()
-        mute_mgr = MagicMock()
-        mute_mgr.mute = mock_mute
+        mute = AsyncMock()
 
         async def run():
             with _patch_pw_gen("# mock PW config\n"):
                 return await _activate_profile_impl(
-                    "test-2way", profile, mute_mgr, True
+                    "test-2way", profile, mute, True
                 )
 
         result = _run_async(run())
         assert result["activated"] is True
-        mock_mute.assert_not_called()
+        mute.assert_not_called()
 
     def test_mute_called_in_non_mock_mode(self, activate_dir):
-        """Non-mock mode calls mute before config generation."""
+        """Non-mock mode mutes before config generation (F-439 B1)."""
         profile = _make_profile()
-        mock_mute = AsyncMock(return_value={"ok": True})
-        mute_mgr = MagicMock()
-        mute_mgr.mute = mock_mute
+        mute = AsyncMock(return_value=MuteResult(True, zeroed=("gain_left_hp",)))
 
         async def run():
             with _patch_pw_gen("# mock PW config\n"):
                 return await _activate_profile_impl(
-                    "test-2way", profile, mute_mgr, False
+                    "test-2way", profile, mute, False
                 )
 
         result = _run_async(run())
         assert result["activated"] is True
         assert result["safety_flow"] == "muted"
-        mock_mute.assert_called_once()
+        mute.assert_awaited_once_with()
 
     def test_config_generation_failure(self, activate_dir):
         """If PW config generation raises, activation fails gracefully."""

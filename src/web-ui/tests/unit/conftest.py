@@ -70,3 +70,12 @@ def client():
     measurement_clients.clear()
     with TestClient(app) as c:
         yield c
+
+
+@pytest.fixture(autouse=True)
+def _clear_mute_latch():
+    """A failed mute in one test must not leave the gate "unknown" for the next."""
+    from app import gain_guard
+    gain_guard._reset_for_tests()
+    yield
+    gain_guard._reset_for_tests()

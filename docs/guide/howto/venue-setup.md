@@ -76,13 +76,14 @@ appropriate crossover and protection filters.
     summary: topology, crossover frequency, number of channels, and the
     speaker identities it references.
 
-13. Press **Activate**. The system performs the D-053 safety flow:
-    - Mute all gain nodes (Mult = 0.0)
-    - Switch the PipeWire filter-chain configuration to match the profile
-    - Ramp gain back up to the configured production values
-
-    The status bar will briefly show MUTED during the transition. If anything
-    goes wrong during activation, the system stays muted and reports the error.
+13. Press **Activate**. Activating a profile first mutes all outputs (closes
+    the audio gate and sets every channel gain to zero), then applies the
+    profile. Outputs stay muted afterwards: the red 'AUDIO GATE CLOSED' banner
+    is shown until you press OPEN GATE in the Audio Gate section. Outputs then
+    step straight to venue gain, with no fade-in (F-315). If the mute cannot be
+    confirmed, activation is aborted and the profile is not applied: the
+    previous profile stays active, and some outputs may be silent while others
+    are still live (see step 33 for what to do).
 
 14. After activation, confirm in the Config tab that the active profile name
     matches what you selected and the channel assignments look correct.
@@ -299,9 +300,22 @@ reports only the static filter-generation checks from 4e.
     analysis, system health (CPU, temperature, xrun count).
 
 33. The **MUTE** button in the status bar is always available for emergencies.
-    It sets all four gain nodes to zero without dropping the PipeWire stream
-    (no USBStreamer transient). Press UNMUTE to restore the previous gain
-    values.
+    One click closes the audio gate and sets every output to zero, without
+    dropping the PipeWire stream (no USBStreamer transient). When every output
+    is confirmed at zero, the button reads **MUTED**. There is no UNMUTE. To
+    play again, click MUTED (or go to the Config tab), then use **OPEN GATE**
+    in the Audio Gate section and confirm. This is not a one-click unmute: plan
+    a few seconds for the confirmation. When the gate opens, the outputs step
+    straight back to the venue gain, with no fade-in (F-315).
+
+    If the mute fails, the button stays on MUTE and a red 'MUTE FAILED'
+    banner appears. Press MUTE again. If it fails again, turn the amps and
+    IEM/headphone feeds off. Do not rely on the screen until a mute
+    succeeds. While a mute is still running, the banner reads MUTING and Open
+    Gate is refused. If you still hear the PA, monitors or in-ears, turn the
+    amps and IEM/headphone feeds down or off at once; do not wait for the
+    screen. After a failed mute, Open Gate stays refused until a mute
+    succeeds.
 
 ---
 
