@@ -233,6 +233,8 @@ let
     { name = "GM venues dir is in the store (F-465)"; ok = lib.hasPrefix builtins.storeDir (gmVenuesDir c); }
     { name = "web UI uses the GM venues dir (F-465)"; ok = ((webUnit c).environment.PI4AUDIO_VENUES_DIR or null) == gmVenuesDir c; }
     { name = "venues dir not empty (F-465)"; ok = builtins.readDir (gmVenuesDir c) != { }; }
+    { name = "foh-passthrough and local-demo not packaged (US-183, AE B1)"; ok =
+        !builtins.any (f: builtins.pathExists "${gmVenuesDir c}/${f}") [ "foh-passthrough.yml" "local-demo.yml" ]; }
     { name = "${venueFile} packaged as committed (F-465)"; ok = builtins.pathExists "${gmVenuesDir c}/${venueFile}"
         && builtins.hashFile "sha256" "${gmVenuesDir c}/${venueFile}"
           == builtins.hashFile "sha256" ../../configs/venues/${venueFile}; }
