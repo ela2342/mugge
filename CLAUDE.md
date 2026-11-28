@@ -419,9 +419,10 @@ session records (step 1 tryboot, step 2 deploy, 2026-11-28).
 - **Services:** GraphManager (4002), signal-gen (4001), pcm-bridge (x2),
   level-bridge (x3) and the web UI (8080, uvicorn as `ela`) all active.
   Meter ports 9090/9091 and 9100-9102 are localhost-only.
-- **Network:** nftables input policy drop; allowed inbound tcp 22 and 8080,
-  udp 5353, ICMP echo, DHCPv6 client. 8080 is open on the LAN by owner ruling (known F-037 risk,
-  no auth). VNC is off. RPC and meter ports are localhost-only.
+- **Network:** nftables input policy drop; allowed inbound tcp 22, 443 and 8080,
+  udp 5353, ICMP echo, DHCPv6 client. The web UI is open on the LAN by owner ruling (known F-037 risk,
+  no auth): https://mugge.local/ on 443 (an nftables redirect to 8080, F-548) and directly on 8080.
+  VNC is off. RPC and meter ports are localhost-only.
 
 ## Pi 4B Hardware State (historical, verified 2026-03-10)
 
