@@ -370,6 +370,11 @@ test_activate_integration.py, test_audio_mute.py, test_measurement_session.py,
 test_phase1_validation.py, test_protection_integration.py, test_pw_helpers.py,
 test_spa_config_parser.py
 
+This list records the Phase 1a move. `test_audio_mute.py` was later deleted
+with `app/audio_mute.py` (F-439, PR #78); the mute sweep and the gate-guarded
+gain writer in `app/gain_guard.py` are covered by `tests/unit/test_gain_guard.py`
+and `tests/unit/test_f439_mute_all.py`.
+
 ### Phase 1b: E2E Infrastructure + New Tests
 
 1. Add shared fixtures to root `tests/conftest.py` (`local_demo_url`, `_probe_server`, `base_url`)

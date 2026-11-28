@@ -46,7 +46,7 @@ alternative (rows 14 and 21).
 | 14 | Gate-authority defects (AD M4) | F-338, F-339, F-320, F-314, F-325 and F-349 are closed, or each has an interim operating rule in the merged safety.md (planned in PR #45, paused since 2026-10-26; until it merges, the rules in this row and in the Pi 5 rules below apply) that is followed. For F-314, F-349, F-338 and F-339 the interim rule must be AE-accepted. For F-338 and F-339 it must not rely on the web-UI Close Gate or on a CloseGate success reply: the emergency stop is the amp power switches (including the HP/IEM amps); a person at the switches the whole time the amps are on. After any gate close, mute or GraphManager restart, reading the gains does not prove "muted" yet. Switch the amps off, including the headphone/IEM amps, and headphones/IEMs not worn, and keep them off until PipeWire is restarted or the Pi is cold power-cycled, with all 16 gains verified at their boot values (safety.md, Gains at boot) and the gate closed. A gains reading counts only if the filter-chain node and its output node were idle or running immediately before and after the reading (states logged with it); a reading on a suspended node shows 0 whatever the real gain is and proves nothing (F-395, Gate-2 r6b). Once the live readback is proven on the Pi, this goes back to: "muted" is proven only by all 16 gains reading exactly 0.000000 via `pw-cli enum-params` on a node that is idle or running. That interim covers supervised sessions only; before any gig or unattended use, F-338 and F-339 are closed. For any own-speaker venue (e.g. CHN-50P), F-321 and F-322 are also closed |
 | 19 | F-465 | F-465 fixed and AC3 b-e passed on that generation; see F-465 rule |
 | 20 | F-410, F-320 D, F-344, F-345 | While the D-063 gate is closed, no action other than Open Gate raises any Mult: the web UI unmute never restores gains behind a closed gate (F-410, closes with the F-439 / F-320 F PR), and the GM watchdog unlatch writes no Mult (F-320 D, fixed: unlatch only clears the latch, and Open Gate is refused while the watchdog is latched). Neither Config tab gain Apply (F-344) nor the web-UI thermal limiter (F-345) writes a non-zero Mult while the gate is closed, and the limiter is reduce-only against the live value (both close with the F-439 PR, AE 455e0190 / 3232e202 §2(d)). F-410, F-344 and F-345 must still be fixed; no interim operating rule counts; AE acceptance required |
-| 21 | F-348 | No generated filter-chain conf can bring the gains up behind a closed gate. A generated conf writes the venue gains as its Mult defaults, and they take effect at the next PipeWire restart (F-348). Holds when F-348 is closed, or when the F-348 rule below is followed. Row 14's interim alternative does not cover F-348 |
+| 21 | F-348 | No generated filter-chain conf can bring the gains up behind a closed gate. A generated conf writes the venue gains as its Mult defaults, and they take effect at the next PipeWire restart (F-348). Holds when F-348 is closed (including F-348b, US-159 G13 in full: GraphManager's gate close, standby close, watchdog mute and gain-integrity check cover every gain_* on the convolver, not only its fixed 8 names; merged and verified on the Pi 5), or when the F-348 rule below is followed. Row 14's interim alternative does not cover F-348 |
 
 Until the list is closed, these rules apply on the Pi 5:
 
@@ -200,12 +200,20 @@ Until the list is closed, these rules apply on the Pi 5:
   measurement DEPLOY step from the web UI, and do not call
   room_correction's `deploy_pw_config` by hand; all of these write that
   file. (2) Before any PipeWire restart, confirm that the file either
-  does not exist, or that it is the shipped conf and all 8 gain Mult
-  defaults in it read 0.0. If not, do not restart, keep the amps off,
+  does not exist, or that it is the shipped conf, its only gain_* nodes
+  are GraphManager's 8 (gain_left_hp, gain_right_hp, gain_sub1_lp,
+  gain_sub2_lp, gain_hp_l, gain_hp_r, gain_iem_l, gain_iem_r), and all 8
+  gain Mult defaults in it read 0.0. If not, do not restart, keep the amps off,
   and have it removed in a CM CHANGE session. (3) After the restart,
   pass the "Gains at boot" read, and confirm in pw-dump that there is
   exactly one pi4audio-convolver node, before the amps go on and before
-  headphones or IEM go back in.
+  headphones or IEM go back in. Until F-348b is merged and verified on the
+  Pi 5, 3-way, 4-way and MEH speaker profiles (any profile that produces
+  another gain_* name) stay virtual-only. The web UI MUTE and Close Gate
+  zero and verify every gain_* (F-439), but GraphManager's own protections
+  do not. On a generated 3-way, 4-way or MEH conf none of the speaker gains
+  carries one of GraphManager's 8 names, so GraphManager's gate close,
+  standby close and watchdog mute zero no speaker gain at all there.
 - **Outputs:** the WirePlumber allowlist disables every ALSA card except the
   USBStreamer (and the UMIK-1 capture). The HiFiBerry DAC+ HAT is blocked on
   2 layers (allowlist and module blacklist). The third layer
@@ -565,9 +573,10 @@ confirmation.
 
 ## 8. Web UI Gain Controls (US-065, Config Tab)
 
-The Config tab provides per-channel gain sliders controlling the four PipeWire
-filter-chain `linear` builtin gain nodes. These are the same gain nodes used
-by the panic MUTE button (Section 7, F-040) and the measurement pipeline.
+The Config tab provides per-channel gain sliders controlling the PipeWire
+filter-chain `linear` builtin gain nodes (one per output channel since D-063).
+These are the same gain nodes used by the status-bar MUTE button (F-040,
+F-439) and the measurement pipeline.
 
 ### Two-Layer Gain Cap
 
@@ -602,13 +611,48 @@ changes do NOT restart PipeWire and do NOT cause USBStreamer transients
 UI shows a latency indicator (ms) for each quantum value so the operator
 understands the impact.
 
-### Panic MUTE Integration (F-040)
+### Panic MUTE Integration (F-040, F-439)
 
-The MUTE button (always visible in the status bar) sets all four gain node
-Mult values to 0.0. Pre-mute values are stored in memory by
-`AudioMuteManager`. UNMUTE restores the stored values. The MUTE operation
-does NOT drop the PipeWire stream — this is critical for USBStreamer transient
-safety (Section 1). The audio path remains connected; only the gain is zeroed.
+The MUTE button (always visible in the status bar) runs one mute sweep
+(`gain_guard.mute_all`): it closes the D-063 audio gate, finds every `gain_*`
+node on the convolver (`pw-dump` and `pw-cli enum-params` together, so N-way
+profiles are covered, not only GraphManager's fixed 8 names), writes 0 to each
+one, and reads them all back. Only if every `gain_*` reads back exactly 0 with
+the gate closed does the mute count as done. The Audio Gate section's Close
+Gate (`POST /api/v1/venue/gate/close`) and the mute before a profile
+activation (D-043) run the same sweep. MUTE takes no snapshot and needs no
+confirmation. There is no UNMUTE: `POST /api/v1/audio/unmute` returns 410 and
+writes nothing.
+
+- **While the sweep runs** the gate state is unknown and the banner reads
+  MUTING ("outputs may still be live"). The button never reads MUTED during a
+  sweep. A second MUTE joins the running sweep (one zero-writer at a time),
+  and a browser that gives up does not stop it.
+- **If the mute cannot be confirmed** (gate close failed, or any `gain_*`
+  not read back as 0) the request returns 502 (`close_gate_failed` or
+  `mute_unverified`), the red MUTE FAILED banner appears, and the button stays
+  on MUTE. A failed mute never shows MUTED.
+- **Open Gate is refused** with 409 while a sweep runs (`mute_in_progress`)
+  and after a failed mute (`mute_unverified`), until a MUTE or Close Gate
+  succeeds with a full read-back. Opening the gate does not clear MUTE FAILED.
+- **The only way to raise gain again** is Open Gate in the Audio Gate section
+  of the Config tab (confirmation required; the step to the venue gain is
+  instant, F-315). After a mute, Open Gate restores only GraphManager's 8
+  gains; any other `gain_*` stays at 0 until the profile is re-activated.
+
+The MUTE operation does NOT drop the PipeWire stream — this is critical for
+USBStreamer transient safety (Section 1). The audio path remains connected;
+only the gain is zeroed.
+
+Every web UI gain write (Config tab gain Apply, the thermal limiter, profile
+activation) goes through one guarded writer, `app/gain_guard.py`. A zero
+write is always allowed. A non-zero write needs a fresh gate read from
+GraphManager that says open; a closed, unknown or failed read refuses the
+write. After each non-zero write the gate is read again, and if it is no
+longer open the gain is set back to 0. Values that are not finite or are
+outside 0 to 1.0 are refused, never clamped. The thermal limiter only
+reduces gain, measured against the live value it reads back before each
+write.
 
 ### PROHIBITED: Setting Gains to Unity for Spectrum Viewing (owner directive 2026-03-25)
 
@@ -656,11 +700,11 @@ the gain.
 - D-009: Cut-only correction, -0.5 dB safety margin (hard cap basis)
 - D-048: Auto-ranging Y axis supersedes gain compensation
 - S-012: No gain increase without owner confirmation
-- F-040: Panic MUTE/UNMUTE endpoint implementation
+- F-040: Panic MUTE endpoint implementation; F-439: MUTE closes the gate and zeroes every gain_*, UNMUTE removed
 - US-065: Configuration Tab story
 - US-080: Multi-Point Spectrum Analyzer (tap point selection)
 - `src/web-ui/app/config_routes.py`: Server-side gain cap enforcement
-- `src/web-ui/app/audio_mute.py`: MUTE/UNMUTE logic
+- `src/web-ui/app/gain_guard.py`: the mute sweep (`mute_all`) and the one guarded web UI gain writer (D-063 gate check)
 - `src/web-ui/app/pw_helpers.py`: Shared PipeWire subprocess helpers
 
 ---
