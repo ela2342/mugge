@@ -247,6 +247,10 @@ let
         && lib.hasInfix ''ENV{SYSTEMD_WANTS}+="usb-audio-irq-prio.service"'' c.services.udev.extraRules; }
     { name = "PipeWire unit has no whole-process FIFO override (F-020 dropped, F-549)"; ok = noSchedPolicy (pwSc c); }
     { name = "rtkit disabled (legacy table 9bfe4c15)"; ok = !c.security.rtkit.enable; }
+    # Arch + SecSpec (WS-A gen 1 finding): rtkit off also drops polkit on
+    # NixOS. Intended side effects: no non-root `systemctl` on system units,
+    # no logind power actions (reboot/poweroff) without sudo.
+    { name = "polkit disabled (follows rtkit off; WS-A gen 1)"; ok = !c.security.polkit.enable; }
   ];
   rtPi4Checks = c: rtGmChecks c ++ [
     { name = "no FIX-1 IRQ-thread unit (F-549: Pi 5 only)"; ok = !(irqPrio c).enable && !(c.systemd.services ? usb-audio-irq-prio); }
