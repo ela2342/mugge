@@ -383,6 +383,22 @@ class TestFindQuantum:
         """Returns None when no quantum metadata exists."""
         assert find_quantum([]) is None
 
+    def test_force_quantum_wins_regardless_of_order(self):
+        """WS-A: the effective quantum is force-quantum even if listed second."""
+        pw_data = self._make_settings_metadata([
+            {"key": "clock.quantum", "value": {"value": 256}},
+            {"key": "clock.force-quantum", "value": {"value": 1024}},
+        ])
+        assert find_quantum(pw_data) == 1024
+
+    def test_force_quantum_zero_falls_back(self):
+        """WS-A: force-quantum 0 (not forced) reports clock.quantum."""
+        pw_data = self._make_settings_metadata([
+            {"key": "clock.force-quantum", "value": {"value": 0}},
+            {"key": "clock.quantum", "value": {"value": 256}},
+        ])
+        assert find_quantum(pw_data) == 256
+
     def test_prefers_force_quantum(self):
         """force-quantum is checked before clock.quantum."""
         pw_data = self._make_settings_metadata([

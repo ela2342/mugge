@@ -432,35 +432,38 @@ async def set_mult(node_id: int, node_name: str, mult: float) -> bool:
 
 
 def find_quantum(pw_data: list) -> int | None:
-    """Read the current PipeWire quantum from pw-dump metadata.
+    """Read the EFFECTIVE PipeWire quantum from pw-dump metadata.
 
-    Looks for the ``settings`` metadata object and extracts
-    ``clock.force-quantum`` (or ``clock.quantum`` as fallback).
-    Returns None if not found.
+    Looks for the ``settings`` metadata object. The effective quantum is
+    ``clock.force-quantum`` when it is non-zero (GraphManager forces it per
+    mode), else ``clock.quantum`` (WS-A, F-566 add: the order of the entries
+    in the metadata list does not matter). Returns None if neither is set.
     """
+    def as_int(entry: dict) -> int:
+        val = entry.get("value", {})
+        if isinstance(val, dict):
+            val = val.get("value", 0)
+        try:
+            return int(val)
+        except (TypeError, ValueError):
+            return 0
+
     for obj in pw_data:
         if obj.get("type") == "PipeWire:Interface:Metadata":
             props = obj.get("info", {}).get("props", {})
             if props.get("metadata.name") == "settings":
                 # Metadata entries are in info.metadata[]
+                force = quantum = 0
                 for entry in obj.get("info", {}).get("metadata", []):
                     key = entry.get("key")
                     if key == "clock.force-quantum":
-                        try:
-                            val = entry.get("value", {})
-                            if isinstance(val, dict):
-                                return int(val.get("value", 0)) or None
-                            return int(val) or None
-                        except (TypeError, ValueError):
-                            pass
-                    if key == "clock.quantum":
-                        try:
-                            val = entry.get("value", {})
-                            if isinstance(val, dict):
-                                return int(val.get("value", 0)) or None
-                            return int(val) or None
-                        except (TypeError, ValueError):
-                            pass
+                        force = as_int(entry)
+                    elif key == "clock.quantum":
+                        quantum = as_int(entry)
+                if force > 0:
+                    return force
+                if quantum > 0:
+                    return quantum
     return None
 
 
