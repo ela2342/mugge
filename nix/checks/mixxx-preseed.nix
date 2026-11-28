@@ -40,6 +40,7 @@ pkgs.runCommand "mixxx-preseed" {
   MIXXX_VERSION = config.mugge.dj.autostart.mixxx.configVersion;
   MIXXX_NATIVE = if config.mugge.dj.autostart.mixxx.nativePipewire then "1" else "0";
   MIXXX_ENV = builtins.toJSON config.systemd.user.services.mixxx.environment;
+  MIXXX_UNIT_DEPS = builtins.toJSON { inherit (config.systemd.user.services.mixxx) bindsTo partOf after; };
   GM_MIXXX_PORTS = config.services.pi4audio.graph-manager.mixxxPorts;
   GM_EXECSTART = config.systemd.user.services.pi4audio-graph-manager.serviceConfig.ExecStart or "";
   MUSIC_DIR = "${config.users.users.ela.home}/Music";

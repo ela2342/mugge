@@ -226,6 +226,12 @@ class Installed(unittest.TestCase):
             self.assertRegex(e, r"/bin/pw-jack \S+/bin/mixxx --full-screen$")
         self.assertNotIn("start-autodj", e)
 
+    def test_mixxx_bound_to_pipewire(self):
+        """Architect plan r2: BindsTo= + PartOf= + After= pipewire.service on mixxx.service."""
+        u = json.loads(ENV("MIXXX_UNIT_DEPS"))
+        for k in ("bindsTo", "partOf", "after"):
+            self.assertIn("pipewire.service", u[k], k)
+
     def test_graph_manager_port_naming(self):
         want = "native" if self.native else "jack"
         self.assertEqual(ENV("GM_MIXXX_PORTS"), want)

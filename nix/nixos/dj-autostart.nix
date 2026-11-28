@@ -157,6 +157,15 @@ in
       requires = [ "mixxx-preseed.service" ];
       wants = [ "pipewire.service" "wireplumber.service" "pi4audio-graph-manager.service" ];
       after = [ "mixxx-preseed.service" "pipewire.service" "wireplumber.service" "pi4audio-graph-manager.service" ];
+      # Architect plan r2: a PipeWire restart restarts Mixxx instead of leaving
+      # it disconnected. PartOf propagates `systemctl --user restart pipewire`
+      # (Mixxx is restarted after PW, by After=); BindsTo stops Mixxx when PW
+      # stops or dies. After a PW CRASH, Mixxx stays stopped until started
+      # again (the labwc autostart line, or systemctl --user start mixxx):
+      # starting it from pipewire.service would run it before labwc has
+      # imported WAYLAND_DISPLAY.
+      bindsTo = [ "pipewire.service" ];
+      partOf = [ "pipewire.service" ];
       # Architect A2: a crash loop (GPU, JACK) ends in a failed unit, not endless restarts.
       startLimitIntervalSec = 120;
       startLimitBurst = 3;
