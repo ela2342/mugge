@@ -36,6 +36,12 @@ priority!"
   kernel to merge on its own first. Worker plan in drafting (Architect
   lead, PO, PM). The owner is looking for a USB cable to debug early
   startup.
+- OWNER STATE (2026-11-28 evening): "NOTHING CONNECTED" NO LONGER
+  HOLDS: the PA + the ADA8200 are ON (the amp knobs down except the
+  sub, slightly open). NO PW / WP / GM restart, NO reboot, NO
+  USBStreamer action and NO gate or gain change WITHOUT team-lead
+  first asking the owner to switch the amps OFF. The pre-amps-on gate
+  group and the amps-on list apply in full.
 - CURRENT PRIORITY (D-103, owner 2026-11-28): "We need a working mixxx
   first before anyof this makes sense." Mixxx PLAYABLE END TO END (the
   owner plays tracks through the chain) comes before everything else;
@@ -3186,6 +3192,29 @@ priority!"
     (recommended procedure): amps off -> unplug the APC mini -> replug
     the USBStreamer -> the clock-valid read -> PW restart + the F2
     meter procedure -> the reads -> the ADA8200 on -> amps on.
+  - v367 PUSHED (CM): 81f6cd386b48eb5ec4708a546f97ed0c3a734179. v368
+    bases on it and consumes PM addendum 177
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v368-add177-20261128.txt,
+    sha256
+    f54b36715bfe227016ba309f80db80ed87af72acbe7c70dc850027bd67515112).
+    Built at MILESTONE: the owner state change (amps on).
+  - OWNER STATE CHANGE (verbatim, via team-lead): "no web ui meters,
+    no output on the ADA8200 (I very carefully turned on the PA, with
+    the knobs all the way down, except on the bass channel, where I
+    opened it slightly)." The standing "nothing connected" ruling ENDS
+    (header). Every "nothing connected" basis in earlier rulings and
+    session plans lapses; the AE re-confirms anything that relied on
+    it. INVESTIGATION (no ID yet): no web-UI meters and no ADA8200
+    output while Mixxx plays on WS-A 1b after the recovery; worker-5
+    diagnoses read-only. Candidate factors for the brief (not
+    conclusions): the gate CLOSED after the recovery by design (US-183
+    AC5; the F-373 watchdog rule), the meter bridges after the PW
+    restart (F2), F-567 (stale display).
+  - F-576 (APC mini) UPDATE: the owner unplugged it ("I did unplug the
+    APC, but I think it might have been a loose cable."); the current
+    session without it is the test of whether the USBStreamer stays
+    up. worker-10 committed F-566 (a9d32285) locally while F-566 is on
+    hold (branch commit, not pushed; no deviation).
 
 ## Reserved IDs
 
@@ -3448,6 +3477,8 @@ Next free (v366; supersedes the line above; F-574 and D-103 filed in
 this version): F-575, US-184, D-104, T66.
 Next free (v367; supersedes the line above; F-575 filed in this
 version): F-576, US-184, D-104, T66.
+Next free (v368; supersedes the line above; F-576 and F-577 filed in
+this version): F-578, US-184, D-104, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4784,6 +4815,15 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-576** P1 for any session with the APC mini (Architect;
+  hardware): the AKAI APCmini mk2 or its cable is SUSPECT and the
+  prime trigger of the USB drops (6 drops this boot; its 21:20:09
+  re-enumeration came 4.5 s before the USBStreamer reset; a
+  misbehaving device / cable can sag the shared 5 V on re-attach). The
+  owner unplugged it and suspects a loose cable. Advice (D-100): keep
+  it out until tested on its own with a known-good cable. F-575 (the 5
+  A PSU) stays advisable but may not be the fix.
 
 - **F-575** P1 BEFORE ANY GIG, gig-blocking candidate (AE + Architect;
   owner hardware action): the Pi 5 USB POWER budget. The current PSU
@@ -17137,6 +17177,16 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
     the AE's.
 
 ## P2
+
+- **F-577** P2, WS-A (not 1c; Architect; D-087 consistency):
+  pcm-bridge-capture ERR 112 is capture-side (the USBStreamer INPUT
+  node), not in the playback path; does not block playing. Likely
+  cause if it keeps climbing: the capture node (20-usbstreamer.conf)
+  still in timer mode while playback is IRQ mode
+  (api.alsa.disable-tsched, 256 x 2). Fix: the same IRQ settings on
+  the capture node. A trend read (two pw-top 60 s apart) tells a burst
+  from a problem. This is the "pcm-bridge-capture alone keeps rising"
+  item the Architect named under F-549.
 
 - **F-569** P2 test gap (QE): no check asserts that the Pi 5 config
   installs the speaker / hardware / calibration dirs; a board-guard
