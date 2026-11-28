@@ -328,6 +328,9 @@
         var fifoEl = document.getElementById("sb-fifo");
         var gmText = sched.graphmgr_policy === "SCHED_FIFO"
             ? "FIFO " + sched.graphmgr_priority : "TS";
+        // GM is control plane, TS by design (F-549): neutral grey, never
+        // red/amber, never shown as "0".
+        PiAudio.setText("sb-fifo-gm", gmText, "c-grey");
         if (sched.pipewire_found === false) {
             PiAudio.setText("sb-fifo", "--", "c-grey");
             if (fifoEl) fifoEl.title = "PipeWire audio thread not found";
