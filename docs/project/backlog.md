@@ -42,6 +42,10 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- STATUS 2026-11-29 (v378): the OWNER IS PLAYING on native-PipeWire
+  Mixxx (1db05lbm = ws/A-1c-native 40135a83) through the PA, after the
+  AE's pre-amps-on reads P1-P9 PASS and the owner's "Gate open."
+  Whether D-103 is met is the owner's call.
 - CURRENT PRIORITY (D-103, owner 2026-11-28): "We need a working mixxx
   first before anyof this makes sense." Mixxx PLAYABLE END TO END (the
   owner plays tracks through the chain) comes before everything else;
@@ -3519,6 +3523,41 @@ priority!"
     off; ws/A-1c-filters push after it; PR #92; F-584 before gigs;
     F-582; the profile-activation owner question; #90's CI = F-580.
     The amps-on state (header) applies. Others as in v376.
+  - v377 PUSHED (CM): d7c907a793a47d52c81b9c32690ab81f786ef899. v378
+    bases on it and consumes PM addendum 187
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v378-add187-20261129.txt,
+    sha256
+    a5af845cd5ca9a5ddd7556c0c47267a091b286f5cc4c22cbf5de277eefed84b7).
+    Built at MILESTONE: the owner plays on native-PW Mixxx.
+  - PI RESULT: the AE accepted the 1c-dev recovery R2 (incl. the R1
+    order deviation). The AE's pre-amps-on reads P1-P9 (bd762138;
+    grant CM-CHG-.89-WSA-1c-dev-PREAMPS, 1680bad9; read-only except
+    the P5 pw-play negative) PASS (worker-5, SUMS f5e91956); the AE
+    accepted P5 via option (a): the null default sink (F-551), no
+    USBStreamer link. OWNER: "Gate open." Part B gain read at
+    23:46:32Z PASSES: mains 0.017783, sub1 0.022387, the rest + all
+    Adds 0 (partB f69e75a6, SUMS 9777f965) = the venue values. The
+    owner now plays on native-PW Mixxx (1db05lbm = ws/A-1c-native
+    40135a83). The grant has ended; the Pi lock is free.
+  - STATED OWNER RISKS (AE; facts, not rules, per D-100): no
+    per-speaker limiter in this build (D-101 / D-102 on hold under
+    D-103); the USB-drop pop (F-373 / F-575 / F-576 class).
+  - F-587 ROOT CAUSE (Architect diagnosis r2 e64f7bfb; supersedes r1
+    e66586e0; adopts worker-6's 086d81cb): pi4audio-convolver-out is
+    node.passive=true, so the convolver path runs only while a
+    non-passive consumer (the meter bridges) pulls; after a PW restart
+    the bridges are gone. FIX: (1) drop node.passive on convolver-out
+    (AE checks it); (2) BindsTo / PartOf pipewire.service for the 5
+    bridges + signal-gen. DROPPED: the GM self-heal. The PW bump
+    (D-083) stays separate. ACCEPTANCE (Architect): 2 announced PW
+    restarts + 1 with the bridges stopped, all clean, gate closed;
+    plus the AE's F-587 line. The build waits for team-lead's go.
+  - OPEN TRACKING (v378; supersedes v377's line): the F-587 build
+    (team-lead's go); the PR #92 merge path (Rule 13: 7/7 + T1 + T2 +
+    the Pi check, D-089); the push of worker-10's ws/A-1c-filters
+    39ec2384; F-584 before gigs; F-582; the profile-activation owner
+    question; #90's CI = F-580. The amps-on state (header) applies.
+    Others as in v377.
 
 ## Reserved IDs
 
@@ -5133,6 +5172,15 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-587 FIX (v378; supersedes the "ONE fix" wording of the v377
+  update below):** root cause = convolver-out node.passive=true
+  (Architect r2 e64f7bfb, from worker-6's 086d81cb). Fix: drop
+  node.passive on convolver-out (AE checks) + BindsTo / PartOf
+  pipewire.service for the 5 bridges + signal-gen; no GM self-heal.
+  Acceptance: 2 announced PW restarts + 1 with the bridges stopped,
+  all clean, gate closed, plus the AE's line. Build waits for
+  team-lead's go.
 
 - **F-587 UPDATE (v377; supersedes "P1, the D-103 path" in the entry
   below):** P1, GIG-BLOCKING; ABSORBS F-579 (Architect + AE agree).
