@@ -3385,6 +3385,50 @@ priority!"
     test boot (owner: amps off); F-566 (25b6a164) then F-581 on
     ws/A-1c-filters (worker-10, D-106); #90's CI = F-580 (after 1c).
     The amps-on state (header) applies. Others as in v373.
+  - v374 PUSHED (CM): 4aa15dafa2dbb38053a0e7233ac7c5cb374e138e. v375
+    bases on it and consumes PM addendum 184
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v375-add184-20261128.txt,
+    sha256
+    ca73c82c062b77d33d9b1b6bfb47b9e90e1ff7fec991d78662993aa6205f670c).
+    Built at MILESTONE: the 1c-native Pi test boot result + owner
+    decision D-107.
+  - OWNER: "amps off, proceed." The 1c-native test boot ran (worker-5,
+    CHANGE grant cd1fa729; kit 77fe6764; integrity = the signed cachix
+    substitution + `nix store verify` on the Pi). RESULT (SUMS
+    923db04c): the PLATFORM PASSES: AC6 200 on 443 / 8080 without a
+    manual step, q256, ERR 0, the threads OK, the settings applied.
+    FINDING F-583: Mixxx main fell back to JACK on the null sink (0
+    links, silent, safe): fae4009a gates the native PW backend behind
+    --developer at runtime (Architect: soundmanager.h l.123-129).
+  - D-107 (owner, 2026-11-28, via team-lead): option (a): the Pi STAYS
+    on 1c-native while the team fixes the build; no runtime hack.
+    worker-6 adds --developer to the Mixxx ExecStart + the drift
+    check; then the ARM rebuild + a test boot (amps off; team-lead
+    asks the owner first). OWNER-FACING FACT: Mixxx's PipeWire backend
+    is EXPERIMENTAL upstream (developer-only); mugge enables it
+    deliberately, per the owner's choice (D-080).
+  - OWNER COMMENT (verbatim, for the PM + the SecSpec): "'ela can
+    escalate to root anyways' is only a concern if loading the filter
+    provides a way to root. And I don't understand how and why."
+    team-lead: the owner's point stands: filter loading is not a root
+    path, so the no-root F-581 design (D-106) is right on its own
+    merits. No action.
+  - OWNER DECISION PENDING (Architect -> team-lead -> owner; part of
+    F-581 (b)): whether "activate profile" stops writing a second
+    filter-chain conf into ~/.config/pipewire (the two-convolver
+    hazard). The Architect recommends (a), stop: two convolvers are a
+    correctness / safety bug; on the Pi 5 nothing in use is lost
+    (activation never worked there; gains come from GM's venue
+    values). If (a): a follow-up story (ID on the owner's answer;
+    design to the Architect): per-channel `delay` builtins in the ONE
+    conf, set by GM from the active profile like the gains (session
+    values re-applied before Open Gate; boot value 0); NOT baked into
+    the FIR WAVs (that would eat taps from the 16384; D-088).
+  - OPEN TRACKING (v375; supersedes v374's line): F-583 (worker-6:
+    --developer, rebuild, test boot with the amps off); F-566 then
+    F-581 on ws/A-1c-filters (worker-10, D-106); F-582 (verify
+    US-112); the profile-activation owner question; #90's CI = F-580.
+    The amps-on state (header) applies. Others as in v374.
 
 ## Reserved IDs
 
@@ -3659,6 +3703,8 @@ Next free (v372; supersedes the line above; D-105 filed in this
 version): F-582, US-184, D-106, T66.
 Next free (v373; supersedes the line above; D-106 filed in this
 version): F-582, US-184, D-107, T66.
+Next free (v375; supersedes the line above; F-582, F-583 and D-107
+filed in this version): F-584, US-184, D-108, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4995,6 +5041,17 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-583** P1, the D-103 path (worker-6): Mixxx main's native PW
+  backend is gated behind --developer at runtime (fae4009a;
+  soundmanager.h l.123-129), so on the 1c-native test boot (SUMS
+  923db04c) Mixxx fell back to JACK on the null sink (0 links, silent,
+  safe). Fix per D-107 (no runtime hack; the Pi stays on 1c-native
+  meanwhile): --developer in the Mixxx ExecStart + the drift check;
+  the ARM rebuild; a test boot with the amps off (team-lead asks the
+  owner first). Owner-facing fact: the backend is EXPERIMENTAL
+  upstream; enabled deliberately (D-080). Related: D-080, D-103,
+  D-107, US-183, F-545.
 
 - **F-581 scope (v373, D-106; supersedes the v372 security-scope note
   and the v371 status note):** owner-approved simple version: the web
@@ -17394,6 +17451,18 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
     the AE's.
 
 ## P2
+
+- **F-582** P2 (source worker-10; links US-112, does not duplicate it:
+  US-112 is REVIEW and its PW 1.6.2 patch regen is unknown per
+  status.md): VERIFY the US-112 convolver hot-reload patch
+  (nix/patches/pipewire-convolver-reload.patch) on the Pi 5's PipeWire
+  1.6.2, and re-check after the D-083 PW bump. The web UI's /reload-pw
+  already uses its Reload control (no PW restart, no USBStreamer
+  reset). If verified, a filter deploy could reload without the stream
+  restart, removing the deploy thump and the "Amps off?" step. F-581
+  builds the D-106 restart flow regardless; changing that flow after
+  verification = OWNER DECISION PENDING. US-112's open AD-R13-003/004
+  apply. Related: F-581, D-106, US-112, US-127, D-083, F-348.
 
 - **F-580** P2, WS-A after 1c (worker-10 + Architect; UX for the
   display); blocks #90's CI until fixed or explained: E2E
