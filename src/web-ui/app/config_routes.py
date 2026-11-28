@@ -32,6 +32,7 @@ from .gain_guard import GATE_CLOSED, GATE_UNKNOWN, guarded_set_mult
 from .pw_helpers import (
     MULT_HARD_CAP, pw_dump, find_convolver_node, find_gain_node, read_mult,
     find_quantum, find_sample_rate, find_filter_info, validate_mult,
+    is_gain_name, read_gain_mults,
 )
 
 log = logging.getLogger(__name__)
@@ -102,9 +103,9 @@ class GainRequest(BaseModel):
     @classmethod
     def validate_gains(cls, v: Dict[str, float]) -> Dict[str, float]:
         for name, mult in v.items():
-            if not name.startswith("gain_"):
-                raise ValueError(f"Invalid gain node name: {name!r}. "
-                                 f"Must start with 'gain_'")
+            if not is_gain_name(name):  # SecSpec 504c4a93 H-1 F2
+                raise ValueError("Invalid gain node name: must match "
+                                 "gain_[A-Za-z0-9_]+")
             # G3: refuse, never clamp (F-352 AC1).
             try:
                 v[name] = validate_mult(mult)
@@ -207,6 +208,10 @@ async def set_gain(request: Request):
                                        "type": "json_invalid"}])
 
     if MOCK_MODE:
+        unknown = [n for n in body.gains if n not in _mock_gains]
+        if unknown:
+            return _gain_not_found(unknown)
+
         async def write(_node_id: int, name: str, mult: float) -> bool:
             _mock_gains[name] = mult
             return True
@@ -227,13 +232,26 @@ async def set_gain(request: Request):
                      "detail": "Could not read PipeWire state"},
         )
 
+    node_id, gain_params = find_convolver_node(pw_data)
+    if node_id is None:
+        return JSONResponse(
+            status_code=502,
+            content={"ok": False, "error": "convolver_not_found",
+                     "detail": "No convolver node in PipeWire"},
+        )
+    known = set(gain_params)
+    if not set(body.gains) <= known:
+        # F-057: pw-dump can leave a gain param out; enum-params is the
+        # second source (as in mute_all).  An exact member only (H-1 F1).
+        from_enum = await read_gain_mults(node_id)
+        known |= set(from_enum or ())
+    unknown = [n for n in body.gains if n not in known]
+    if unknown:
+        return _gain_not_found(unknown)
+
     errors = []
     applied = {}
     for name, mult in body.gains.items():
-        node_id, _ = find_gain_node(pw_data, name)
-        if node_id is None:
-            errors.append(f"node '{name}' not found")
-            continue
         result = await guarded_set_mult(node_id, name, mult)
         if result.ok:
             applied[name] = mult
@@ -252,6 +270,15 @@ async def set_gain(request: Request):
     if errors:
         result["warnings"] = errors
     return JSONResponse(result)
+
+
+def _gain_not_found(names: list[str]) -> JSONResponse:
+    """404 before any write: a name that is not a gain param on the
+    convolver (SecSpec 504c4a93 H-1 F1).  Nothing is written."""
+    log.warning("Gain write refused: unknown gain name(s) %s", names)
+    return JSONResponse(status_code=404,
+                        content={"ok": False, "error": "gain_not_found",
+                                 "names": names})
 
 
 def _gate_refused(reason: str | None, applied: dict) -> JSONResponse:

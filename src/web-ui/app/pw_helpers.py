@@ -281,6 +281,16 @@ def _parse_mult_from_enum(text: str, node_name: str | None = None) -> float | No
     return None
 
 
+# A gain param name: the only shape a name may have before it is put into a
+# pw-cli param string (SecSpec 504c4a93 H-1 F2: a quote would inject params).
+GAIN_NAME_RE = re.compile(r"gain_[A-Za-z0-9_]+")
+
+
+def is_gain_name(name: object) -> bool:
+    """True if ``name`` is a well-formed gain param name (fullmatch)."""
+    return isinstance(name, str) and GAIN_NAME_RE.fullmatch(name) is not None
+
+
 _RE_ENUM_GAIN_KEY = re.compile(r'String\s+"(gain_[A-Za-z0-9_]+):Mult"')
 _RE_ENUM_FLOAT = re.compile(r'Float\s+(\S+)')
 
@@ -365,8 +375,12 @@ def format_mult(mult: float) -> str:
 def _set_mult_sync(node_id: int, node_name: str, mult: float) -> subprocess.CompletedProcess | None:
     """Run ``pw-cli s`` synchronously (called from thread pool).
 
-    Re-validates ``mult`` (F-352 AC2): an invalid value never reaches pw-cli.
+    Re-validates ``mult`` (F-352 AC2) and the name (H-1 F2): neither an
+    invalid value nor a malformed name ever reaches pw-cli.
     """
+    if not is_gain_name(node_name):
+        log.error("Refusing pw-cli write: malformed gain name %r", node_name)
+        return None
     try:
         mult = validate_mult(mult)
     except ValueError as exc:
@@ -396,8 +410,12 @@ async def set_mult(node_id: int, node_name: str, mult: float) -> bool:
 
     Low-level writer with no gate check: callers go through
     ``gain_guard.guarded_set_mult`` (one Mult writer, PO r3 §3).  An
-    invalid value is refused here too, without running pw-cli.
+    invalid value or a malformed name (SecSpec H-1 F2) is refused here
+    too, without running pw-cli.
     """
+    if not is_gain_name(node_name):
+        log.error("Refusing set_mult: malformed gain name %r", node_name)
+        return False
     try:
         mult = validate_mult(mult)
     except ValueError as exc:
