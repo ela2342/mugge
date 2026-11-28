@@ -92,6 +92,25 @@ let
   rpi4RtKernel = (pkgs.callPackage "${nixosHardware}/raspberry-pi/common/kernel.nix" {
       rpiVersion = 4;
       argsOverride = {
+        # nixos-hardware's patch list, plus the upstream tools fix for the
+        # glibc-2.44 aarch64 headers ("unknown type name '__u128'" in
+        # tools/bpf/resolve_btfids; CI kernel run 46180109318). nixos-hardware
+        # adds it only `if pkgs.kernelPatches ? tools_128bit_types`, and
+        # nixos-26.11 (3068c73a) does not have that attribute yet (nixpkgs
+        # PR 581990, merged to staging-next 2026-11-02). Same URL + hash as
+        # that PR. Drop this when 26.11 ships tools_128bit_types.
+        kernelPatches = [
+          pkgs.kernelPatches.bridge_stp_helper
+          pkgs.kernelPatches.request_key_helper
+          {
+            name = "tools-add-128-bit-integer-types-for-aarch64";
+            patch = pkgs.fetchpatch {
+              name = "tools-add-128-bit-integer-types-for-aarch64.patch";
+              url = "https://github.com/torvalds/linux/commit/10a47fb67340bca274276faf855d7d460afd9a7a.patch";
+              hash = "sha256-w6ZnvodW2kS3bqtZVvVN5qDt1Zc7fJvnywki3MBsER0=";
+            };
+          }
+        ];
         structuredExtraConfig = (with lib.kernel; {
 
           # =============================================================
