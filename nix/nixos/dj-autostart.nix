@@ -6,9 +6,11 @@
 #
 # After a plain reboot: greetd -> labwc -> its autostart starts mixxx.service
 # -> Mixxx full-screen, with no dialog. GraphManager is already in DJ mode at
-# quantum 1024 (production.nix, main.rs set_quantum_for_mode) and links Mixxx
-# by its dj table: Master out_0/out_1 -> convolver mains + subs, Headphones
-# out_4/out_5 -> convolver AUX4/5. The web UI and port 8080 are production.nix
+# quantum 256 (production.nix, main.rs quantum_for_mode: 256 in every mode,
+# 1c q256) and links Mixxx by its dj table. Native PipeWire Mixxx (the
+# default here): Main:FL/FR -> convolver mains + the L+R sum on both subs,
+# Headphones:FL/FR -> convolver AUX4/5. The pw-jack fallback: Master
+# out_0/out_1 and Headphones out_4/out_5, same targets. The web UI and port 8080 are production.nix
 # and network.nix, unchanged. Gains and the gate are not touched: the boot
 # comes up with every gain_* at the .conf default (0, D-063) and the gate
 # closed, Mixxx or no Mixxx (AE 60e81d98).

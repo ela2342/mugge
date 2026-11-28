@@ -11,7 +11,8 @@
 #     0.26.1, so Engine Prime export is off (not needed here);
 #   - QML off keeps the classic widget skins; main needs Qt ShaderTools.
 # Called from dj-autostart.nix with the system's PipeWire
-# (services.pipewire.package, the 1.6.12 pin), so client and server match.
+# (services.pipewire.package: 1.6.2 on WS-A, the 1.6.12 pin on WS-B), so
+# client and server match.
 { mixxx, fetchFromGitHub, pipewire, kdePackages, glib }:
 
 mixxx.overrideAttrs (old: {
