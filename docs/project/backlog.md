@@ -2648,6 +2648,43 @@ priority!"
     WS-A scope adds: the GM graph-info timer -> a pipewire-rs Metadata
     listener + node events; no timer-path subprocesses (a grep test).
     Others as in v349.
+  - v350 PUSHED (CM): 1ac5dfe32bde7301714f5dd099b2629924f801dc on
+    14e31093. v351 bases on it and consumes PM addendum 160
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v351-add160-20261128.txt,
+    sha256
+    b4672e3e22e3c3b3cec1b086ce657408a9cd810389688696bf62447052235d95).
+    Built at MILESTONE: owner decision D-089.
+  - D-089 (owner, 2026-11-28): "So we have been waiting for ... how
+    long? For a CI to finish for something that is untested on the Pi?
+    We need to change the process here." PI-FIRST TESTING: (1) every
+    workstream head goes onto the Pi as a non-default test generation
+    as soon as it builds, and the on-Pi check list runs at once
+    (rollback = a reboot); (2) CI and the 7 reviews run in parallel;
+    (3) MERGE GATE = 7/7 + T1 + T2 + the Pi check list passed on that
+    head, or on a head whose diff to it does not touch Nix, config or
+    service code; (4) the Architect proposes path-conditional / split
+    CI jobs; (5) the CM's CI watch reports failures to the worker
+    within 5 min and never lapses silently. Supersedes CLAUDE.md Rule
+    13's sequence where it differs (TW updates it). Next free D-090;
+    the single-quantum decision takes the next free number when its
+    data exists.
+  - DECISION FILES: the TW stages D-072..D-088 in decisions/ + index
+    rows from
+    /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/pm-decision-records-D072-D077-20261128.md
+    (582ab43d) and
+    /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/pm-decision-records-D079-D088-20261128.md
+    (0d067a0c179d40c6b9c0b1481a7fcaa40cab8a835006c3d79788909b9e601c1e);
+    split by workstream (WS-A: D-079, 081, 082, 085, 086, 087, 088;
+    WS-B: D-080, 083, 084); D-078 from the PO record 77314657;
+    D-065.md status -> "REJECTED by the owner, 2026-11-28 (D-081)".
+    D-080 owner words: "Switch straight to it".
+  - OPEN TRACKING (v351; supersedes v350's line): WS-A #90 (head
+    00adfdf9) FEATURE-COMPLETE: F-549 fix, F-548, F-551 + captures,
+    D-087 sole driver + the Pi 5 IRQ adapter + never-suspend, the
+    status bar, the System view, docs part 1. Under D-089 it goes onto
+    the Pi as a test generation now; review + CI in parallel.
+    Follow-ups after WS-A: F-557 (P1, dropout count from PW profiler
+    events) then F-558 (P3, GM -> web-ui push). Others as in v350.
 
 ## Reserved IDs
 
@@ -2878,6 +2915,8 @@ Next free (v348; supersedes the line above; F-556 and D-086 filed in
 this version): F-557, US-184, D-087, T66.
 Next free (v350; supersedes the line above; D-087 and D-088 filed in
 this version): F-557, US-184, D-089, T66.
+Next free (v351; supersedes the line above; F-557, F-558 and D-089
+filed in this version): F-559, US-184, D-090, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4214,6 +4253,16 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-557** P1, FIRST follow-up after WS-A (Architect + AE; worker-10;
+  ~1 day incl. a Pi check): restore the web UI dropout/xrun count from
+  PipeWire PROFILER events, without polling and never via a
+  pw-dump/pw-top child (D-087). pipewire-sys 0.8 profiler.h allows a
+  raw bind; parse the nested profile POD (driver/follower xrun counts)
+  + tests (~200+ lines); events arrive per cycle (~190/s at q256); the
+  profiler adds RT-path cost while a client listens (Architect/AE
+  weigh it). Until then the UI shows "—" (tooltip "dropout count: see
+  follow-up").
 
 - **F-554** P1 ON-PATH (Architect; worker-10; branch
   chore/F-554-pipewire-1.6.12-bump; D-083): bump PipeWire 1.6.2 ->
@@ -16862,6 +16911,12 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-558** P3 LOW, after WS-A (Architect): GM pushes graph-value
+  change events to web-ui over the RPC (rpc.rs protocol change),
+  replacing web-ui's 0.5-s read of GM's in-memory cache; the last
+  polled hop (GM is event-driven internally; web-ui pushes to the
+  browser).
 
 - **F-556** P3 design decision (AE + PO, later; Architect request):
   what should the transfer-function measurement capture, the
