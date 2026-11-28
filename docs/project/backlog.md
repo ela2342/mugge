@@ -28,6 +28,14 @@ priority!"
   US-172); desktop with or without HDMI as in the ACs. Diagnosis
   order: the Architect and worker-2 decide (tryboot/order theory, then
   /proc/device-tree/chosen/log, then vclog); no PO round.
+- ACTIVE PRIORITY (D-072, owner 2026-11-28, verbatim via team-lead):
+  "graphics and real time kernel are the priority." Supersedes the
+  2026-10-31 "US-172 graphics top priority" line and widens it to the
+  RT kernel. PO (c83e1ab8, advice): the RT kernel is inside US-172
+  (AC11, route C); no new story unless the Architect wants the Pi 5 RT
+  kernel to merge on its own first. Worker plan in drafting (Architect
+  lead, PO, PM). The owner is looking for a USB cable to debug early
+  startup.
 - PRIORITY RE-PLAN (PO FINAL, 2026-10-26, with corrections; supersedes
   the PO's earlier #45 ruling). A. Pi lane (sequential, one Pi session
   at a time): 1. US-172c recovery (first step of US-172). 2. US-172
@@ -2112,6 +2120,58 @@ priority!"
     its approvals (re-review; for #80 a re-check may be enough,
     reviewers decide). DISK ~10.1 GiB, at the 10 GiB stop line; one
     heavy job at a time on the CM's go. Others as in v337.
+  - v338 PUSHED (CM, ls-remote 2026-11-28): chore/backlog =
+    6a06a836627fd1b17c599f696335cae6923ea14c, parent 0c29180f (file
+    729caaf2c3963a262702bb226afe9bf3b1e96133929fe1457864d5f963dbf63b).
+    v339 bases on it and consumes PM addenda 113-128 in
+    /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/
+    (held-for-v339-add113-20261102.txt to -add128-20261128.txt; add119
+    VOID, never sent, never cited; last one -add128 sha256
+    7ac798356d82432d9cedf068a10c7190c154a7b2822761b6045537386f8e3903).
+    The addenda stay the full record; v339 carries the state. Built at
+    MILESTONE: owner decisions D-072/D-073 and PR #80 merged. SESSION
+    RESTART: the team paused 2026-11-02 and was respawned 2026-11-28;
+    the PM rebuilt context from files. v339 was deferred 2026-11-02
+    for disk (add121) and is built now that the hold is lifted.
+  - D-072 (owner, 2026-11-28): active priority = "graphics and real
+    time kernel" (header). D-073 (owner, 2026-11-28): the standing
+    merge consent covers docs-only PRs ("yes, it does"); closes the
+    2026-11-02 open item; a FAILED job still blocks (Q2). Outputs
+    reaffirmed (owner, verbatim): "yes, nothing connected, PA turned
+    off, permission to play sound and restart at any time still
+    standing until further notice."
+  - PR #80 MERGED (CM): 2026-11-28T11:34:15Z under D-073, merge
+    8f508ed9c1ee8b6efc6b75024a6014ef0c86944c = origin/main; 7/7 at
+    2a48090a; docs-only (PR CI 41404970665, no failed job,
+    test-and-build skipped). QE C3 OPEN: the #78 docs kit is dry-run
+    on 8f508ed9 before it lands. Amps-on row 9 now mirrors the merged
+    safety.md.
+  - DISK: the add121 hold (2026-11-02, 1.91 GiB low point) is LIFTED,
+    19 GiB free (CM). Still: one heavy job at a time via the CM slot;
+    GC/store deletes owner-only; the hold returns below 10 GiB.
+  - CORRECTIONS (CM, 2026-11-28): L1s run 41405536654 at ea35aae1 =
+    SUCCESS. F-383 run 41403085653 at 10320a36 = FAILED in
+    test-and-build. R6n: experiment/US-172-R6n-rt-off is NOT on the
+    remote (local 21f28b34 over a1ea74dd release.yml); push blocked by
+    the missing gh "workflow" scope; owner options: add the scope or
+    push it themselves (owner: "no idea, we would need to look into
+    it"); SecSpec S1-S3 cd733428 covers 21f28b34, S4 never merges; R6n
+    stays PARKED (v330).
+  - OPEN TRACKING (v339; supersedes v338's line): PRIORITY D-072.
+    Worker plan for graphics + RT kernel in drafting (Architect lead;
+    PO input
+    /Users/gabriela.bogk/mugge-team-evidence/live/product-owner/po-plan-input-graphics-rt-r1-20261128.md,
+    c83e1ab8ce8046f994e1271ef165a021adb0100447ba7b02542b5bedb1b3b1b9).
+    No workers are running; worker-1 to worker-4 of the 2026-11-02
+    team have ended, and their pending acks are moot (PO): new workers
+    ack the governing set by sha at brief time. US-172 L1s: head
+    ea35aae1, CI 41405536654 SUCCESS; PR with body r2 (supersedes #52)
+    not yet opened; QE C1/C3 open. US-172 AC2a: all kit r2 open points
+    answered (state below); kit drafts unrun and unfrozen. #78
+    (F-439): worker-2 local commits up to 6401d6a9 not pushed; AE
+    VETO, AD and TW CR stand at 8c23f93f; PO advice: PARKED behind
+    D-072. F-383: PO advice: PARKED unless its CI failure can hit the
+    US-172/L1s CI. Others as in v338.
 
 ## Reserved IDs
 
@@ -2320,6 +2380,9 @@ Next free (v336; supersedes the line above; F-515 filed in this
 version): F-516, US-183, D-072, T66.
 Next free (v337; supersedes the line above; F-516 to F-527 filed in
 this version): F-528, US-183, D-072, T66.
+Next free (v339; supersedes the line above; D-072 and D-073 filed in
+this version, checked free across main docs/, the backlog and every
+.claude/worktrees checkout): F-528, US-183, D-074, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -3720,6 +3783,9 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      there = TW kit safety.r1.md bc2a45f8, AE 56dea7ee): 7/7, waiting
      for owner acceptance. Row 9 above stays as mirrored in v337 until
      #80 merges; then it mirrors the merged text.
+     v339: #80 MERGED (8f508ed9, 2026-11-28); row 9 mirrors safety.md
+     on main 8f508ed9. QE C4 (closure wording for rows 9/20) still
+     waits for #78.
   10. The 60-min flight-case thermal soak (GIG-READINESS entry, P1)
      PASS (AE: amps-on too, not only gig).
   11. F-372 (P1 below): the S-001 path check fix.
@@ -6395,6 +6461,43 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
     - worker-1 acks of 7f320c26, c181eceb and 8d2fd2b2 MISSING after
       two CM requests; escalated to team-lead (CM). Full-track
       generation HELD on disk.
+  - US-172 v339 STATE (supersedes the v338 lines above where they
+    differ; shas in PM add113-add128):
+    - AC2a deck start SETTLED: AE r3 873d8c57 (r1 403c284d and r2
+      b828936b VOID, never released) + addendum-1 9c65ccf7, RELEASED
+      by the QE (T3) and the AD (G6); AD D1 lead-in ADOPTED. QE notes
+      145febb1. Arch deck-start facts 2df942c3; M1 amendment-1
+      65eeeca5 (PIPEWIRE_AUTOCONNECT=false).
+    - AC2a G5 governing set: 46d90092 R-D3-1/2 + 7196cd6f (minus G5-4)
+      + 5466f51a + 1436a2d9 (G5-4a: every renderer line recorded; any
+      llvmpipe/softpipe = FAIL even beside V3D) + 6cd38856
+      (debug-level proof = journal "debug [" line; argv --log-level
+      debug --log-flush-level debug --color never; AE D1c release
+      b49d7b1c) + d799d539 (G5-L5 log-rate recording). AD: all AC2a
+      plan items CLOSED (G1-G7, D1-D3, O1); AD checks at kit review.
+    - AC2a kit r2 open points (worker-1 msg 809d90c0) ALL ANSWERED:
+      P2/P3/P5 Arch 9d02fbee (A04 writes CHANGE under the A03 grant
+      scope; get_gate live only between non-empty get_state reads;
+      stop() is the ruled STOP), P2 QE part f83bc12a (no impact on T2
+      c181eceb), P4 AE b590a777 (D2c probe P0-P4). CM: A02 = CHANGE
+      tier. The kit r2 drafts are UNRUN and UNFROZEN; the kit still
+      needs its AE release (S-A6) before any run. PO advice
+      (c83e1ab8): desk work may start now; pinning, release and run
+      wait for the kernel choice and AC1.
+    - L1s: CI 41405536654 at ea35aae1 SUCCESS (CM). Next: body r2 per
+      QE C1/C3 (acfc7790) -> PR (supersedes #52) -> 7 reviews. PO asks
+      the CM whether r14 7924403f is on story/US-172-layout-l1s; if
+      not, it rides with body r2.
+    - Story text: Part D r14 RELEASED (record 7924403f, result
+      2f65a24e); addenda A1-A12 (A12 dd42bea1); Q6 r2 73ce085c FINAL.
+      The r14 Status line is stale (names worker-1, 2026-10-31 route
+      plan); the PO asks the TW for a status-only edit once the plan
+      is agreed.
+    - RT kernel (D-072): the Pi still runs RT 6.12.62 from
+      bcm2711_defconfig (4K pages; cleared at bring-up, ead362c2). The
+      bcm2712 RT build (R6a, experiment/US-172-R6a-bcm2712-kernel
+      250199bc) lost its outputs; route C (CI ARM runner) is the
+      planned rebuild. Plan in drafting.
 - WirePlumber threads also get RTKit RR/20 (same RLIMIT_NICE / nice
   -11 EPERM cause as F-358). Outside AC13 and US-163 scope; after
   US-163. (Architect) Deploy-2 finding F1 (CM, QE): on the Pi 5 at
