@@ -40,10 +40,11 @@ in
 
   environment.systemPackages = with pkgs; [
     # ── Mixxx — DJ/PA mode ─────────────────────────────────────
-    # Runs via: pw-jack mixxx
+    # The same Mixxx the autostart runs (dj-autostart.nix): Mixxx main with
+    # native PipeWire on the Pi 5 (WS-B), else Mixxx 2.5 via pw-jack.
     # Hardware V3D GL (D-022) — no LIBGL_ALWAYS_SOFTWARE needed.
     # CPU ~85% with hardware GL (vs 142-166% with llvmpipe).
-    mixxx
+    config.mugge.dj.autostart.mixxx.package
 
     # ── Reaper — Live vocal performance mode ───────────────────
     # Runs via: pw-jack reaper

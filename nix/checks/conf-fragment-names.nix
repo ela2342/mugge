@@ -33,6 +33,7 @@ let
     "${pwTree}/pipewire.conf.d/21-usbstreamer-playback.conf"
     "${pwTree}/pipewire.conf.d/30-filter-chain-convolver.conf"
     "${pwTree}/jack.conf.d/80-jack-no-autoconnect.conf"
+    "${pwTree}/client.conf.d/85-mugge-mixxx-never-driver.conf"
     "${wpTree}/wireplumber.conf.d/50-usbstreamer-disable-acp.conf"
     "${wpTree}/wireplumber.conf.d/52-umik1-low-priority.conf"
     "${wpTree}/wireplumber.conf.d/53-deny-usbstreamer-alsa.conf"

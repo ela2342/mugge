@@ -11,6 +11,11 @@
 #   - GraphManager's speaker channel count (its HP ports are out_<n>, out_<n+1>);
 #   - the deployed 30-filter-chain-convolver.conf: conv_* -> clamp [-1, 1] -> gain_*
 #     on the 4 speaker channels (AE e3fd355e §4), all gain_* Mult defaults 0.0.
+#   - WS-B, Mixxx main with native PipeWire (MIXXX_NATIVE=1): soundconfig API
+#     PipeWire with NO device (AE B1); the managed [App] keys, pipewire_patchbay_sync 1
+#     among them (Architect A1); ExecStart without pw-jack, with --locale C and
+#     LANG/LC_ALL C.UTF-8 (A3); GM --mixxx-ports native; the deployed client.conf.d
+#     rule node.driver = false on node "Mixxx" (D-087).
 # Any failing test fails the build.
 #
 # Usage: nix build -L .#checks.aarch64-linux.mixxx-preseed
@@ -31,8 +36,12 @@ pkgs.runCommand "mixxx-preseed" {
   PRESEED_SOUNDCONFIG = argOf "--soundconfig";
   PRESEED_MANAGED_CFG = argOf "--managed-cfg";
   PRESEED_DB = db;
-  PRESEED_SCHEMA = "${pkgs.mixxx.src}/res/schema.xml";
-  MIXXX_VERSION = pkgs.mixxx.version;
+  PRESEED_SCHEMA = "${config.mugge.dj.autostart.mixxx.package.src}/res/schema.xml";
+  MIXXX_VERSION = config.mugge.dj.autostart.mixxx.configVersion;
+  MIXXX_NATIVE = if config.mugge.dj.autostart.mixxx.nativePipewire then "1" else "0";
+  MIXXX_ENV = builtins.toJSON config.systemd.user.services.mixxx.environment;
+  GM_MIXXX_PORTS = config.services.pi4audio.graph-manager.mixxxPorts;
+  GM_EXECSTART = config.systemd.user.services.pi4audio-graph-manager.serviceConfig.ExecStart or "";
   MUSIC_DIR = "${config.users.users.ela.home}/Music";
   SPEAKER_CHANNELS = toString config.services.pi4audio.graph-manager.speakerChannels;
   # F-318: the deployed jack.conf.d fragments (the same files jack-self-connect.nix tests); read at build time.
@@ -63,6 +72,11 @@ pkgs.runCommand "mixxx-preseed" {
     [ -f "$f" ] && export CONVOLVER_CONF="$f"
   done
   [ -n "''${CONVOLVER_CONF:-}" ] || { echo "no deployed 30-filter-chain-convolver.conf" >&2; exit 1; }
+  for p in $JACK_CONF_PKGS; do
+    f="$p/share/pipewire/client.conf.d/85-mugge-mixxx-never-driver.conf"
+    [ -f "$f" ] && export CLIENT_NEVER_DRIVER_CONF="$f"
+  done
+  [ -n "''${CLIENT_NEVER_DRIVER_CONF:-}" ] || { echo "no deployed client.conf.d/85-mugge-mixxx-never-driver.conf" >&2; exit 1; }
   # The whole dir: the test imports mixxx_preseed.py from beside itself.
   python3 -I ${../../scripts/mixxx}/test_mixxx_preseed.py 2>&1 | tee $TMPDIR/log
   grep -q '^OK' $TMPDIR/log

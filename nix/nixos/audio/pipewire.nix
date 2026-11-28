@@ -40,6 +40,11 @@ let
     # JACK config fragment (separate conf.d directory)
     mkdir -p $out/share/pipewire/jack.conf.d
     cp ${../../../configs/pipewire/80-jack-no-autoconnect.conf} $out/share/pipewire/jack.conf.d/80-jack-no-autoconnect.conf
+
+    # Client library fragment (every PipeWire client): D-087, native Mixxx
+    # (a pw_filter) is never a driver.
+    mkdir -p $out/share/pipewire/client.conf.d
+    cp ${../../../configs/pipewire/85-mugge-mixxx-never-driver.conf} $out/share/pipewire/client.conf.d/85-mugge-mixxx-never-driver.conf
   '';
 in
 {
