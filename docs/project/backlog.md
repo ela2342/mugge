@@ -2419,6 +2419,27 @@ priority!"
     F-548 (web UI "connection lost" + 443) deploys with #88. US-172
     VERIFY: closure needs AC2 + AC13 with the owner's Mixxx session
     AND F-549 fixed (D-079); F-549 next step PROF1. Others as in v342.
+  - v343 PUSHED (CM): 330f60fa2ac6bb026b51ef649f2a1150492072bc on
+    b920bc2b. v344 bases on it and consumes PM addendum 153
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v344-add153-20261128.txt,
+    sha256
+    c7fe9ac3bf5077f18f4a9e0b2be21d649e9dcd6592c1d36e63f7db30fc15f338).
+    Built at MILESTONE: #85 merged.
+  - MERGED: #85 (F-535, the Pi 5 trusts mugge.cachix.org) head
+    22167e1e -> merge 67baff483cfaaba58c92b0820379c40384eb5403; CI
+    46156304546; QE C2 met (board-guard 182/0). F-535 FIXED; its Pi
+    deploy rides with #88 (one deploy of main); CLOSED once that
+    deploy is verified. Queue: #87 (updated b965400f, one-line
+    re-approvals) -> #88 (US-183; update + CI) with F-548.
+  - OPEN TRACKING (v344; supersedes v343's line): AE FINDING (PROF1,
+    worker-5 82378906): the USBStreamer DRIVER node ERR rose 2 -> 7 in
+    ~40 min at q1024, before the F-548 web-UI spin: graph-level (all
+    outputs), would FAIL US-172 AC2(3); not safety. ID PENDING the
+    Architect: part of F-549, F-469 (same node at q256; would move
+    onto the DJ path) or new. Candidate cause: RT1 audit (owner
+    request; worker-5 read-only, Arch + AE "current vs should be"):
+    xHCI IRQ thread at FIFO 50 below Mixxx 83 / PW 88. US-172 AC2 AT
+    RISK. Others as in v343.
 
 ## Reserved IDs
 
@@ -3992,6 +4013,10 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   memory work). Acceptance: zero Mixxx-stream ERR in DJ mode. Next
   step PROF1. Related, not the same: F-469 (USBStreamer driver ERR at
   q256).
+  UPDATE (v344, owner correction via the CM; replaces "more in use (0
+  -> 4 in ~3 min)" above): "Mixxx idle throughout; possibly a burst
+  right after Mixxx start (MX2: 4 ERR in the ~6 min after start), then
+  ~1 per 5 min". The owner has never used Mixxx on the Pi 5.
 - **F-545** GIG-BLOCKING amps-on (AE + Architect): lifts AE #88 A3
   "supervised only" for the Mixxx device "USBStreamer 8ch Output":
   EITHER a fail-safe dummy physical sink for Mixxx OR a proven GM
