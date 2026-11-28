@@ -171,7 +171,7 @@ Until the list is closed, these rules apply on the Pi 5:
   headphones/IEMs not worn; report. (Section 5 check 10 is added by PR #45,
   paused; until then this paragraph is the rule.)
 - **Gate:** the GraphManager gate boots closed. Do not open it while any
-  Pi 5 row (1-3, 5-14, 19-21) of the list above is open.
+  Pi 5 row (1-3, 5-14, 19-22) of the list above is open.
 - **F-465 rule (no venue armed):** the GraphManager service has no venues
   directory, so it cannot arm a venue. Without a venue the gate cannot
   open and the gains stay 0: the gap blocks audio, it does not make
