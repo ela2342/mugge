@@ -3042,6 +3042,39 @@ priority!"
     /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/pm-decision-records-D089-D100-20261128.md
     (5b9cb2a19c44cfeb9a551874d6b97cf49824aabe97c7e6a26543300c31944fea);
     all ride with WS-A.
+  - v362 PUSHED (CM): 91ba74267d4390f2ad650727557771f2e1f14776. v363
+    bases on it and consumes PM addendum 172
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v363-add172-20261128.txt,
+    sha256
+    64b9064ee0c2efbff55ddedb9ce547ee205f3a804a51322e704ed3662b3561a2).
+    Built at MILESTONE: WS-A test gen 1b passed on the Pi.
+  - PI RESULT: WS-A TEST GEN 1b (lxfvf6k4; head ebecda8a = WS-A + #88
+    + gawk) test boot PASSED (worker-10 runB, SHA256SUMS
+    32a1a8e8e0e8ad31a97c1a5ee9f4b13c707a7be7b38c7074534b5dc56077298d):
+    the web UI HTTP 200 on 443 (and 8080) ~65 s after the reboot with
+    no manual step and not sluggish (F-548 fixed in the build; US-183
+    AC6 positive, closes on the WS-A deploy boot re-read; this tryboot
+    = QE W-1 for #90); Mixxx autostart full screen on "USBStreamer 8ch
+    Output", ERR 0; FIX-1 (xhci IRQ FIFO 90) PASS; the D-087 thread
+    table OK (data loop FIFO 88, GM / WP TS, rtkit + polkit absent);
+    one USBStreamer node, 4 clamps, gains 0, gate closed; 40 links all
+    by GM, 0 by WP, no Mixxx -> USBStreamer (F-551 verified on a test
+    generation); the W-4 upgrade read PASS. The Pi STAYS on 1b for the
+    owner; the next reboot returns to #88's gen 8 (9v245cbq). PENDING:
+    W-2 idle thermal (D-092 recording), the Architect's D-087 check
+    (d) (ftrace waker), R1 (client thread policy). Gen-1 phase-A reads
+    before 19:52:23Z stand; the rest of gen-1 phase A is void (the
+    owner opened the gate).
+  - WS-B: the Mixxx-main native-PipeWire switch (D-080; worker-6
+    a80856b6) has all four advisor verdicts: AE N1-N4 (df13ef8b; N1
+    node.autoconnect=false for "Mixxx"; N2 deploy with or after
+    F-551), QE T-1..T-3 (T-1 / T-2 met), SecSpec M-1..M-3 (1af9329d;
+    the alpha build adds parser-bug risk to the LOW "Mixxx parses as
+    ela" residual), Architect a222e188 (WaveformType 12 + AllShader;
+    the settings-upgrade step skipped).
+  - TW: the D-089..D-100 decision files are staged for WS-A docs part
+    2 (a converter bug that dropped the 3-digit D-100 was fixed:
+    decision IDs now have three digits).
 
 ## Reserved IDs
 
@@ -3296,6 +3329,8 @@ Next free (v361; supersedes the line above; D-100 filed in this
 version): F-573, US-184, D-101, T66.
 Next free (v362; supersedes the line above; D-101 filed in this
 version): F-573, US-184, D-102, T66.
+Next free (v363; supersedes the line above; F-573 filed in this
+version): F-574, US-184, D-102, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -17455,6 +17490,13 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-573** OWNER DECISION PENDING (team-lead; not a UX check): with
+  native-PipeWire Mixxx (D-080), Mixxx channels 3/4 have no native
+  port, so the 2 level-bridge-sw meters for them never get signal (39
+  vs 43 DJ links; no audio path lost). The owner has three options:
+  label the meters "unused", hide them, or leave them as they are.
+  Nothing is built until the owner answers.
 
 - **F-572** P3 UX, ON HOLD as an OWNER DECISION (team-lead): the full
   speaker/hardware editor flow for shipped vs custom profiles (a
