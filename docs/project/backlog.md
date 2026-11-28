@@ -3075,6 +3075,41 @@ priority!"
   - TW: the D-089..D-100 decision files are staged for WS-A docs part
     2 (a converter bug that dropped the 3-digit D-100 was fixed:
     decision IDs now have three digits).
+  - v363 PUSHED (CM): 2fe98230f3b12bac1d5d842f9b109d6a9f05491b. v364
+    bases on it and consumes PM addendum 173
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v364-add173-20261128.txt,
+    sha256
+    899977cf72649bdc55251fa12396431993479c51c755c985e639251d25546e97).
+    Built at MILESTONE: owner decision D-102. CORRECTION to v363
+    (append-only): R1 is CLOSED by the Architect with no fragments
+    (all PW client data loops at FIFO 83 without RTKit; WP TS
+    harmless); only the Mixxx data-thread re-read on 1b remains in
+    worker-10's last reads.
+  - D-102 (owner, 2026-11-28): "build it". D-101's design APPROVED =
+    the per-speaker limiter r4
+    /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/../audio-engineer/ae-per-speaker-limiter-design-r4.txt
+    (6edb243d695184bdfb16894c20e09a7b46f52731c4903466d9110df72898a4c0;
+    the AE wrote it, the Architect released it; r2 5ed405ab and r3
+    superseded): a limiter AFTER the gain node, the last stage per
+    speaker channel; ceilings from the data, today mains -33.8 dBFS
+    and sub -14.8 dBFS (sample-peak, no extra latency); the pre-gain
+    clamp REMOVED; GM keeps the gate CLOSED on a limiter / record
+    mismatch. The optional impulse test through the speakers is NOT
+    approved (the delay proof comes from the reported latencies).
+    worker-10 builds it in WS-A gen 2 after the 1b reads; the AE
+    reviews the build + the Pi tests. F-322 closes when built +
+    verified; F-559 is superseded (closes as such when gen 2 lands);
+    F-546 (the generated conf) must emit the same limiter. Next free
+    D-103.
+  - OPEN TRACKING (v364; supersedes v363's line): QE on 1b: W-1 PASS
+    (#90 evidence: HTTP 000 until t+54 s, then 200 on 8080 and 443, no
+    Pi command first), W-4 PASS. OPEN: W-2 (idle thermal, D-092
+    recording), the Architect's D-087 check (d) (ftrace waker), US-183
+    AC6 closure at the WS-A deploy boot, the Mixxx data-thread
+    re-read. WS-A gen 2 = F-566 install, F-567 + F-558, F-568, F-569,
+    F-570, D-098 443-only, the D-090 / D-093 / D-094 Mixxx keys, F-564
+    automount (U1-U6), the D-102 per-speaker limiter, F-571 rename
+    last. Others as in v363.
 
 ## Reserved IDs
 
@@ -3331,6 +3366,8 @@ Next free (v362; supersedes the line above; D-101 filed in this
 version): F-573, US-184, D-102, T66.
 Next free (v363; supersedes the line above; F-573 filed in this
 version): F-574, US-184, D-102, T66.
+Next free (v364; supersedes the line above; D-102 filed in this
+version): F-574, US-184, D-103, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
