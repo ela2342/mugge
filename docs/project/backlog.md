@@ -2841,6 +2841,31 @@ priority!"
     3; USBStreamer 1 = start-up) wait for the Architect (F-549
     consequences or separate); re-read on the WS-A generation. Others
     as in v355.
+  - v356 PUSHED (CM): 8884392d4a61786aa251e92b5b336c885802002d. v357
+    bases on it and consumes PM addendum 166
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v357-add166-20261128.txt,
+    sha256
+    906f7dab2062f0b7120f6fa3ff635ec85e4a23c3260a7cbe6e6b106825a9754c).
+    Built at MILESTONE: owner decision D-096; owner bug F-566.
+  - D-096 (owner, 2026-11-28): "Yeah, defer the USB stick testing."
+    The on-Pi plug check (SecSpec U7) is deferred and does not block
+    WS-A gen 2; F-564 is built with SecSpec U1-U6 (dfcc8c5f) +
+    build-time checks and stays open until the plug check runs. Next
+    free D-097.
+  - F-549 ACCEPTANCE ADDITION (Architect): the idle ERR counters on
+    gen 8 (pcm-bridge-capture 14, level-bridge-hw-out 3, USBStreamer
+    1) are most likely F-549 consequences; after the WS-A deploy ALL
+    of them must stay flat over the 30 + 30 min run; if
+    pcm-bridge-capture alone still rises, it becomes its own item
+    (related F-556 / F-551).
+  - OPEN TRACKING (v357; supersedes v356's line): #88 is BLOCKED by
+    F-566 (owner bug) until explained, in addition to C1 (CI). #91 (CI
+    speed-up) 7/7 at d2e55264 with two conditional approvals (QE
+    R-1/R-2; AD: rc also selects checks/browser/e2e); worker-9 fixing,
+    then update onto main + reconfirms. WS-A on HOLD until the owner
+    frees the Pi; gen 2 adds F-564 (USB automount, U1-U6). F-565 stays
+    at LOW (D-095; the Architect's crossing note putting AAC in WS-A
+    is overruled). Others as in v356.
 
 ## Reserved IDs
 
@@ -3083,6 +3108,8 @@ Next free (v355; supersedes the line above; F-563, D-093 and D-094
 filed in this version): F-564, US-184, D-095, T66.
 Next free (v356; supersedes the line above; F-564, F-565 and D-095
 filed in this version): F-566, US-184, D-096, T66.
+Next free (v357; supersedes the line above; F-566 and D-096 filed in
+this version): F-567, US-184, D-097, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4419,6 +4446,21 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-566** HIGH, TOP PRIORITY, owner-facing; BLOCKS #88's merge until
+  explained (worker-5 read-only diagnosis, OBSERVE 416c8a36 ->
+  Architect + AE; UX for the display). Owner: "After I select the
+  venue and open the gate, all channel gains are set to -inf. No
+  filter profiles, driver protection, speaker profiles etc. exist."
+  Expected (AE, knobs-up venue): mains Mult 0.017783 (-35 dB), sub1
+  0.022387 (-33 dB), sub2/HP/IEM 0.000001 (-120 dB, likely shown as
+  "-inf"), Add 0, clamps +-1, so "-inf" may be correct for 5 of 8
+  channels. Root cause pending: are mains/sub1 really 0 (a GM /
+  venue-path defect, possibly from #88's clamp change) or only
+  displayed so (F-397-class)? Candidates: F-397 (readback on suspended
+  nodes shows 0 / -inf), F-390 (speaker-config path split: "no speaker
+  profiles" may be an empty /etc/pi4audio/speakers), F-555 (graph
+  collapse), F-386, F-546 / F-348.
 
 - **F-564** P1, owner-facing (PO + Architect; worker-10, WS-A gen 2):
   a music source for the Pi beyond the owner's own copy into ~/Music:
