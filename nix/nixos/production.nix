@@ -121,9 +121,10 @@
       # the pcm-bridge sends (a mismatch made every frame size wrong and the
       # per-byte re-sync starved the web UI). Both instances send the same.
       PI4AUDIO_PCM_CHANNELS = toString config.services.pi4audio.pcm-bridge.instances.monitor.channels;
-      # F-548 / US-110: the passkey origins for both ports (443 by the
-      # nftables redirect, 8080 direct). Without it the default pins :8080.
-      PI4AUDIO_RP_ORIGIN = "https://mugge.local,https://mugge.local:8080";
+      # F-548 / US-110 / D-098: the passkey origin. The LAN reaches the web
+      # UI on 443 only (the nftables redirect), so :8080 has no legitimate
+      # client (SecSpec c53acc44).
+      PI4AUDIO_RP_ORIGIN = "https://mugge.local";
     };
   };
 

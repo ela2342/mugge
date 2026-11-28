@@ -10,7 +10,9 @@ Configuration via environment variables:
     PI4AUDIO_RP_ID      Relying Party ID (default: mugge.local)
     PI4AUDIO_RP_NAME    Relying Party display name (default: mugge)
     PI4AUDIO_RP_ORIGIN  Expected origin(s), comma-separated
-                        (default: https://<RP_ID>:8080)
+                        (default: https://<RP_ID>, the LAN port 443, D-098).
+                        Only exact https:// origins count; an http://
+                        origin or one with a wildcard is dropped.
 """
 
 from __future__ import annotations
@@ -43,11 +45,24 @@ RP_ID = os.environ.get("PI4AUDIO_RP_ID", "mugge.local")
 RP_NAME = os.environ.get("PI4AUDIO_RP_NAME", "mugge")
 
 def _get_expected_origins() -> list[str]:
-    """Parse expected origins from env or derive from RP_ID."""
+    """Parse expected origins from env or derive from RP_ID.
+
+    WebAuthn compares the client's origin exactly, so each entry must be
+    an exact ``https://`` origin (SecSpec c53acc44): an ``http://`` one or
+    one with a ``*`` is dropped with a warning, never widened.
+    """
     raw = os.environ.get("PI4AUDIO_RP_ORIGIN", "")
-    if raw:
-        return [o.strip() for o in raw.split(",") if o.strip()]
-    return [f"https://{RP_ID}:8080"]
+    if not raw:
+        return [f"https://{RP_ID}"]
+    origins = []
+    for o in (o.strip() for o in raw.split(",")):
+        if not o:
+            continue
+        if not o.startswith("https://") or "*" in o:
+            log.warning("Ignoring passkey origin %r: not an exact https origin", o)
+            continue
+        origins.append(o)
+    return origins
 
 EXPECTED_ORIGINS = _get_expected_origins()
 
