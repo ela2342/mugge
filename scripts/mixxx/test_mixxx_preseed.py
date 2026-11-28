@@ -119,13 +119,31 @@ class Installed(unittest.TestCase):
         self.assertEqual(keys, {
             ("[Config]", "Version"): ENV("MIXXX_VERSION"),
             ("[Config]", "show_menubar_hint"): "0",
-            ("[Config]", "hide_menubar"): "0",
+            ("[Config]", "hide_menubar"): "1",
             ("[Config]", "StartInFullscreen"): "1",
             ("[Library]", "RescanOnStartup"): "0",
+            ("[Library]", "ShowITunesLibrary"): "0",
+            ("[Library]", "ShowRekordboxLibrary"): "0",
+            ("[Library]", "ShowSeratoLibrary"): "0",
+            ("[Library]", "ShowTraktorLibrary"): "0",
+            ("[Library]", "ShowBansheeLibrary"): "0",
+            ("[Library]", "ShowRhythmboxLibrary"): "0",
+            ("[Library]", "SyncTrackMetadataExport"): "0",
+            ("[Library]", "SeratoMetadataExport"): "0",
+            ("[ReplayGain]", "ReplayGainEnabled"): "0",
+            ("[ReplayGain]", "InitialReplayGainBoost"): "0",
+            ("[ReplayGain]", "InitialDefaultBoost"): "0",
             ("[Controller]", "DJControl_Mix_Ultra_MIDI_1"): "1",
             ("[ControllerPreset]", "DJControl_Mix_Ultra_MIDI_1"): "Hercules-DJControl-MIX-Ultra.midi.xml",
         })
+        # worker-6 ca0fbef2: these three pin ReplayGain OFF / its boosts to 0;
+        # they can only lower the level, so they are exempt from the name ban.
+        RG_PINNED = {("[ReplayGain]", "ReplayGainEnabled"), ("[ReplayGain]", "InitialReplayGainBoost"),
+                     ("[ReplayGain]", "InitialDefaultBoost")}
         for grp, k in keys:   # AE 60e81d98 P3, Architect A3
+            if (grp, k) in RG_PINNED:
+                self.assertEqual(keys[(grp, k)], "0")
+                continue
             self.assertNotRegex(grp + k, r"(?i)vol|gain|pregain|master|headphone|eq|crossfader|autodj")
 
     def test_seed_db(self):
