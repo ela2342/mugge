@@ -2746,6 +2746,41 @@ priority!"
     (d2e55264). Mac disk 22.3 GiB after the D-091 GC; heavy builds on
     the GitHub ARM runner, the Mac does evals/checks/small builds only
     (team-lead). Others as in v352.
+  - v353 PUSHED (CM): e3f5ce78861f90e86ebe3a6bccd95ffa7246d5ad. v354
+    bases on it and consumes PM addendum 163
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v354-add163-20261128.txt,
+    sha256
+    ef5f088c99728cea3e23b95f337025401a34e77b8c97a951a0de70a8550530d1).
+    Built at MILESTONE: F-439 amps-on gate closed; owner decision
+    D-092.
+  - F-439 / #78 AMPS-ON GATE CLOSED: on-Pi MUTE read-back PASS
+    (worker-9, 46defd1f); AE: O4 R2(c) met. Pre-amps-on gate group
+    item (1) DONE. Row 20 (AE ruling): F-345 and F-513 CLOSED by the
+    AE's code review of #78 at 03ec6a7f + #78's unit tests; F-410,
+    F-344 and F-354 close after three cheap on-Pi NEGATIVES on the
+    gen-8 boot (unmute -> 410; a non-zero Mult with the gate closed ->
+    refused, 16 gains 0; SecSpec's injected-name payload -> 422, no
+    pw-cli, gains 0), one short CHANGE grant; any non-zero gain = MUTE
+    + a finding. Then QE C4 / TW closure wording for rows 9 and 20.
+    FIRST AMPS-ON SESSION step (AE): at the END, Close Gate with the
+    venue gains non-zero, then every gain_* read back = 0.000000
+    before the amps go off.
+  - D-092 (owner, 2026-11-28): "Test as is for now." Answers the F-562
+    cooling question (r2
+    /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/pm-owner-question-cooling-r2-20261128.md,
+    167e2f575e4202c7a7118cf90e5beb0c5c4d1fa61a698843883e8f5ce40b06bc)
+    for now: the AE's < 70 C start gate for load tests is WAIVED; each
+    run records the start temperature, throttle state and peak; >= 80
+    C or any throttling = STOP + record (absolute). Cooling is decided
+    later from those results; F-562 stays open. Next free D-093.
+  - OPEN TRACKING (v354; supersedes v353's line): #88 NOT merged:
+    waits for CI at 99e26537 (C1) and the QE boot-2 verdict (C4; QE
+    27d715d5: core PASS, 4 reads missing: renderer line, two v3d
+    counter reads, R9 parsed + DB, idle temperature; worker-5 OBSERVE
+    grant 5dc75523). WS-A gen 1 = plan r2 6ea5b78d (a switch test +
+    one tryboot for US-183 AC6). F-561 closes as "covered by F-467
+    (6)+(7) + 44f1d1df" when WS-A merges (on-Pi read in WS-A gen 1
+    phase B). Others as in v353.
 
 ## Reserved IDs
 
@@ -2982,6 +3017,8 @@ Next free (v352; supersedes the line above; F-559, D-090 and D-091
 filed in this version): F-560, US-184, D-092, T66.
 Next free (v353; supersedes the line above; F-560 and F-561 filed in
 this version): F-562, US-184, D-092, T66.
+Next free (v354; supersedes the line above; F-562 and D-092 filed in
+this version): F-563, US-184, D-093, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4318,6 +4355,17 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-562** P1 for load tests and gigs (AE + Architect; owner action):
+  the Pi 5 idles at 75.5-77.7 C after 10.5 min (worker-5 b2f7df74)
+  with passive cooling only (metal case; no fan; the cooling_fan DT
+  node is disabled). The owner chose "Test as is for now" (D-092):
+  load tests run without the < 70 C start gate, recording start
+  temperature, throttle state and peak; >= 80 C or throttling = stop.
+  Cooling (the official Active Cooler recommended; then enable the
+  cooling_fan DT node in the NixOS config) is decided later from those
+  results. Related: amps-on row 10 (flight-case thermal soak), the
+  2026-10-25 cooling record, AE P-2.
 
 - **F-559** HIGH, owner-driven (Architect + AE; WS-A second Pi test
   generation, worker-10): replace the hard +-1.0 clamp from #88 with a
