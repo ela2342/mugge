@@ -36,6 +36,16 @@ priority!"
   kernel to merge on its own first. Worker plan in drafting (Architect
   lead, PO, PM). The owner is looking for a USB cable to debug early
   startup.
+- PLAN (owner-approved 2026-11-28: "Start the workers... Focus on
+  getting things done."): PM plan r4 3b0cf0ff, updated as r6
+  /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/pm-plan-graphics-rt-r6-20261128.md
+  (e3a26636c31ca792d1a4b810569f328f22a7e4eaaaf91dc0d47ede56a0e3c356).
+  Workers: worker-5 L1s PR + Pi steps; worker-6 test kits; worker-7
+  F-529 CI fix; worker-8 history rewrite (done); worker-9 #78. Pi
+  order: one test head H (post-rewrite) -> tryboot H -> deploy H as
+  the default BEFORE the merge -> on one boot AC1, AC11, RT-4, AC2,
+  US-172 AC13, AC2a -> Rule 13 + owner acceptance -> merge with H~M
+  equality (Architect O1 r3 74340aac).
 - PRIORITY RE-PLAN (PO FINAL, 2026-10-26, with corrections; supersedes
   the PO's earlier #45 ruling). A. Pi lane (sequential, one Pi session
   at a time): 1. US-172c recovery (first step of US-172). 2. US-172
@@ -2172,6 +2182,101 @@ priority!"
     VETO, AD and TW CR stand at 8c23f93f; PO advice: PARKED behind
     D-072. F-383: PO advice: PARKED unless its CI failure can hit the
     US-172/L1s CI. Others as in v338.
+  - v339 PUSHED (CM, ls-remote):
+    a1b8c40655f80d1e8205fffe6496671dafe86b10, parent 6a06a836. HISTORY
+    REWRITE (owner-ordered, the private-email rule; done 2026-11-28
+    12:21Z by worker-8): every commit id changed, trees unchanged.
+    chore/backlog v339 is now 9fd3e4eb19798c5eaa77fa803cd262cef7f4ded9
+    (same tree); main 8f508ed9 is now
+    7abb6828a01c8083ee53fa833932e56b1caf39fa. Commit ids in this file
+    before this entry are PRE-REWRITE; resolve them through the frozen
+    map
+    /Users/gabriela.bogk/mugge-team-evidence/live/worker-8/sha-map.txt
+    (sha256
+    73eac0f2a6a81e8fbc176fb2acc9f21ea2864378cc339c43d6cf41259ddd87c4;
+    2322 commits, 801 changed) and
+    /Users/gabriela.bogk/mugge-team-evidence/live/worker-8/ref-map.txt
+    (90137da66729b1268cff3dd841f96ac2aa0349d230bb3d39357f71d8ae1d96c0).
+    Content hashes of evidence files (sha256) are not commit ids and
+    are unaffected, except files cleaned by worker-8 step 9 (old->new
+    list pending). v340 bases on 9fd3e4eb and consumes PM addenda
+    129-140 in
+    /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/
+    (held-for-v340-add129-20261128.txt to -add140-20261128.txt; last
+    one -add140 sha256
+    0efb7e47582f3bf46a9451aa87d65b830cb2717c2762e7dab9324a57eda654b9).
+    The addenda stay the full record; v340 carries the state. Built at
+    MILESTONE: owner plan approval, the rewrite, and the US-172
+    rulings set.
+    OLD -> NEW commit ids most cited in this backlog (from the map):
+      8f508ed9 (main after #80) -> 7abb6828a01c8083ee53fa833932e56b1caf39fa
+      cf2705d9 (#79 merge) -> de62190dbf4418bc3079490433b86acad29702c2
+      6a06a836 (backlog v338) -> 3956e55715041631a6dce77cf302453b05930310
+      a1b8c406 (backlog v339) -> 9fd3e4eb19798c5eaa77fa803cd262cef7f4ded9
+      ea35aae1 (L1s head (worker-4)) -> a1e14bdcd25c9ec27ef5bc1888aa9076d1c768cd
+      a1bdd18a (L1s r14 story commit) -> d65d6a56e4c373a294c8d72c83ff3791ce102f5d
+      022e4ebc (#81 head) -> 61f562d4591cf1f3ce41902f345f66328be60083
+      6401d6a9 (#78 local head (worker-2)) -> 0ffa9010602e2069ed6004aa33f8379673128b95
+      8c23f93f (#78 pushed head) -> e582da934366618231d9c1c2c21ea248404f605c
+      2a48090a (#80 head) -> 9ef453766f6585aa5e1e3aecb26a3dc9b08098fb
+      21f28b34 (R6n local head) -> be8b50f9ff3324cb331ddce44db16c5f9519384d
+      250199bc (R6a experiment head) -> 264719437dd8fe0e71e72f343a134998abc0abd8
+      10320a36 (F-383 S4 head) -> 1caef953d33ba7ce8a006a53b0f5994870d27015
+  - OWNER DECISIONS 2026-11-28: D-072 active priority "graphics and
+    real time kernel"; D-073 standing merge consent covers docs-only
+    PRs; outputs "nothing connected, PA turned off, permission to play
+    sound and restart at any time" reaffirmed; plan r4 approved.
+    Rewrite answers: the GitHub account never had the work address;
+    GitHub Support request deferred (residue: Actions run records, 37
+    closed-PR refs reaching 269 commits); no gc/reflog, backup mirror
+    kept; out-of-repo evidence cleaned by worker-8 with an old->new
+    sha list (never-overwrite overridden for that only).
+  - PRE-AMPS-ON GATE GROUP (add134/add139; before the first session
+    with anything connected to an output, or a gig): (1) F-439 / #78
+    closed = merged with the AE veto lifted, deployed, MUTE read back
+    as zero (AE O4 886c7d9a R2 + clarification-1 3e99a314); (2) F-533;
+    (3) AE R3 interim: amps-on with 2-way profiles only until GM
+    discovers gain_*; (4) LIVE MODE only: the US-030 Reaper q256
+    pre-session RT gate (PO 66f7373d, record b7048593, AE a6dea22b, QE
+    78403260). US-173 desk and branch work and Pi runs with nothing
+    connected are NOT gated (gains at 0). This group is not an amps-on
+    list row; a row needs an AE/SecSpec ruling plus a TW safety.md
+    change.
+  - #78 SLOT (PM, add133): resumes in parallel with US-172 (worker-9,
+    worktree fix-F-439-merge; local commits carried through the
+    rewrite). Reviews after the L1s Rule 13 round starts. Pi deploy
+    only after AC1 + AC2 + US-172 AC13 pass on H (Architect O1 r3 K1
+    and the CM DEPLOY grant line "no other activation on the Pi until
+    K1 ends"). Target: closed before the first amps-on session.
+  - MERGED: #80 (F-516, safety.md row 9) 2026-11-28T11:34:15Z under
+    D-073, merge 8f508ed9 (pre-rewrite; now
+    7abb6828a01c8083ee53fa833932e56b1caf39fa). OPEN PRs: #81 (docs,
+    GitHub account rename to ela2342; 7/7 at 022e4ebc pre-rewrite;
+    blocked by F-529; needs a fresh PR-event CI run at its
+    post-rewrite head). Every PR needs a fresh CI run post-rewrite (CI
+    does not carry over; QE f7d75c9e C1).
+  - OPEN TRACKING (v340; supersedes v339's line): PRIORITY D-072, plan
+    r6. US-172: rulings set (O1 r3 74340aac + add-1 3795e1e5 + AC2a
+    placement d27e7204; O2 r1 32330556 + add-1 r2 0ef81663; US-172
+    AC13 ebed9a84 + add-1 r3 45b96ff6; A13 r2 306f9352 GOVERNING; Part
+    D r15 96614547 RELEASED, governing once worker-5 commits it on the
+    post-rewrite L1s head); AC2 (ii) = userspace ctypes ALSA-seq
+    client, start_play only, no repeat (Arch 1bdc88fe, AE e7a62a3a, PO
+    fd733b9a); worker-5 deploy kit design ACCEPTED by all four;
+    worker-6 step-3 plan r3 delta 43c959a5 in delta reads (AE DT1
+    5d8facc3 binding); desk test offscreen on gen 6 without
+    --safe-mode (Arch 3555dd75); OPEN: AE WAV vs FLAC. F-529 (CI) must
+    land before any PR CI can pass. F-383/F-532 PARKED. Others as in
+    v339.
+  - FREEZE LIFTED 2026-11-28 12:45Z (CM; worker-8 local proof and step
+    9 evidence cleanup passed; the evidence old->new sha list is with
+    worker-8, PM checks it against PM citations). Since then: worker-7
+    F-529 branch pushed (8f879857, post-rewrite), PR follows; worker-5
+    builds H (holds the nix slot); #81 re-bundled at 61f562d4 for 7
+    re-verdicts; TW branch docs/US-030-ac-r2; worker-9 has its 2
+    scratch worktrees; worker-6 rebuilds desk-test kit r2. team-lead
+    parallel plan ADOPTED: the US-172 Pi work does not wait for F-529;
+    only the L1s MERGE does.
 
 ## Reserved IDs
 
@@ -2383,6 +2488,8 @@ this version): F-528, US-183, D-072, T66.
 Next free (v339; supersedes the line above; D-072 and D-073 filed in
 this version, checked free across main docs/, the backlog and every
 .claude/worktrees checkout): F-528, US-183, D-074, T66.
+Next free (v340; supersedes the line above; F-528 to F-534 filed in
+this version, each dup-checked at filing): F-535, US-183, D-074, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -3719,6 +3826,17 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-529** P1 ON-PATH BLOCKER (CI infra; filed 2026-11-28, add130):
+  the CI nixos-eval job fails with "qemu-user-static has no
+  installation candidate" (run 46141135120, #81). Root cause
+  (worker-7): ubuntu-latest is now ubuntu-26.04, which has no
+  qemu-user-static. Hits every PR, L1s included. Fix: worker-7, branch
+  fix/ci-qemu-user-static, ci.yml only (local fc674d44 pre-rewrite);
+  Architect CI review 17c7c0f3 APPROVE design + 4 PR conditions;
+  SecSpec consult APPROVE 7e71531c; eval-only check rc=0, no aarch64
+  inputs in the CI build steps (log 7efb76da). Dup check: no "qemu" in
+  v339 or any defects file; F-335 is a different failure.
 
 - **AMPS-ON PRECONDITION LIST (Pi 5)** (PO, 2026-10-25; the single
   consolidated list). Gates ANY amps, HP or IEM use of the Pi 5. Each
@@ -6498,6 +6616,66 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
       bcm2712 RT build (R6a, experiment/US-172-R6a-bcm2712-kernel
       250199bc) lost its outputs; route C (CI ARM runner) is the
       planned rebuild. Plan in drafting.
+  - US-172 v340 STATE (supersedes the v339 lines above where they
+    differ; shas in PM add129-add140; commit ids pre-rewrite unless
+    marked):
+    - RT kernel: KEEP K (rpi 6.12.62 PREEMPT_RT from
+      bcm2711_defconfig); prove it on the H default boot: AC11, RT-4
+      (uname -v PREEMPT_RT, CONFIG_PREEMPT_RT=y, pipewire FIFO 88;
+      /sys/kernel/realtime is a finding only), and NEW US-172 AC13 (RT
+      latency, ebed9a84 + add-1 r3 45b96ff6; A13 r2 306f9352
+      GOVERNING). A failed AC13 blocks US-172; a fix (e.g. R6a) may
+      become its own story. If AC13 P2 is INCONCLUSIVE only from
+      Mixxx-stream ERR, AC13 counts as met for US-172 and the Reaper
+      q256 run moves to US-030 (PO A13 r2). R6a and R6n PARKED.
+    - Order (O1 r3 74340aac + add-1 3795e1e5 + d27e7204): step 0
+      rewrite (DONE) and H cut on the rewritten main with tree-id
+      proofs; step 1 tryboot H (no profile link, H gcroot us172-H as a
+      direct symlink, closure pushed to cachix and verified;
+      tryboot.txt differs only in cmdline=, removed after return);
+      step 2 deploy H as the default (one DEPLOY grant, verbs 21-24,
+      citing the owner free hand); 4-way store-path chain; step 3 on
+      one boot: AC1, AC11, RT-4, AC2 (warm boot OK, 7be854a0), US-172
+      AC13, AC2a; then Rule 13 + owner acceptance + merge + H~M
+      equality (fail-closed). Gen-6 keep until AC1 + AC2 + AC13 pass:
+      K1 one activation only; K2 sha list x3 ((iii) last item of
+      worker-6's step-3 kit after AC2a, procedure defined in
+      worker-5's kit); K2-root exact FAT diff; K3 config-gen6.txt +
+      dry proof. Recovery: test boot resets itself; a dead or
+      always-hanging default boot = owner SD-card swap of
+      config-gen6.txt.
+    - Kits: worker-6 = step-1 tryboot kit + step-3 verdict kits;
+      worker-5 = step-2 DEPLOY kit (design ACCEPTED by AE 38decf7a, QE
+      36cfbc85, AD 096a72e7, Arch), runs both; disjoint files, shared
+      items cited by released sha. AC2 (ii): userspace ctypes ALSA-seq
+      client (Arch 1bdc88fe; snd-virmidi withdrawn; the P3 second-boot
+      fallback 08534225 will not trigger); start_play only, no repeat;
+      channel-coded tracks, 120 s lead-in, >= 32 min, >= 60 s silent
+      proof; read-back (b); level-bridge pos advancing (AE 1220bcc9),
+      floor exactly -120.0 (AE 43ff05cd). Session ends on PW pid/node
+      change, recreated convolver nodes or a compositor restart; xrun
+      or Mixxx-only restart = continue; not < 70 C in 30 min = cooling
+      finding to the PM (AE P-2: active cooling before amps-on US-173;
+      dup-check against amps-on row 10 first). Desk test: offscreen on
+      gen 6 without --safe-mode (Arch 3555dd75), DT1 no
+      USBStreamer/convolver/GM DJ links (AE 5d8facc3). Serial: no
+      console change (O2); earlycon only on a cable test boot, never a
+      verdict boot.
+    - Story text: Part D r15 RELEASED (record 96614547; result
+      5b2d5d77; diff ecf5ff5d; SUMS c11d133b) folds A13 r2 into r14;
+      governing once worker-5 commits it on the post-rewrite L1s head
+      (the CM confirms US-172.md = 2f65a24e there first). New workers
+      ack by sha at brief time; the old workers' pending acks are
+      moot. A12 acks from AE/QE/Arch arrived 2026-10-31; r14 was on
+      the L1s branch as a1bdd18a.
+    - US-030 (Live mode): new first AC "Pre-session RT gate" (Reaper
+      q256; gates the first live-mode session with anything connected;
+      PO 66f7373d, record b7048593) plus the AE channel-numbering
+      line; kit r2b a41fed21, GOVERNING release PO aa768a26 (ab0043ef
+      history only); lands docs-only after the freeze. Later US-030
+      refresh (Pi 5 / D-040; waits for Live mode priority) also adds
+      "Blocker: F-469 (see backlog)" (PO 74522966) and fixes the
+      remaining 0-based channel lines (l.25/l.28).
 - WirePlumber threads also get RTKit RR/20 (same RLIMIT_NICE / nice
   -11 EPERM cause as F-358). Outside AC13 and US-163 scope; after
   US-163. (Architect) Deploy-2 finding F1 (CM, QE): on the Pi 5 at
@@ -15616,6 +15794,34 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P2
 
+- **F-532** MEDIUM (provisional until the Architect/AE rule; room
+  correction; PARKED with F-383; filed 2026-11-28, add131): on the
+  F-383 branch (10320a36 pre-rewrite, CI 41403085653) sub1/sub2
+  min-phase verification fails at 8192 taps (residual +1.1 dB) for
+  2way-80hz-sealed crossover_only; 4 tests in
+  tests/service-integration/test_filter_deploy_e2e.py fail that pass
+  on main (QE df036b10). AE preliminary 5ceaba44: a filter defect by
+  default; no threshold widening without an AE file; on resume the
+  worker brings group delay and pre-ringing at 8192 and 16384 taps
+  (before/after) plus the subsonic HPF params. LINKED to F-262
+  (UPDATE, add135): test_full_session_api xfail(strict=False) XPASSes
+  on main and PASSes on F-383, so the verifier may be borderline or
+  nondeterministic; the Architect and AE look at both together.
+  Related, not the same: F-491, F-262 gate-xo (a), F-409. F-383 is not
+  mergeable until the 4 tests pass or a ruling replaces that.
+- **F-533** P2 security (owners SecSpec + Architect; filed 2026-11-28,
+  add132; scope final add137/add138): ONE separate branch, NOT L1s/H:
+  mask serial-getty@ttyAMA10 in the built toplevel; kernel.sysrq = 16
+  (sync only); S2 no sysrq_always_enabled; C4 board-guard lines;
+  SecSpec f1203f9e C2/C3/C5/C6 (no autologin, no emergencyAccess, as
+  board-guard output, C5 evidence on the first F-533 boot). GATE:
+  before the first gig or amps-on use (pre-amps-on gate group); not a
+  US-172 precondition. Exception (SecSpec S5): a live sysrq with bits
+  32/64/128/256 at the 01 OBSERVE read means SecSpec re-assesses
+  before AC2. Governing: O2 r1 32330556 + add-1 r2 0ef81663
+  (Architect; SecSpec 94e35bbe; AD re-release 251344c5). No other
+  activation on the Pi until K1 ends.
+
 - **US-177** Web-UI filter panel on 174d coefficient sets (Architect,
   2026-10-26, from the US-174d fallback; P2 PRE-PROD unless the
   Architect or the PO rule otherwise). Scope: deploy via the 174d set
@@ -16067,6 +16273,26 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-528** CLOSED (process; filed and closed 2026-11-28,
+  add129/add133): the Co-Authored-By trailer convention. Ruling
+  (team-lead): the config.md l.25 form "Co-Authored-By: Claude
+  <noreply@anthropic.com>" (no model version) is canonical; past
+  model-version trailers on main are drift and stay; #81 keeps its
+  trailer; the rewrite did not touch trailers.
+- **F-530** P3 security LOW (filed 2026-11-28, add130): repoint clone
+  remotes that still use the old GitHub account name (free to
+  register). Folds in AD N2 (#81 verdict aafa7779): e.g. the Pi and
+  the worktrees; the main repo origin is already ela2342/mugge.
+  Related, no ID: AD N1, team memory outside the repo names the old
+  account (TW/team-lead; dated note, not a blind replace).
+- **F-531** P3 (Architect; filed 2026-11-28, add130): scraper
+  User-Agent strings name github.com/gabriela-bogk/mugge. Out of scope
+  for #81.
+- **F-534** P3 security (owners SecSpec + Architect; filed 2026-11-28,
+  add136): CONFIG_MAGIC_SYSRQ_SERIAL off (SecSpec S6). Needs a kernel
+  rebuild of the proven kernel K, so not now; revisit with any kernel
+  rebuild (e.g. R6a).
 
 - **US-179** Web-only standalone room correction (side quest) (PO,
   2026-10-26; P3 side quest, below US-172, US-173/#63, US-174/F-262
