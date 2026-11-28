@@ -223,6 +223,21 @@ GL self-test tools: the option `mugge.pi5.glDiagnostics.enable`
 is on by default, and off in `mugge-pi5-bootstrap`, which has no display
 stack (US-172, architect 6f394d52).
 
+Binary caches (F-535): both Pi 5 configurations fetch store paths from
+`cache.nixos.org` first, then `mugge.cachix.org`, and accept only paths
+signed by one of those two keys (`require-sigs`). The mugge key is the
+same as in `flake.nix` `nixConfig`, and board-guard checks both lists.
+The Pi holds no cache token, because the cache is publicly readable.
+Trust: the Pi accepts anything signed by the mugge cache, which means
+anything that a holder of a mugge write token (the CI secret, the owner's
+Mac) uploads. The installer and the Pi 4 do not use the mugge cache.
+
+Venues without internet: a nix command run on the Pi itself (for example
+`nix shell`) waits on substituter timeouts for both caches. A deploy from
+the Mac (Section 8.3) copies the paths over and is not affected. Audio is
+unaffected (no nix call on the boot or audio path). If you must run nix on
+the Pi offline, pass `--option substituters ''` to use only the local store.
+
 ### 8.3 Deploy (incremental upgrade)
 
 Run from a clean checkout at the commit you want to deploy, on the Mac:
