@@ -196,6 +196,7 @@
                     updateGateUI();
                     setStatus("venue-status", "Venue '" + name + "' loaded", "c-safe");
                     fetchVenueDetail(name);
+                    gainsChanged();
                 } else {
                     setStatus("venue-status", "Error: " + (data.detail || data.error || "unknown"), "c-danger");
                 }
@@ -231,6 +232,7 @@
                     gateOpen = true;
                     updateGateUI();
                     setStatus("gate-status", "Gate opened", "c-safe");
+                    gainsChanged();
                 } else if (OPEN_REFUSED[data.error]) {
                     // F-439 W8 (UX 428b03d6, fff8391d): keyed on the exact
                     // code; the button stays usable, no auto-retry.
@@ -286,6 +288,7 @@
                     updateGateUI();
                     setStatus("gate-status", "Gate closed", "c-safe");
                     reportMute(true);
+                    gainsChanged();
                 } else {
                     closeGateFailed(data);
                 }
@@ -319,6 +322,12 @@
         var closeBtn = document.getElementById("gate-close-btn");
         if (closeBtn) closeBtn.disabled = false;
         reportMute(false);
+    }
+
+    // UX (WS-A, owner-found): the applied gains changed on the server; the
+    // Config tab re-reads them (never a stale "-inf").
+    function gainsChanged() {
+        document.dispatchEvent(new CustomEvent("pi-audio-gains-changed"));
     }
 
     function reportMute(ok) {
