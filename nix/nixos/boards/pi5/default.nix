@@ -16,6 +16,7 @@
     ./hardware.nix
     ./bootloader.nix
     ./gl-diagnostics.nix
+    ./ktimers.nix
     ./cachix.nix  # F-535
   ];
 

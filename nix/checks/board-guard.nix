@@ -191,6 +191,11 @@ let
   kernel = c: c.boot.kernelPackages.kernel;
   # WS-B: nixos-hardware raspberry-pi/common/kernel.nix (RPi stable_20261103).
   rtKernelVersion = "6.18.60";
+  # WS-B (Architect): the boot oneshot puts ktimers/N at FIFO 87, below PW's 88.
+  ktimersOk = c: let u = c.systemd.services.ktimers-priority or null; in u != null
+    && builtins.elem "multi-user.target" u.wantedBy
+    && lib.hasInfix "chrt -f -p 87" u.script
+    && builtins.match ".*chrt -f -p (8[89]|9[0-9]).*" u.script == null;
   isRtKernel = c: (kernel c).modDirVersion == rtKernelVersion
     && ((kernel c).structuredExtraConfig.PREEMPT_RT.tristate or null) == "y";
 
@@ -659,6 +664,7 @@ let
       { name = "bootstrap.minimal set"; ok = c.mugge.bootstrap.minimal; }
       { name = "no audio stack"; ok = !c.services.pipewire.enable; }
       { name = "no audio/display units"; ok = audioUnits c == [ ]; }
+      { name = "no ktimers-priority unit in the bootstrap"; ok = !(c.systemd.services ? ktimers-priority); }
       { name = "no vc4-kms overlay"; ok = !hasVc4 c; }
       { name = "8080 not opened (no web UI)"; ok = !(tcpOpen c 8080); }
       { name = "TCP inbound exactly [22]"; ok = allTcpPorts c == [ 22 ] && allTcpRanges c == [ ]; }
@@ -692,6 +698,7 @@ let
       { name = "greetd started only by the udev rule (US-172 AC8)"; ok = c.systemd.services.greetd.wantedBy == [ ] && c.systemd.services.greetd.aliases == [ ]; }
       { name = "PipeWire enabled"; ok = c.services.pipewire.enable; }
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
+      { name = "ktimers/N set to FIFO 87, never above 88 (WS-B, Architect)"; ok = ktimersOk c; }
       { name = "WirePlumber disables other ALSA cards"; ok = hasCardBlock c; }
       { name = "Mixxx autostart: mixxx + mixxx-preseed user units, started by labwc (US-183 AC1)"; ok = c.mugge.dj.autostart.enable && hasMixxxAutostart c; }
       { name = "TCP inbound exactly [22 443], no ranges (D-098, P-1)"; ok = lib.sort lib.lessThan (allTcpPorts c) == [ 22 443 ] && allTcpRanges c == [ ]; }
