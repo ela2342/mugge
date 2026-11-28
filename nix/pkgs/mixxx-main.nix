@@ -4,15 +4,16 @@
 # the native PipeWire backend (GSoC 2026; merged in main via PR #16590 and
 # follow-ups). Research: worker-6 460547da (read at mixxx fae4009a):
 #   - CMake: default_option(PIPEWIRE ...) on libpipewire-0.3 (pkg-config);
-#   - run time: mixxx.cfg [App] pipewire 1; [App] pipewire_patchbay_sync 1
-#     stops Mixxx creating its own (lingering) links, so GM routes alone
-#     (Architect A1, AE B2: a managed key, pinned by the drift check);
+#   - run time: the managed mixxx.cfg keys in
+#     configs/mixxx/mixxx-managed-pipewire.cfg ([App] pipewire 1,
+#     pipewire_patchbay_sync 1, ...);
 #   - main pins libdjinterop 0.27.1 EXACT and else downloads it; nixpkgs has
 #     0.26.1, so Engine Prime export is off (not needed here);
 #   - QML off keeps the classic widget skins; main needs Qt ShaderTools.
-# Not referenced yet: dj-autostart.nix switches to it after #88 (US-183)
-# merges into WS-B. The source hash is filled at the first fetch (the Mac
-# disk hold: no large fetch until the kernel builds off the Mac).
+# Called from dj-autostart.nix with the system's PipeWire
+# (services.pipewire.package, the 1.6.12 pin), so client and server match.
+# The source hash comes from the first ARM-runner build (the Mac disk hold:
+# no large fetch on the Mac).
 { lib, mixxx, fetchFromGitHub, pipewire, kdePackages, glib }:
 
 mixxx.overrideAttrs (old: {
@@ -32,4 +33,10 @@ mixxx.overrideAttrs (old: {
     "-DENGINEPRIME=OFF"
     "-DQML=OFF"
   ];
+  passthru = (old.passthru or { }) // {
+    # VersionStore::version() of this build: CMake project VERSION 2.7.0 +
+    # MIXXX_VERSION_PRERELEASE "alpha" (CMakeLists.txt l.580-582, 3212-3215).
+    # The managed [Config] Version must equal it (no upgrade path).
+    mixxxVersion = "2.7.0-alpha";
+  };
 })

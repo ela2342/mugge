@@ -12,6 +12,7 @@ really installs, passed in the environment:
 Without them only the self-contained tests run (python3 test_mixxx_preseed.py).
 """
 import importlib.util
+import json
 import os
 import re
 import sqlite3
@@ -93,9 +94,28 @@ class BuildDbAndInstall(unittest.TestCase):
                 P.build_db(schema, "/m", db)
 
 
+NATIVE_APP_KEYS = {
+    ("[App]", "pipewire"): "1",
+    ("[App]", "pipewire_patchbay_sync"): "1",
+    ("[App]", "force_buffer_size"): "0",
+    ("[App]", "force_samplerate"): "0",
+}
+
+
 @unittest.skipUnless(ENV("PRESEED_SOUNDCONFIG"), "needs the installed files (nix check)")
 class Installed(unittest.TestCase):
+    native = ENV("MIXXX_NATIVE") == "1"
+
     def test_soundconfig_drift(self):
+        if self.native:
+            # WS-B, AE B1: API PipeWire and NO device. Mixxx can then link nowhere by itself
+            # (with pipewire_patchbay_sync 1 it would not anyway); GM links its Main/Headphones ports.
+            r = ET.parse(ENV("PRESEED_SOUNDCONFIG")).getroot()
+            self.assertEqual(r.tag, "SoundManagerConfig")
+            self.assertEqual(r.get("api"), "PipeWire")
+            self.assertEqual(r.get("samplerate"), "48000")
+            self.assertEqual(list(r), [], "no SoundDevice, input or output element")
+            return
         """AE drift conditions (US-183 AC2): API JACK, Master offset 0 width 2, Headphones offset 4 width 2;
         one device = the USBStreamer JACK client with F-318 ignore-external deployed; no inputs; HP offset == GraphManager's HP port (out_<speaker channels>)."""
         r = ET.parse(ENV("PRESEED_SOUNDCONFIG")).getroot()
@@ -116,7 +136,8 @@ class Installed(unittest.TestCase):
     def test_managed_cfg_exact(self):
         g = P.parse_cfg(open(ENV("PRESEED_MANAGED_CFG")).read())
         keys = {(grp, k): v for grp, items in g for k, v in items}
-        self.assertEqual(keys, {
+        extra = NATIVE_APP_KEYS if self.native else {}
+        self.assertEqual(keys, {**extra,
             ("[Config]", "Version"): ENV("MIXXX_VERSION"),
             ("[Config]", "show_menubar_hint"): "0",
             ("[Config]", "hide_menubar"): "1",
@@ -157,8 +178,30 @@ class Installed(unittest.TestCase):
 
     def test_mixxx_execstart(self):
         e = ENV("MIXXX_EXECSTART")
-        self.assertRegex(e, r"/bin/pw-jack \S+/bin/mixxx --full-screen$")
+        if self.native:
+            # Port names are translated path names: --locale C keeps "Main"/"Headphones" (Architect A3).
+            self.assertRegex(e, r"^\S+/bin/mixxx --full-screen --locale C$")
+            self.assertNotIn("pw-jack", e)
+            env = json.loads(ENV("MIXXX_ENV"))
+            self.assertEqual((env.get("LANG"), env.get("LC_ALL")), ("C.UTF-8", "C.UTF-8"))
+            self.assertNotIn("PIPEWIRE_PROPS", env, "would override the D-087 filter.rules at connect")
+        else:
+            self.assertRegex(e, r"/bin/pw-jack \S+/bin/mixxx --full-screen$")
         self.assertNotIn("start-autodj", e)
+
+    def test_graph_manager_port_naming(self):
+        want = "native" if self.native else "jack"
+        self.assertEqual(ENV("GM_MIXXX_PORTS"), want)
+        self.assertRegex(ENV("GM_EXECSTART"), r"--mixxx-ports " + want + r"(\s|$)")
+
+    def test_mixxx_never_driver_rule(self):
+        """D-087: the deployed client.conf.d rule sets node.driver = false, priority.driver = 0 on node "Mixxx"."""
+        t = "\n".join(l.split("#", 1)[0] for l in open(ENV("CLIENT_NEVER_DRIVER_CONF")).read().splitlines())
+        m = re.search(r'filter\.rules\s*=\s*\[\s*\{\s*matches\s*=\s*\[\s*\{\s*node\.name\s*=\s*"Mixxx"\s*\}\s*\]'
+                      r'\s*actions\s*=\s*\{\s*update-props\s*=\s*\{([^}]*)\}', t)
+        self.assertIsNotNone(m, "filter.rules for node.name Mixxx with update-props")
+        props = dict(re.findall(r'([\w.]+)\s*=\s*(\S+)', m.group(1)))
+        self.assertEqual(props, {"node.driver": "false", "priority.driver": "0"})
 
     def test_labwc_autostart(self):
         lines = [l for l in ENV("LABWC_AUTOSTART").splitlines() if l.strip()]
