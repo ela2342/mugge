@@ -25,6 +25,31 @@ let
     ps.qrcode      # QR code generation for invite links
   ]);
 
+  # F-566 (Architect c60eae5d, b8fba3d3): the shipped speaker/hardware data as
+  # read-only store dirs (the F-465 venues pattern), merged with the editor's
+  # writes under /var/lib/mugge into one view in the unit's RuntimeDirectory
+  # (app/cfgroot.py). New names use mugge (rename ruling 05e0a579).
+  ymlTree = name: path: builtins.path {
+    inherit name path;
+    filter = p: type: type == "directory" || (type == "regular" && (lib.hasSuffix ".yml" p || lib.hasSuffix ".yaml" p));
+  };
+  shippedSpeakers = ymlTree "mugge-speakers" ../../../configs/speakers;
+  shippedHardware = ymlTree "mugge-hardware" ../../../configs/hardware;
+  stateDir = "/var/lib/mugge";
+  cfgrootEnv = {
+    MUGGE_CFGROOT = "%t/mugge/cfgroot";
+    MUGGE_SPEAKERS_SHIPPED_DIR = "${shippedSpeakers}";
+    MUGGE_HARDWARE_SHIPPED_DIR = "${shippedHardware}";
+    MUGGE_SPEAKERS_WRITE_DIR = "${stateDir}/speakers";
+    MUGGE_HARDWARE_WRITE_DIR = "${stateDir}/hardware";
+    # The existing read vars (renamed later by the rename script) point into the view.
+    PI4AUDIO_SPEAKERS_DIR = "%t/mugge/cfgroot/configs/speakers";
+    PI4AUDIO_HARDWARE_DIR = "%t/mugge/cfgroot/configs/hardware";
+    # Calibration is per device (the UMIK-1 file); the repo ships no cal file,
+    # so placing it is an owner/kit step.
+    PI4AUDIO_CAL_DIR = "${stateDir}/calibration";
+  };
+
   # Web UI source bundle: web-ui + room-correction + measurement as siblings.
   # The web-ui code resolves room-correction via ../../room-correction relative
   # to app/__file__, and measurement via PI4AUDIO_MEAS_DIR or relative path.
@@ -99,6 +124,14 @@ in
       };
     };
 
+    # F-566: the editor's write dirs + the calibration dir (ela-owned).
+    systemd.tmpfiles.rules = [
+      "d ${stateDir} 0755 ela users - -"
+      "d ${stateDir}/speakers 0755 ela users - -"
+      "d ${stateDir}/hardware 0755 ela users - -"
+      "d ${stateDir}/calibration 0755 ela users - -"
+    ];
+
     systemd.user.services.pi4-audio-webui = {
       description = "Pi4 Audio Workstation monitoring web UI (D-020)";
       after = [ "pipewire.service" ];
@@ -113,13 +146,18 @@ in
         PI4AUDIO_MEAS_DIR = "${webUiSrc}/measurement";
         # F-465: the same venue profiles GM reads.
         PI4AUDIO_VENUES_DIR = "${pi4audio-packages.venues}";
-      } // cfg.environment;
+      } // cfgrootEnv // cfg.environment;
 
       serviceConfig = {
         Type = "simple";
         # pw-dump, pw-cli, pw-metadata called by pw_helpers.py + config_routes.py
         Environment = "PATH=${pkgs.pipewire}/bin:${pkgs.coreutils}/bin";
         WorkingDirectory = toString cfg.webUiPath;
+        # F-566: $XDG_RUNTIME_DIR/mugge (%t/mugge), ela-owned; the merged view
+        # is built before uvicorn starts. A failed build fails the unit (C4).
+        RuntimeDirectory = "mugge";
+        # (Not -I: the module is found via WorkingDirectory, the store source.)
+        ExecStartPre = "${webUiPython}/bin/python -m app.cfgroot";
         ExecStart = lib.concatStringsSep " " ([
           "${webUiPython}/bin/uvicorn"
           "app.main:app"

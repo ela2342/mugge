@@ -199,3 +199,66 @@ class TestGateControls:
             pytest.skip(
                 "Gate indicator did not update to CLOSED — "
                 "local-demo may not propagate gate events via WebSocket")
+
+
+def _api_get(base_url, path, timeout=10):
+    resp = urllib.request.urlopen(f"{base_url}{path}", timeout=timeout)
+    return json.loads(resp.read())
+
+
+def _mult_to_db_text(mult):
+    """Python twin of config.js multToDb() + " dB"."""
+    import math
+    if mult <= 0:
+        return "-INF dB"
+    db = 20 * math.log10(mult)
+    if db <= -100:
+        return "-INF dB"
+    return f"{db:.1f} dB"
+
+
+class TestGateOpenShowsVenueGains:
+    """F-566 QE (b): after Open Gate on local-demo, the Config tab's gain
+    readouts equal the venue's values (never a stale -INF)."""
+
+    def test_open_gate_displays_venue_gains(self, config_page, local_demo_url):
+        _wait_for_ws_data(config_page)
+        detail = _api_get(local_demo_url,
+                          f"/api/v1/venue/detail?name={VENUE_NAME}")
+        expected = {ch["gain_node"]: _mult_to_db_text(ch["gain_mult"])
+                    for ch in detail["channels"]}
+        assert expected and all(v != "-INF dB" for v in expected.values()), (
+            f"local-demo venue has no finite gains: {expected}")
+
+        config_page.wait_for_function(
+            "(v) => !!document.querySelector("
+            "'#venue-select option[value=\"' + v + '\"]')",
+            arg=VENUE_NAME, timeout=WS_DATA_TIMEOUT_MS)
+        config_page.locator("#venue-select").select_option(VENUE_NAME)
+        config_page.locator("#venue-apply-btn").click()
+        open_btn = config_page.locator("#gate-open-btn")
+        expect(open_btn).to_be_enabled(timeout=GATE_TIMEOUT_MS)
+
+        config_page.once("dialog", lambda d: d.accept())
+        open_btn.click()
+        try:
+            expect(config_page.locator("#gate-indicator")).to_have_text(
+                re.compile(r"OPEN", re.I), timeout=GATE_TIMEOUT_MS)
+            config_page.wait_for_function(
+                """(exp) => Object.entries(exp).every(([n, t]) => {
+                    const el = document.getElementById('cfg-gain-value-' + n);
+                    return el && el.textContent.trim() === t;
+                })""",
+                arg=expected, timeout=GATE_TIMEOUT_MS)
+        except Exception:
+            shown = config_page.evaluate(
+                """(names) => Object.fromEntries(names.map(n => {
+                    const el = document.getElementById('cfg-gain-value-' + n);
+                    return [n, el ? el.textContent.trim() : null];
+                }))""", list(expected))
+            pytest.fail(f"displayed gains {shown} != venue gains {expected}")
+        finally:
+            try:
+                _api_post(local_demo_url, "/api/v1/venue/gate/close")
+            except Exception:
+                pass

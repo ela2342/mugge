@@ -343,6 +343,33 @@ let
     { name = "convolver capture + playback node.driver = false (D-087)"; ok = countIn "node.driver = false" convCode == 2; }
   ];
 
+  # F-566 (Architect c60eae5d, b8fba3d3): shipped speaker/hardware data in the
+  # store, merged with /var/lib/mugge writes into one view (both boards).
+  f566Profile = "profiles/2way-200hz-markaudio-ultimax.yml";
+  f566Checks = c: let e = (webUnit c).environment; sc = (webUnit c).serviceConfig;
+      tmp = c.systemd.tmpfiles.rules; in [
+    { name = "web UI reads speakers/hardware from the merged view (F-566)"; ok =
+        (e.MUGGE_CFGROOT or "") == "%t/mugge/cfgroot"
+        && (e.PI4AUDIO_SPEAKERS_DIR or "") == "%t/mugge/cfgroot/configs/speakers"
+        && (e.PI4AUDIO_HARDWARE_DIR or "") == "%t/mugge/cfgroot/configs/hardware"; }
+    { name = "shipped speakers/hardware are non-empty store dirs (F-566)"; ok =
+        lib.hasPrefix builtins.storeDir (e.MUGGE_SPEAKERS_SHIPPED_DIR or "")
+        && lib.hasPrefix builtins.storeDir (e.MUGGE_HARDWARE_SHIPPED_DIR or "")
+        && builtins.readDir e.MUGGE_SPEAKERS_SHIPPED_DIR != { }
+        && builtins.readDir e.MUGGE_HARDWARE_SHIPPED_DIR != { }; }
+    { name = "${f566Profile} shipped as committed (F-566)"; ok =
+        builtins.hashFile "sha256" "${e.MUGGE_SPEAKERS_SHIPPED_DIR}/${f566Profile}"
+          == builtins.hashFile "sha256" ../../configs/speakers/${f566Profile}; }
+    { name = "editor writes + calibration under /var/lib/mugge, tmpfiles ela-owned (F-566)"; ok =
+        (e.MUGGE_SPEAKERS_WRITE_DIR or "") == "/var/lib/mugge/speakers"
+        && (e.MUGGE_HARDWARE_WRITE_DIR or "") == "/var/lib/mugge/hardware"
+        && (e.PI4AUDIO_CAL_DIR or "") == "/var/lib/mugge/calibration"
+        && lib.all (d: builtins.elem "d /var/lib/mugge/${d} 0755 ela users - -" tmp) [ "speakers" "hardware" "calibration" ]; }
+    { name = "the view is built before the web UI starts, in RuntimeDirectory mugge (F-566 C2-C4)"; ok =
+        (sc.RuntimeDirectory or "") == "mugge"
+        && builtins.any (lib.hasInfix "-m app.cfgroot") (lib.toList (sc.ExecStartPre or [ ])); }
+  ];
+
   f551Checks = c: [
     { name = "WP linking off: exact feature list in 56-mugge-no-wp-linking (F-551)"; ok = wpNoLinkCode == wpNoLinkExpected; }
     { name = "56-mugge-no-wp-linking.conf deployed (F-551)"; ok = wpDeploys c "56-mugge-no-wp-linking.conf"; }
@@ -459,7 +486,7 @@ let
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "no ALSA card-block rule (Pi 4 follow-up)"; ok = !hasCardBlock c; }
       { name = "no mugge cache entry (F-535: Pi 5 only)"; ok = noMugge c; }
-    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ venues c);
+    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ venues c);
 
   pi5Common = conf: c: [
     { name = "board is pi5"; ok = c.mugge.board.name == "pi5"; }
@@ -549,7 +576,7 @@ let
       { name = "web UI PCM channels == both pcm-bridge instances (F-548)"; ok = pcmChannelsMatch c; }
       { name = "web UI passkey origins cover 443 and 8080 (F-548)"; ok =
           ((webUnit c).environment.PI4AUDIO_RP_ORIGIN or "") == "https://mugge.local,https://mugge.local:8080"; }
-    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ venues c);
+    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ venues c);
 
   installer = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) [
