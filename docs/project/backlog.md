@@ -2781,6 +2781,40 @@ priority!"
     one tryboot for US-183 AC6). F-561 closes as "covered by F-467
     (6)+(7) + 44f1d1df" when WS-A merges (on-Pi read in WS-A gen 1
     phase B). Others as in v353.
+  - v354 PUSHED (CM): cfb85a21ebe9e2ac80a5e9c6b4c007fc835f5d8b. v355
+    bases on it and consumes PM addendum 164
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v355-add164-20261128.txt,
+    sha256
+    42683ee580493abca5ade04dca4c03d015a5590d84c6e56d9b7e5b72a4248b20).
+    Built at MILESTONE: owner decisions D-093, D-094; amps-on row 20 +
+    F-354 closed.
+  - AMPS-ON ROW 20 (F-410, F-344, F-345, F-513) and F-354 CLOSED on
+    the Pi 5 (AE): F-410, F-344, F-354 by worker-9's on-Pi refusal
+    checks (SHA256SUMS
+    8d3905643c1a85beb180609ebc7b99334ad970174b505b3c5a61672cf5ba6ca4,
+    boot 9v245cbq; every request refused, all 8 gains 0.000000 after
+    each); F-345, F-513 by the AE's #78 code review + unit tests. The
+    checks ran before the reorder reached worker-9 (a minor order
+    deviation, disclosed; no harm). Next: QE C4 / TW closure wording
+    for amps-on rows 9 and 20 in safety.md.
+  - D-093 (owner, 2026-11-28): "Disable itunes, rekordbox and serato."
+    D-094 (owner, 2026-11-28): "I also would like to hide the top menu
+    bar, with the file etc. menus." Both as MANAGED Mixxx keys in the
+    WS-A gen 2 set, with D-090 (ReplayGain off) and drift asserts:
+    ShowITunes / ShowRekordbox / ShowSerato and the Traktor / Banshee
+    / Rhythmbox library keys = 0 (worker-6 c0909b11;
+    SeratoMetadataExport = 0 optional); the menu-bar key named by
+    worker-6. Next free D-095.
+  - OPEN TRACKING (v355; supersedes v354's line): #88: C1 CI open, C4
+    MET (QE 98742376, AC6 excepted), NEW C5 OPEN: F-563 ("Mixxx looks
+    dead") needs a named cause before the merge; if in #88's scope
+    (preseed, the empty seeded DB / ~/Music, permissions, soundconfig,
+    full screen) it is fixed in #88 + an owner check that Mixxx opens
+    music and plays; if outside, the Architect/PO say so on file and
+    US-183 AC8 stays open. ORDER on the Pi (team-lead): (1) worker-5's
+    read-only Mixxx diagnosis (OBSERVE 28ecfbe4); (2) WS-A phase A,
+    then phase B (plan r5 7fc7bb2c) when the hold lifts. WS-B kernel
+    try 3 run 46180897645. Others as in v354.
 
 ## Reserved IDs
 
@@ -3019,6 +3053,8 @@ Next free (v353; supersedes the line above; F-560 and F-561 filed in
 this version): F-562, US-184, D-092, T66.
 Next free (v354; supersedes the line above; F-562 and D-092 filed in
 this version): F-563, US-184, D-093, T66.
+Next free (v355; supersedes the line above; F-563, D-093 and D-094
+filed in this version): F-564, US-184, D-095, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4355,6 +4391,16 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-563** HIGH, owner-facing (worker-6 + Architect; AE for the audio
+  path): on the #88 generation (gen 8) Mixxx "looks dead". Owner: "The
+  mixxx ui needs a bit of love. Disable itunes, rekordbox and serato.
+  I can't seem to open any music. The audio path seems not to be
+  running, the whole thing looks dead." Root cause PENDING worker-5's
+  read-only diagnosis. Candidates for the diagnosis brief (not
+  conclusions): ~/Music empty and RescanOnStartup = 0 (UX U2), the
+  gate closed by design (US-183 AC5), F-548 and F-549 fixed only in
+  WS-A. BLOCKS #88's merge (QE C5) and US-183 closure.
 
 - **F-562** P1 for load tests and gigs (AE + Architect; owner action):
   the Pi 5 idles at 75.5-77.7 C after 10.5 min (worker-5 b2f7df74)
