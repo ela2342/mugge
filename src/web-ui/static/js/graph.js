@@ -304,6 +304,7 @@
         //   convolver nodes (left) and gain nodes (right)
         var convolvers = [];
         var gains = [];
+        var clamps = [];   // US-183 (AE e3fd355e 4): conv -> clamp -> gain on the speaker channels
         var nodesByName = {};
 
         for (var i = 0; i < internal.nodes.length; i++) {
@@ -313,13 +314,18 @@
                 convolvers.push(n);
             } else if (n.label === "linear") {
                 gains.push(n);
+            } else if (n.label === "clamp") {
+                clamps.push(n);
             }
         }
 
-        // Layout: convolvers on left sub-column, gains on right sub-column
-        var subColGap = 160;
-        var convX = parentX - subColGap / 2;
-        var gainX = parentX + subColGap / 2;
+        // Layout: convolvers left, clamps (US-183) middle, gains right. With
+        // clamps present the three sub-columns are narrow and wider apart.
+        var hasClamps = clamps.length > 0;
+        var subColGap = hasClamps ? 130 : 160;
+        var convX = hasClamps ? parentX - subColGap : parentX - subColGap / 2;
+        var clampX = parentX;
+        var gainX = hasClamps ? parentX + subColGap : parentX + subColGap / 2;
 
         var builtConvs = [];
         var builtGains = [];
@@ -337,10 +343,34 @@
                 colorKey: "dsp",
                 x: convX, y: cy,
                 inputs: ["In"], outputs: ["Out"],
+                narrow: hasClamps,
                 state: "active",
                 gm_managed: true
             });
-            builtConvs.push({ node: cn, name: convolvers[c].name });
+            builtConvs.push({ node: cn, name: convolvers[c].name, y: cy });
+        }
+
+        // Clamp nodes, each on the row of its convolver (clamp_X <-> conv_X).
+        var builtClamps = [];
+        for (var k = 0; k < clamps.length; k++) {
+            var suffix = clamps[k].name.replace("clamp_", "");
+            var row = null;
+            for (var r = 0; r < builtConvs.length; r++) {
+                if (builtConvs[r].name === "conv_" + suffix) { row = builtConvs[r]; break; }
+            }
+            var ky = row ? row.y : convStartY + k * (HEADER_H + PORT_PAD + PORT_ROW_H + PORT_PAD + NODE_GAP);
+            var kn = buildNode({
+                id: "gv-int-" + clamps[k].name,
+                label: "clamp " + suffix.replace("_", " "),
+                sublabel: "\u00b11.0",
+                colorKey: "dsp",
+                x: clampX, y: ky,
+                inputs: ["In"], outputs: ["Out"],
+                narrow: true,
+                state: "active",
+                gm_managed: true
+            });
+            builtClamps.push({ node: kn, name: clamps[k].name });
         }
 
         // Stack gains vertically (same y positions as convolvers)
@@ -374,29 +404,14 @@
             builtGains.push({ node: gn, name: gains[g].name });
         }
 
-        // Build internal links (convolver Out -> gain In). US-183: the 4 speaker
-        // channels have a clamp node in between (conv -> clamp -> gain, AE e3fd355e
-        // 4); it is not drawn, so its two links are shown as one conv -> gain link.
-        var clampSrc = {};
-        for (var ci = 0; ci < internal.links.length; ci++) {
-            var cl = internal.links[ci];
-            if (cl.input_node.indexOf("clamp_") === 0) {
-                clampSrc[cl.input_node] = { node: cl.output_node, port: cl.output_port };
-            }
-        }
-        var viewLinks = [];
-        for (var vi = 0; vi < internal.links.length; vi++) {
-            var vl = internal.links[vi];
-            if (vl.input_node.indexOf("clamp_") === 0) continue;
-            var cs = clampSrc[vl.output_node];
-            viewLinks.push(cs ? { output_node: cs.node, output_port: cs.port,
-                                  input_node: vl.input_node, input_port: vl.input_port } : vl);
-        }
+        // Build internal links (convolver Out -> gain In; on the speaker
+        // channels convolver -> clamp -> gain, every link drawn).
         var intLinks = [];
-        for (var li = 0; li < viewLinks.length; li++) {
-            var lnk = viewLinks[li];
-            var srcBuilt = findBuiltNode(builtConvs, builtGains, lnk.output_node);
-            var dstBuilt = findBuiltNode(builtConvs, builtGains, lnk.input_node);
+        var builtGainsAndClamps = builtGains.concat(builtClamps);
+        for (var li = 0; li < internal.links.length; li++) {
+            var lnk = internal.links[li];
+            var srcBuilt = findBuiltNode(builtConvs, builtGainsAndClamps, lnk.output_node);
+            var dstBuilt = findBuiltNode(builtConvs, builtGainsAndClamps, lnk.input_node);
             if (srcBuilt && dstBuilt) {
                 var outPort = findPort(srcBuilt.node.outputPorts, lnk.output_port);
                 var inPort = findPort(dstBuilt.node.inputPorts, lnk.input_port);
@@ -434,6 +449,7 @@
         return {
             convNodes: builtConvs,
             gainNodes: builtGains,
+            clampNodes: builtClamps,
             internalLinks: intLinks,
             entryPorts: entryPorts,
             exitPorts: exitPorts,
@@ -767,6 +783,10 @@
                 // Convolver nodes
                 for (var ic = 0; ic < ie.convNodes.length; ic++) {
                     group.appendChild(ie.convNodes[ic].node.g);
+                }
+                // Clamp nodes (US-183)
+                for (var ik = 0; ik < ie.clampNodes.length; ik++) {
+                    group.appendChild(ie.clampNodes[ik].node.g);
                 }
                 // Gain nodes
                 for (var ig = 0; ig < ie.gainNodes.length; ig++) {
