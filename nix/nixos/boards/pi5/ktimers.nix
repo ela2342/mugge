@@ -1,11 +1,18 @@
-# ktimers.nix — kernel timer threads at FIFO 87 on the Pi 5 (WS-B, Architect)
+# ktimers.nix — kernel timer threads at FIFO 87 on the Pi 5: GENERAL HARDENING
+# (WS-B, Architect), NOT part of the audio clock path.
+#
+# Owner, binding (D-087): "There shouldn't even be anything timer driven here,
+# the whole graph syncs to the USBStreamer clock!" The clock path is the
+# USBStreamer IRQ (WS-A); no timer is in it. This file only hardens the
+# timerfd wakeups that remain outside it.
 #
 # Newer PREEMPT_RT kernels run the timer softirq in dedicated per-CPU
-# `ktimers/N` threads (default FIFO 1). Architect ruling (both layers):
+# `ktimers/N` threads (default FIFO 1). Architect ruling:
 #   (a) the audio clock path is IRQ-driven (USBStreamer, xhci IRQ thread at
 #       FIFO 90): no timer in that chain;
-#   (b) every remaining timerfd-woken RT thread (PipeWire timeouts, clients)
-#       must not be starved by clients or control tasks: ktimers/N at FIFO 87,
+#   (b) hardening for every other timerfd-woken RT thread (PipeWire
+#       timeouts, clients), so clients or control tasks cannot starve them:
+#       ktimers/N at FIFO 87,
 #       above the clients (83) and GM, BELOW PipeWire's data loop (88) and the
 #       clock IRQ (90), so timer callbacks never preempt audio processing.
 #       Never above 88.
@@ -16,7 +23,7 @@
 
 lib.mkIf (!config.mugge.bootstrap.minimal) {
   systemd.services.ktimers-priority = {
-    description = "Kernel timer threads (ktimers/N) at SCHED_FIFO 87 (WS-B)";
+    description = "Kernel timer threads (ktimers/N) at SCHED_FIFO 87: hardening, not the clock path (WS-B, D-087)";
     wantedBy = [ "multi-user.target" ];
     after = [ "systemd-modules-load.service" ];
     serviceConfig = {
