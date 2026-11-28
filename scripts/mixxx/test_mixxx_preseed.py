@@ -195,13 +195,15 @@ class Installed(unittest.TestCase):
         self.assertRegex(ENV("GM_EXECSTART"), r"--mixxx-ports " + want + r"(\s|$)")
 
     def test_mixxx_never_driver_rule(self):
-        """D-087: the deployed client.conf.d rule sets node.driver = false, priority.driver = 0 on node "Mixxx"."""
+        """D-087 + AE N1: the deployed client.conf.d rule sets node.driver = false, priority.driver = 0 and
+        node.autoconnect = false on node "Mixxx", and no target.object (anywhere in the file)."""
         t = "\n".join(l.split("#", 1)[0] for l in open(ENV("CLIENT_NEVER_DRIVER_CONF")).read().splitlines())
         m = re.search(r'filter\.rules\s*=\s*\[\s*\{\s*matches\s*=\s*\[\s*\{\s*node\.name\s*=\s*"Mixxx"\s*\}\s*\]'
                       r'\s*actions\s*=\s*\{\s*update-props\s*=\s*\{([^}]*)\}', t)
         self.assertIsNotNone(m, "filter.rules for node.name Mixxx with update-props")
         props = dict(re.findall(r'([\w.]+)\s*=\s*(\S+)', m.group(1)))
-        self.assertEqual(props, {"node.driver": "false", "priority.driver": "0"})
+        self.assertEqual(props, {"node.driver": "false", "priority.driver": "0", "node.autoconnect": "false"})
+        self.assertNotRegex(t, r"target\.object|node\.target", "no link target for the Mixxx filter")
 
     def test_labwc_autostart(self):
         lines = [l for l in ENV("LABWC_AUTOSTART").splitlines() if l.strip()]
