@@ -3429,6 +3429,65 @@ priority!"
     F-581 on ws/A-1c-filters (worker-10, D-106); F-582 (verify
     US-112); the profile-activation owner question; #90's CI = F-580.
     The amps-on state (header) applies. Others as in v374.
+  - v375 PUSHED (CM): 226ba14d41405312e290838abf1d49b05ebc0e7f. v376
+    bases on it and consumes PM addendum 185
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v376-add185-20261129.txt,
+    sha256
+    062c3e9d8a9bf6fbb25751ed61a9c27d66a521469606d247ad91c60b7083d075).
+    Built at MILESTONE: the 1c-dev Pi test boot result (F-583
+    verified).
+  - F-583 PROGRESS: the fix 3c074811 (--developer) + --log-level
+    warning (Architect). PI RESULT (1c-dev test boot; worker-5 run dir
+    wsa-1c-dev-tb, SUMS cf4a02ee; toplevel 1db05lbm, head 40135a83):
+    F-583 VERIFIED on the fresh boot (Mixxx native PW, Main /
+    Headphones ports, GM links, 0 to the USBStreamer, q256) and after
+    a Mixxx restart. NEW there: F-587 (the PA path silent after a PW
+    restart) and F-588. PR #92 (1c-native, head 40135a83): CI ALL
+    GREEN incl. ci-gate, mixxx-preseed, board-guard. The libsecret
+    flake hit mixxx-preseed once more on the Mac linux-builder (CI
+    passed it; fallback 787b2717 kept).
+  - F-584 GIG-BLOCKING filed (AE). Docs (TW): NO amps-on row (the
+    amps-on list gates home tests too, where the AE allows
+    --developer); ONE fact sentence in safety.md "Pi 5 Platform
+    Status" (WS-A docs part 2): "Gig-blocking, not amps-on (AE):
+    F-584, Mixxx main must not run with --developer at a gig (it logs
+    from the RT audio thread on underflows); a gig build removes that
+    gate first." No PM mirror (not a numbered row).
+  - F-581 BUILT on ws/A-1c-filters (worker-10; local, identity
+    verified): f5446e1f3a5c3b9290ed8aaa4bcc02a02b43f2b6 on
+    25b6a1647be5ac89f0638e5411de28a52d29fa1f (F-566); head now
+    39ec23843fa062cd8c53d42af2d9aea106cfc290 (the stale
+    test_filter_chain_config.py fixed: 1 failure from F-581, 3
+    pre-existing from before D-063; comment-only path updates;
+    board-guard 292 PASS). Pushed after the F-583 re-test. AE RULING
+    M3 / S4 = option (b), a validator change: mandatory_hpf_hz is the
+    protection HPF CORNER; M3 (mains) / S4 (subs, only if set): |H| <=
+    -0.5 dB at f_hpf, <= -12 dB for f <= f_hpf/2, <= -24 dB for f <=
+    f_hpf/4; M1, M2, M4, S1-S3 unchanged. Survey r1
+    9176f3e2d332a73e27907894963c3e12598f8f753df2388a0bd3fedde910051b:
+    the reviewed set + all 7 generated 2-way sets PASS; AE ACCEPTED
+    (68945a9fa051e5fc4baa366ac073e946aaf0eb5ceb7c2afeb15a464f6fa0a7ce;
+    stopband margin >= 20 dB; refusals correct). STILL DUE before
+    amps-on with a generated set: the AE's row 22 content review per
+    set. Web-ui unit suite 1306 passed / 0 skipped.
+  - PROGRESS ON EXISTING ITEMS (dups, no new IDs): F-362:
+    test_filter_routes.py (85 tests) silently skipped since 2026-03-28
+    (e5ed2cea removed _PROFILES_DIR; the import guard skipped the
+    module) FIXED on ws/A-1c-filters (a plain import; 86/86 pass);
+    closes for this module at the merge; the other four guarded
+    modules stay open. F-365: checks.test-web-ui has 2 collection
+    errors (test_committed_venue_coeffs.py, test_f439_mute_all.py;
+    test_coeffs_deploy.py needs the same): its sandbox lacks configs/
+    and scripts/; fix = copy them as test-room-correction does; ci.yml
+    runs no checks.*, not gig-blocking. F-239 (2way-80hz-ported:
+    missing sub-ported-15.yml identity) re-confirmed OPEN by
+    worker-10. AE's corrected F-348 rule (1) to the TW (31b05ced).
+  - OPEN TRACKING (v376; supersedes v375's line): F-587 (Architect +
+    AE recovery ruling; Architect + worker-6 desk diagnosis); F-583
+    re-test kit r2 (e45046ce) waits for the amps off; ws/A-1c-filters
+    push after it; PR #92; F-584 before gigs; F-582; the
+    profile-activation owner question; #90's CI = F-580. The amps-on
+    state (header) applies. Others as in v375.
 
 ## Reserved IDs
 
@@ -3705,6 +3764,8 @@ Next free (v373; supersedes the line above; D-106 filed in this
 version): F-582, US-184, D-107, T66.
 Next free (v375; supersedes the line above; F-582, F-583 and D-107
 filed in this version): F-584, US-184, D-108, T66.
+Next free (v376; supersedes the line above; F-584 to F-588 filed in
+this version): F-589, US-184, D-108, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -5041,6 +5102,42 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-587** P1, the D-103 path (Architect + AE joint ruling on
+  recovery; Architect + worker-6 desk diagnosis): on 1c-dev (1db05lbm,
+  head 40135a83), after a PipeWire restart, native Mixxx's stream
+  never completes a cycle (ERR about 190/s); the convolver and
+  convolver-out stay suspended; the level-bridges and pcm-bridges do
+  not rejoin the graph (not PartOf pipewire). The PA path is SILENT
+  after any PW restart until more is restarted. Evidence: worker-5 run
+  dir wsa-1c-dev-tb, SUMS cf4a02ee (45-k3.txt,
+  47-after-pwrestart.txt). team-lead recommends: restart Mixxx + the
+  bridges; fallback a reboot. Dup check: the bridge half is the
+  existing AMPS-ON PRECONDITION (amps-on row 5 / F2); the stream stall
+  and the suspended convolver are new. Related: F-373, F-579, F-358.
+
+- **F-584** GIG-BLOCKING (AE; linked to F-583; at the next planned
+  Mixxx rebuild): a gig build must NOT log from the RT audio thread or
+  carry the Mixxx perf-stats collection. REQUIRED before any gig: a
+  one-line postPatch in mixxx-main.nix removing the getDeveloper()
+  gate on the native PW backend, so the gig build runs WITHOUT
+  --developer. NOW (AE): --developer is OK for the owner's sessions
+  and the tests WITH --log-level warning; the RT-thread underflow
+  qWarning fires only on an xrun; if xruns appear, the count may be
+  inflated by this logging: re-check with the patch before blaming the
+  system. Not an amps-on row (TW); one fact sentence in safety.md "Pi
+  5 Platform Status". Related: F-583, D-080, D-107, F-549.
+
+- **F-585** P1, D-104 filter work (worker-10 with F-581; Architect for
+  the code path): the boot profile 2way-200hz-markaudio-ultimax can
+  NOT be generated from the web UI:
+  config_generator.validate_and_raise rejects the UMII18's documented
+  "mandatory_hpf_hz: null" D-031 exception. AE RULING:
+  config_generator must ACCEPT "mandatory_hpf_hz: null" as the
+  documented D-031 exception (no subsonic HPF, as for the UMII18-22).
+  Dup check: related to F-391 AE 5 and the P3 "D-031 exception as a
+  structured field" item; neither recorded this consequence. Related:
+  F-391, F-566, F-581, D-031.
 
 - **F-583** P1, the D-103 path (worker-6): Mixxx main's native PW
   backend is gated behind --developer at runtime (fae4009a;
@@ -17452,6 +17549,14 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P2
 
+- **F-586** P2 (QE owner; source worker-10):
+  configs/pipewire/tests/test_filter_chain_config.py is collected by
+  NO suite (not T1, not T2, not a flake check), so it rotted unseen (3
+  failures since D-063; fixed on ws/A-1c-filters 39ec2384). Fix: add
+  it to a suite that CI runs. Dup check: no item for its collection;
+  it is cited only as F-395's suspend guard (:83/85), which therefore
+  never ran. Related: F-395, F-362, F-365, D-063.
+
 - **F-582** P2 (source worker-10; links US-112, does not duplicate it:
   US-112 is REVIEW and its PW 1.6.2 patch regen is unknown per
   status.md): VERIFY the US-112 convolver hot-reload patch
@@ -17982,6 +18087,11 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-588** P3 (worker-6 + Architect): Mixxx's [Library]
+  RepairDatabaseOnNextRestart stays 1 after 2 starts on 1c-dev (K2.3
+  expected 0; SUMS cf4a02ee), so every start may run the database
+  repair. Dup check: no backlog hit. Related: US-183, D-093.
 
 - **F-579** P3 LOW (Architect): a crash-proof Mixxx / PipeWire
   coupling (an Upholds= drop-in on pipewire.service, retrying until
