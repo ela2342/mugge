@@ -68,9 +68,7 @@ in
     pi4audio-packages.pi5-thermal-watch
 
     # ── pw-jack wrapper ────────────────────────────────────────
-    # Provided by the PipeWire JACK bridge (services.pipewire.jack.enable
-    # in audio/pipewire.nix). Listed here as documentation — the binary
-    # comes from the pipewire package, which is already in the system path
-    # when services.pipewire.jack.enable = true.
+    # pw-jack comes from PipeWire's "jack" output, which audio/pipewire.nix
+    # puts on the system path (services.pipewire.jack.enable is not used).
   ];
 }

@@ -49,7 +49,10 @@ in
     alsa.enable = true;
     alsa.support32Bit = false;  # aarch64 only
     pulse.enable = true;
-    jack.enable = true;
+    # No jack.enable (deprecated on 26.11): it only set a global
+    # LD_LIBRARY_PATH to PipeWire's libjack. JACK clients run under the
+    # pw-jack wrapper instead (mixxx.service; Reaper by hand), added to the
+    # system path below. jack.conf.d fragments still come from configPackages.
 
     configPackages = [ pipewireConfigs ];
   };
@@ -100,4 +103,8 @@ in
     "C /etc/pi4audio/coeffs/combined_sub1_lp.wav   0644 root root - ${diracCoeffs}/combined_sub1_lp.wav"
     "C /etc/pi4audio/coeffs/combined_sub2_lp.wav   0644 root root - ${diracCoeffs}/combined_sub2_lp.wav"
   ];
+
+  # pw-jack lives in PipeWire's "jack" output, which nothing put on the
+  # system path before (jack.enable only added the libs).
+  environment.systemPackages = [ config.services.pipewire.package.jack ];
 }
