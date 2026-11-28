@@ -226,9 +226,11 @@ Trust: the Pi accepts anything signed by the mugge cache, which means
 anything that a holder of a mugge write token (the CI secret, the owner's
 Mac) uploads. The installer and the Pi 4 do not use the mugge cache.
 
-Venues without internet: any nix operation on the Pi (a deploy, `nix shell`) waits on substituter timeouts for both
-caches. Audio is unaffected (no nix call on the boot or audio path). Deploy before the gig, or pass
-`--option substituters ''` to use only the local store and what the Mac copies over.
+Venues without internet: a nix command run on the Pi itself (for example
+`nix shell`) waits on substituter timeouts for both caches. A deploy from
+the Mac (Section 8.3) copies the paths over and is not affected. Audio is
+unaffected (no nix call on the boot or audio path). If you must run nix on
+the Pi offline, pass `--option substituters ''` to use only the local store.
 
 ### 8.3 Deploy (incremental upgrade)
 
