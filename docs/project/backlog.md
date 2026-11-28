@@ -2979,6 +2979,38 @@ priority!"
     (ARM run 46183702887); then gen 2 (F-559, D-090 / D-093 / D-094
     keys, F-566 install, F-567 + F-558, F-568, F-569, F-570, D-098
     443-only, F-571 last). Others as in v359.
+  - v360 PUSHED (CM): 8dd0372a3afe57c774b37d9c735719f111a52486. v361
+    bases on it and consumes PM addendum 170
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v361-add170-20261128.txt,
+    sha256
+    91a068eab87e3a63e29cda0764a67eb054a514b55ab64dfe9d8ae2a7cac8bc7a).
+    Built at MILESTONE: owner decision D-100; WS-A gen 1b built.
+  - D-100 (owner, 2026-11-28): "CAN THE SECURITY SPECIALIST FUCKING
+    STOP MAKING CALLS ON UI?" TEAM RULE: no advisor sets rules on how
+    the owner uses the UI or the browser; advisors state facts, risks
+    and options. Amps-on ROW 6 (F-037) goes back to facts and risks
+    only (its edit is on hold until the TW rewrites it as facts, the
+    AE checks the risk facts); no usage-condition text is mirrored
+    here. The SecSpec's four home-session conditions for F-037 are
+    VOID as rules. Pre-amps-on gate group item (7) now reads: F-037 =
+    row 6, facts + risks, no usage rules. OPEN with team-lead: whether
+    D-100 also covers the AE audio-safety session rules that touch UI
+    use (#78 exception E-b / E-c, F-541); they stand until team-lead
+    says otherwise. Next free D-101.
+  - D-098 MECHANICS (Architect b137dd41 + addendum-1 3baa9f41; SecSpec
+    APPROVES 4aac4964, P-1..P-5): keep the 443 -> 8080 redirect; nft
+    accepts 8080 only as a redirected 443 (ct-original rule);
+    local-demo / dev stays on 8080; ss still shows *:8080 (the pass =
+    reachability). WebAuthn RP origin narrowed to
+    "https://mugge.local" (SecSpec c53acc44; board-guard asserts it).
+    TW doc edits: the user-journeys nft step -> a 443 check ("set by
+    NixOS, never by hand").
+  - OPEN TRACKING (v361; supersedes v360's line): WS-A gen 1b BUILT
+    (ARM run 46183702887; toplevel lxfvf6k4wd7kmpcynbp9xjs74jq6j7pn;
+    head ebecda8a = WS-A + #88 + gawk + the polkit board-guard row);
+    phase B tryboot once worker-10's pin is in (pin the out path +
+    check the run's head_sha). Mac disk 7.8 GiB after GC2 (it was 3.45
+    GiB, below the D-086 5 GiB line, before GC2). Others as in v360.
 
 ## Reserved IDs
 
@@ -3229,6 +3261,8 @@ Next free (v359; supersedes the line above; F-572 filed in this
 version): F-573, US-184, D-098, T66.
 Next free (v360; supersedes the line above; D-098 and D-099 filed in
 this version): F-573, US-184, D-100, T66.
+Next free (v361; supersedes the line above; D-100 filed in this
+version): F-573, US-184, D-101, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
