@@ -220,6 +220,13 @@ let
   gmVenuesEnv = c: builtins.filter (e: lib.hasPrefix venuesPrefix e)
     (lib.toList (gmUnit c).serviceConfig.Environment);
   gmVenuesDir = c: lib.removePrefix venuesPrefix (builtins.head (gmVenuesEnv c));
+  # F-548: the 443 redirect is exactly the one prerouting rule, in an inet table.
+  webui443 = c: let t = c.networking.nftables.tables.mugge-webui-443 or null; in t != null && t.family == "inet"
+    && builtins.match ".*type nat hook prerouting priority dstnat; policy accept;[[:space:]]+tcp dport 443 redirect to :8080[[:space:]]+}.*" t.content != null
+    && builtins.length (lib.splitString "redirect" t.content) == 2;
+  pcmChannelsMatch = c: let i = c.services.pi4audio.pcm-bridge.instances; in
+    ((webUnit c).environment.PI4AUDIO_PCM_CHANNELS or "") == toString i.monitor.channels
+    && i.monitor.channels == i.capture-usb.channels;
   venueFile = "home-lab-chn50p-ultimax.yml";
   unitText = c: name: c.systemd.user.units."${name}.service".text;
   venues = c: [
@@ -296,6 +303,7 @@ let
       { name = "no vc4-kms overlay"; ok = !hasVc4 c; }
       { name = "8080 not opened (no web UI)"; ok = !(tcpOpen c 8080); }
       { name = "TCP inbound exactly [22]"; ok = allTcpPorts c == [ 22 ] && allTcpRanges c == [ ]; }
+      { name = "no 443 redirect table (no web UI, F-548)"; ok = !(c.networking.nftables.tables ? mugge-webui-443); }
       # Architect 188a1b93: the option follows bootstrap.minimal.
       { name = "GL tools off in the bootstrap: none of glmark2, mesa-demos, grim (188a1b93)";
         ok = !c.mugge.pi5.glDiagnostics.enable && hasNoGl c; }
@@ -327,7 +335,11 @@ let
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "WirePlumber disables other ALSA cards"; ok = hasCardBlock c; }
       { name = "8080 open on the LAN (owner ruling, F-037)"; ok = builtins.elem 8080 (tcpPorts c); }
-      { name = "TCP inbound exactly [22 8080]"; ok = lib.sort lib.lessThan (allTcpPorts c) == [ 22 8080 ] && allTcpRanges c == [ ]; }
+      { name = "TCP inbound exactly [22 443 8080] (F-548)"; ok = lib.sort lib.lessThan (allTcpPorts c) == [ 22 443 8080 ] && allTcpRanges c == [ ]; }
+      { name = "443 -> 8080 redirect: inet table, prerouting nat, inbound only (F-548)"; ok = webui443 c; }
+      { name = "web UI PCM channels == both pcm-bridge instances (F-548)"; ok = pcmChannelsMatch c; }
+      { name = "web UI passkey origins cover 443 and 8080 (F-548)"; ok =
+          ((webUnit c).environment.PI4AUDIO_RP_ORIGIN or "") == "https://mugge.local,https://mugge.local:8080"; }
     ] ++ venues c);
 
   installer = conf:

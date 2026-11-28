@@ -1137,7 +1137,7 @@ for xruns via PipeWire and the web UI event log.
 # Monitor xruns via pw-top:
 pw-top
 
-# Or via the web UI System tab event log at https://mugge:8080
+# Or via the web UI System tab event log at https://mugge/
 
 # Monitor PipeWire journal:
 journalctl --user -u pipewire -f | grep -i xrun
@@ -1609,7 +1609,9 @@ desktop view that would appear on a connected monitor, with full interactive con
 
 The pi4audio web UI provides a comprehensive dashboard for monitoring and controlling
 the audio system from any browser on the local network. Access it at
-`https://mugge:8080`. It runs as a systemd user service:
+`https://mugge/` (port 443, redirected to the service's 8080; `https://mugge:8080` works too).
+On the Pi itself, use `https://localhost:8080` (the redirect is for inbound LAN traffic only).
+It runs as a systemd user service:
 
 ```bash
 systemctl --user status pi4-audio-webui
@@ -1877,7 +1879,7 @@ to change modes and quantum values.
 | Start Mixxx (DJ mode) | `pw-jack mixxx` (via labwc/VNC session) |
 | Start Reaper (Live mode) | `~/opt/REAPER/reaper` (via labwc/VNC session) |
 | Check system health | `~/bin/health-check` |
-| View web UI | Browse to `https://mugge:8080` |
+| View web UI | Browse to `https://mugge/` (or `https://mugge:8080`) |
 | Connect via VNC | VNC client to `mugge:5900` |
 | Load venue config | `curl -sk -X POST https://localhost:8080/api/v1/venue/select -H 'Content-Type: application/json' -d '{"venue":"production"}'` |
 | Open audio gate | `curl -sk -X POST https://localhost:8080/api/v1/venue/gate/open` |
