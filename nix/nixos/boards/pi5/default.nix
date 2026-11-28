@@ -16,6 +16,7 @@
     ./hardware.nix
     ./bootloader.nix
     ./gl-diagnostics.nix
+    ./cachix.nix  # F-535
   ];
 
   mugge.board = {
