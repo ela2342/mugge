@@ -2866,6 +2866,37 @@ priority!"
     frees the Pi; gen 2 adds F-564 (USB automount, U1-U6). F-565 stays
     at LOW (D-095; the Architect's crossing note putting AAC in WS-A
     is overruled). Others as in v356.
+  - v357 PUSHED (CM): 1fb4819c3c1013742b56d2b7660de2408f7c5ec3. v358
+    bases on it and consumes PM addendum 167
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v358-add167-20261128.txt,
+    sha256
+    92fca4c4ff95c8dd0d941f1746c41aae8c0780e8dae32fb8c2e1e95d8470f122).
+    Built at MILESTONE: owner decision D-097.
+  - D-097 (owner, 2026-11-28): "Replace pi4audio by mugge". Every
+    pi4audio name becomes mugge, names only (paths /etc/pi4audio ->
+    /etc/mugge and /var/lib/mugge, services, units, packages, modules,
+    env vars, code, docs) = F-571, one change planned by the Architect
+    (likely WS-A) with a Pi path migration and a CI grep-clean check;
+    the AE checks that no audio-safety value changes in substance.
+    Next free D-098.
+  - F-566 / F-567 OUTCOME: the owner's "all gains -inf" was a STALE
+    web-UI display (owner: "Ah. UI doesn't refresh after venue
+    load."); worker-5 verified the live Mults (mains 0.017783, sub1
+    0.022387, the 5 muted channels exactly 0.0, Add 0, clamps +-1).
+    The "no profiles" half is PRE-EXISTING on main (Architect
+    c60eae5d): no Nix file installs
+    /etc/pi4audio/{speakers,hardware,calibration}; per PO e1ab9812 it
+    is outside #88 and lands in WS-A gen 2. #88 now waits only for C1
+    (CI).
+  - OPEN TRACKING (v358; supersedes v357's line): WS-A gen 2
+    (worker-10; ws/A 7c0e1af0 has F-567 part 1) carries F-559
+    (limiter), F-564 (USB automount, U1-U6), F-566 (profile install:
+    shipped profiles as store paths, UI edits to /var/lib/mugge,
+    calibration seeding), F-567 (gain display + the F-558 push, now IN
+    WS-A), F-568 (effective quantum), F-569 + F-570 (QE test gaps),
+    F-571 (rename), D-090 / D-093 / D-094 Mixxx keys. #91 reconfirmed
+    at 4806dd5a by QE, AD, UX, SecSpec, TW, AE; Architect pending; CI
+    re-running. Others as in v357.
 
 ## Reserved IDs
 
@@ -3110,6 +3141,8 @@ Next free (v356; supersedes the line above; F-564, F-565 and D-095
 filed in this version): F-566, US-184, D-096, T66.
 Next free (v357; supersedes the line above; F-566 and D-096 filed in
 this version): F-567, US-184, D-097, T66.
+Next free (v358; supersedes the line above; F-567 to F-571 and D-097
+filed in this version): F-572, US-184, D-098, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4447,6 +4480,30 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P1
 
+- **F-567** P1 AMPS-ON BLOCKER = amps-on row 23 (UX + AE; worker-10,
+  WS-A): the web-UI gain display did not refresh after a venue load /
+  Open Gate and showed "-inf" while the live gains were applied: a
+  false "silent" display (same class as F-439 W2). Fix: re-fetch after
+  every venue / gate / mute / profile action and on tab show, plus the
+  gain push (F-558, in WS-A). Display rule (UX): gate closed or MUTE
+  -> "OFF"; gate open + venue gain_db <= -100 -> "muted (venue)";
+  otherwise the APPLIED Mult in dB with 1 decimal; applied != venue by
+  > 0.1 dB -> the applied value in amber + "(venue ...)"; unreadable
+  -> "-- dB"; never "-inf".
+- **F-566** P1 (Architect c60eae5d; worker-10, WS-A gen 2): speaker /
+  hardware / calibration profiles were never installed on the Pi 5
+  (pre-existing on main): the env defaults point to
+  /etc/pi4audio/{speakers,hardware,calibration} and no Nix file
+  installs them. Fix: shipped profiles as store paths (like the
+  venues), UI edits to /var/lib/mugge, calibration seeding. Folds
+  F-390's install half (F-390 keeps the read-path part). Test: F-569.
+- **F-571** P1 with WS-A (Architect plans, AE checks; worker-10): the
+  pi4audio -> mugge rename (D-097) as one change: the Pi path
+  migration (existing /etc/pi4audio content and /var/lib last-venue +
+  .bak carried over), a CI grep-clean check, no change in substance to
+  any audio-safety value (gain node names, venue gains, the gate,
+  D-063 boot Mult 0).
+
 - **F-566** HIGH, TOP PRIORITY, owner-facing; BLOCKS #88's merge until
   explained (worker-5 read-only diagnosis, OBSERVE 416c8a36 ->
   Architect + AE; UX for the display). Owner: "After I select the
@@ -5297,6 +5354,25 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      Row-count sentence after #87 (AE OK): "The list has 18 rows: 1-14
      and 19-22 ... On the Pi 5, rows 1-3, 5-14 and 19-22 must ALL
      hold".
+  23. F-567 (MIRRORED from the TW final text, AE wording 2026-11-28,
+     /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/../technical-writer/safety-row23-F567-final-r1.md
+     b3145b98; lands in safety.md in the next WS-A docs part),
+     verbatim: "The web UI shows the APPLIED gains, read back from the
+     live gain_* Mult on the convolver (not the intended venue value).
+     On the deployed build, after a venue load and Open Gate, every
+     channel's gain display shows its live value within 1 s on every
+     connected browser, without a reload: the dB value, "muted
+     (venue)" for a channel whose live Mult is exactly 0 with the gate
+     open, "OFF" while the gate is closed, or "unknown" if the read
+     fails (never the last good value). A display of "-inf" for a
+     non-zero live Mult, a stale value, or any displayed value LOWER
+     than the live Mult (the dangerous direction: it under-reports the
+     level) = FAIL. AE + UX acceptance required"
+     Count after it lands: "19 rows: 1-14 and 19-23"; "rows 1-3, 5-14
+     and 19-23 must ALL hold"; the Gate rule range 19-22 -> 19-23
+     (closes F-553). Check method (AE): UX's two-browser check (Open
+     Gate, MUTE) + one comparison per channel against a pw-cli
+     enum-params read of the live Mults, nothing connected.
   LEAD-IN AND GATE RULE (MIRRORED v316 from safety.md blob 4bec2343;
      SUPERSEDE every earlier lead-in and Gate rule text in this list).
      Lead-in, verbatim: "The list has 17 rows: 1-14 and 19-21 (rows
@@ -16689,6 +16765,14 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P2
 
+- **F-569** P2 test gap (QE): no check asserts that the Pi 5 config
+  installs the speaker / hardware / calibration dirs; a board-guard
+  line would have caught F-566.
+- **F-570** P2 test gap (QE + UX): no browser E2E catches the stale
+  gain display after Open Gate; on local-demo, open the gate and
+  assert the displayed gains = the venue values under the F-567
+  display rule.
+
 - **F-561** P2 test gap (QE; team-lead: real; worker-10 in WS-A's
   tests if small): an upgrade-path test where the persisted venue
   (last-venue AND last-venue.bak) names a venue the build no longer
@@ -17176,6 +17260,10 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-568** P3 (UX): the web UI shows quantum 256 while GM runs at
+  1024 in DJ mode; the display must read the live (effective) quantum.
+  In WS-A gen 2 as the effective-quantum report.
 
 - **F-565** P3 LOW (D-095; worker-6): Mixxx on the Pi cannot play
   AAC/M4A (libfaad missing). Owner: "I don't need m4a/aac. flac is
