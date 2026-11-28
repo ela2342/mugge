@@ -2815,6 +2815,32 @@ priority!"
     read-only Mixxx diagnosis (OBSERVE 28ecfbe4); (2) WS-A phase A,
     then phase B (plan r5 7fc7bb2c) when the hold lifts. WS-B kernel
     try 3 run 46180897645. Others as in v354.
+  - v355 PUSHED (CM): 2a2b697cc9e55cdf55e7aee5fe97209f3d80bbbe. v356
+    bases on it and consumes PM addendum 165
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v356-add165-20261128.txt,
+    sha256
+    18333626c9b3e8575a2cd145eaf3343b3327d2d7f08f9eaed2891056ca892d9c).
+    Built at MILESTONE: owner decision D-095; F-563 cause found.
+  - F-563 CAUSE (worker-5 DIAG 38246eda + owner): the audio path RUNS;
+    "dead" = no music on the Pi (owner: "ah, the music was on me. That
+    rsync never started.") + no venue / the gate closed by design. Not
+    a #88 defect (PO 22e05d21). The owner copies music into ~/Music
+    themselves; F-563 closes once Mixxx plays the owner's music. #88:
+    QE C5 CLOSED (U-1..U-4 0f276fa1); only C1 (CI at 99e26537) is
+    left.
+  - D-095 (owner, 2026-11-28): "I don't need m4a/aac. flac is fine for
+    now." F-565 (AAC/M4A) goes back to the backlog at LOW priority
+    (design on file: Architect 632955be part 1). Next free D-096.
+  - OPEN TRACKING (v356; supersedes v355's line): WS-A phases A + B on
+    HOLD until the owner frees the Pi; WS-A gen 2 carries F-559
+    (limiter), D-090 / D-093 / D-094 managed Mixxx keys and F-564 (USB
+    automount). #91 (CI speed-up, CI green ~26 min vs ~43): APPROVE
+    UX, QE (R-1/R-2), AE, SecSpec f0089e20, TW (nit), AD (on condition
+    that rc also selects checks/browser/e2e); Architect pending. Idle
+    ERR counters on gen 8 (pcm-bridge-capture 14, level-bridge-hw-out
+    3; USBStreamer 1 = start-up) wait for the Architect (F-549
+    consequences or separate); re-read on the WS-A generation. Others
+    as in v355.
 
 ## Reserved IDs
 
@@ -3055,6 +3081,8 @@ Next free (v354; supersedes the line above; F-562 and D-092 filed in
 this version): F-563, US-184, D-093, T66.
 Next free (v355; supersedes the line above; F-563, D-093 and D-094
 filed in this version): F-564, US-184, D-095, T66.
+Next free (v356; supersedes the line above; F-564, F-565 and D-095
+filed in this version): F-566, US-184, D-096, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4391,6 +4419,16 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-564** P1, owner-facing (PO + Architect; worker-10, WS-A gen 2):
+  a music source for the Pi beyond the owner's own copy into ~/Music:
+  USB-stick AUTOMOUNT visible in Mixxx with no manual step. Design
+  (Architect 632955be part 2): udev + systemd-mount, read-only,
+  /media/usb/<uuid>, vfat / exfat / ntfs3, a second Mixxx library
+  root; SecSpec ruling requested (removable media for a
+  root-equivalent user); one batched owner action = plug a stick;
+  WS-B's 6.18 kernel must keep EXFAT / NTFS3 = m. Related: F-543 (plug
+  devices before power-on), UX U2 (rescan).
 
 - **F-563** HIGH, owner-facing (worker-6 + Architect; AE for the audio
   path): on the #88 generation (gen 8) Mixxx "looks dead". Owner: "The
@@ -17096,6 +17134,12 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-565** P3 LOW (D-095; worker-6): Mixxx on the Pi cannot play
+  AAC/M4A (libfaad missing). Owner: "I don't need m4a/aac. flac is
+  fine for now." Design on file (Architect 632955be part 1): faad2 via
+  LD_LIBRARY_PATH; preferred -DFFMPEG=ON in WS-B's Mixxx-main build;
+  one decode test across MP3/FLAC/WAV/AIFF/OGG/M4A when done.
 
 - **F-560** P3 (UX + worker-6): the Hercules DJControl LED / feedback
   is missing: Mixxx does not open the controller's MIDI OUTPUT port
