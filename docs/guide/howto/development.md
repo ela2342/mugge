@@ -565,7 +565,7 @@ CI runs these jobs:
 |-----|--------|-------------|------|
 | **`changes`** | `ubuntu-latest` | Classifies the changed paths (`dorny/paths-filter@v3`) and selects the suites to run. Outputs `suites`, a JSON list. | Always |
 | **`nixos-eval`** (T0) | `ubuntu-latest` | NixOS configuration validation (`nix eval`, pure, no import-from-derivation). | Always |
-| **`suite (<name>)`** (T1/T2) | `ubuntu-24.04-arm` | One runner per selected suite, all in parallel: `checks` (the 4 nix checks), `unit` (`test-all`), `bridges` (`test-pcm-bridge`, `test-signal-gen`, `test-level-bridge`), `browser` (`test-integration-browser`) and `e2e` (`test-e2e`, T2). | For the suites the path rules select |
+| **`suite (<name>)`** (T1/T2) | `ubuntu-24.04-arm` | One runner per selected suite, all in parallel: `checks` (the 5 nix checks), `unit` (`test-all`), `bridges` (`test-pcm-bridge`, `test-signal-gen`, `test-level-bridge`), `browser` (`test-integration-browser`) and `e2e` (`test-e2e`, T2). | For the suites the path rules select |
 | **`ci-gate`** | `ubuntu-latest` | Passes when `changes` and `nixos-eval` succeeded and every selected suite succeeded. The suites may be skipped only when none was selected (docs-only). | Always |
 
 **Path classes and rules.** A suite runs only if a class it depends on changed:

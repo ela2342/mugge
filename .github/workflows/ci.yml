@@ -4,7 +4,7 @@
 #   changes        — Classify the changed paths and pick the suites to run
 #   nixos-eval     — T0: NixOS config validation (nix eval, x86_64, always runs)
 #   suite (matrix) — One ARM runner per selected suite, in parallel:
-#                      checks   the 4 nix checks                       (T1)
+#                      checks   the 5 nix checks                       (T1)
 #                      unit     nix run .#test-all (unit + Rust)       (T1)
 #                      bridges  pcm-bridge, signal-gen, level-bridge   (T1)
 #                      browser  browser integration tests              (T1)
@@ -286,6 +286,7 @@ jobs:
               run nix build --no-link --print-build-logs .#checks.aarch64-linux.jack-self-connect     # F-318, US-173
               run nix build --no-link --print-build-logs .#checks.aarch64-linux.conf-fragment-names   # F-400, US-173
               run nix build --no-link --print-build-logs .#checks.aarch64-linux.pi4audio-rpc          # F-341
+              run nix build --no-link --print-build-logs .#checks.aarch64-linux.mixxx-preseed         # US-183 AC2
               ;;
             unit)    run nix run .#test-all ;;
             bridges)
