@@ -120,6 +120,8 @@ class Installed(unittest.TestCase):
             ("[Config]", "hide_menubar"): "0",
             ("[Config]", "StartInFullscreen"): "1",
             ("[Library]", "RescanOnStartup"): "0",
+            ("[Controller]", "DJControl_Mix_Ultra_MIDI_1"): "1",
+            ("[ControllerPreset]", "DJControl_Mix_Ultra_MIDI_1"): "Hercules-DJControl-MIX-Ultra.midi.xml",
         })
         for grp, k in keys:   # AE 60e81d98 P3, Architect A3
             self.assertNotRegex(grp + k, r"(?i)vol|gain|pregain|master|headphone|eq|crossfader|autodj")
