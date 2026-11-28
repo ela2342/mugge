@@ -252,7 +252,9 @@ you get 6.8 cycles -- adequate, if not generous.
 The fallback was 8,192 taps: half the length, half the CPU cost, but only 3.4
 cycles at 20Hz. That is marginal. It would work in venues where 20Hz correction
 is not critical (most live venues do not reproduce much useful content below
-25Hz), but it would struggle in rooms with strong sub-bass room modes.
+25Hz), but it would struggle in rooms with strong sub-bass room modes. The
+owner retired this fallback on 2026-11-28 (D-088, superseding the fallback
+clause of D-003 and D-007): "Fingers off the tap length, we need that for the low frequencies."
 
 The benchmarks settled the question decisively. PipeWire's filter-chain
 convolver processes 16,384-tap FIR on four channels at 1.70% CPU in DJ mode
@@ -705,7 +707,8 @@ dramatically:
 - Full DJ session (GM-12): 58.5% system idle with Mixxx + convolver
 - PA path latency: ~21ms DJ, ~5.3ms live (vs ~109ms / ~22ms previously)
 
-The fallback paths (8,192 taps, higher quantum) were never needed. But having
+The fallback paths (8,192 taps, higher quantum) were never needed, and the
+8,192-tap fallback is now retired (D-088). But having
 them defined in advance meant the project was never at risk of a dead end --
 there was always a viable next step if the primary configuration had failed.
 

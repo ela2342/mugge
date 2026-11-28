@@ -1192,7 +1192,6 @@ are in Journey 9.
    ```
 
 2. **Reduce load options:**
-   - Switch to 8,192-tap filters (half the FIR computation)
    - Increase chunksize (trades latency for efficiency)
    - Kill unnecessary processes (browser windows, file manager, etc.)
    - Improve ventilation (open flight case, add fan)

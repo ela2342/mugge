@@ -1050,7 +1050,8 @@ basic control; 5+ cycles gives accurate control of both magnitude and phase.
   control. Not recommended for our use case.
 
 - **8,192 taps:** Marginal for 20Hz (3.4 cycles — minimum viable control) but adequate
-  for 30Hz (5.1 cycles). Could work as a fallback if CPU is too tight at 16k.
+  for 30Hz (5.1 cycles). Not used: the length is fixed at 16,384 taps (owner
+  2026-11-28, D-088).
 
 - **16,384 taps (recommended):** Solid control at both 30Hz (10.2 cycles) and 20Hz
   (6.8 cycles). This gives proper correction through the entire subwoofer range with

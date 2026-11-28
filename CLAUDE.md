@@ -19,7 +19,8 @@ never happens again — now enforced at PR merge, not per commit.**
 the PR is relevant to their domain — nobody else triages for them. A reviewer
 may approve with "no concerns in my domain" but must explicitly approve.
 
-**CI must be green:** T1 + T2 + T3 required before merge.
+**CI must be green:** T1 + T2 required before merge. T3 (the SD image build,
+`release.yml`) runs for releases only (owner, D-082).
 
 **The PR is the vehicle for both Rule 13 review AND owner acceptance.**
 No separate acceptance step. The owner reviews and approves on the PR.
@@ -593,7 +594,7 @@ input port — PipeWire natively sums multiple inputs connected to the same port
 At 48kHz, 16,384 taps = 341ms = 2.9Hz frequency resolution.
 - 10.2 cycles at 30Hz — solid correction
 - 6.8 cycles at 20Hz — adequate correction with headroom
-- Fallback: 8,192 taps if CPU too tight (3.4 cycles at 20Hz, viable for live venues)
+- 16,384 taps fixed, no shorter fallback (owner 2026-11-28: "Fingers off the tap length, we need that for the low frequencies."; D-088)
 
 ## Open Questions / TODOs
 
@@ -625,6 +626,7 @@ At 48kHz, 16,384 taps = 341ms = 2.9Hz frequency resolution.
    chosen specifically for crisp kick transients. This is a non-negotiable requirement.
 4. **20Hz correction headroom**: 16,384-tap filters give 6.8 cycles at 20Hz. This
    ensures solid sub-bass correction even in rooms with strong modes below 30Hz.
+   The length is not reduced to save CPU (owner 2026-11-28, D-088).
 5. **Singer comfort**: Live mode latency must stay below ~20ms on the PA path to avoid
    slapback perception for the vocalist.
 6. **Automation**: The room correction pipeline should be one-button for each venue.

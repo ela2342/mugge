@@ -72,3 +72,17 @@ Generated from the per-item files in `decisions/` (the source of truth). Do NOT 
 | [D-068](decisions/D-068.md) | 2026-10-24 | US-163 local test suites run after the install, not as a pre-erase gate |
 | [D-069](decisions/D-069.md) | 2026-10-25 | Pi 5 platform baseline under NixOS |
 | [D-070](decisions/D-070.md) | 2026-10-25 | Supervised home-lab first-session exception to the Pi 5 amps-on list |
+| [D-072](decisions/D-072.md) | 2026-11-28 | Active priority = graphics and real time kernel |
+| [D-073](decisions/D-073.md) | 2026-11-28 | The standing merge consent covers docs-only PRs |
+| [D-074](decisions/D-074.md) | 2026-11-28 | The cache setup is top priority; the cachix token stays in ~/.zshenv |
+| [D-075](decisions/D-075.md) | 2026-11-28 | The automated Mixxx test is cancelled; a manual Mixxx check comes later |
+| [D-076](decisions/D-076.md) | 2026-11-28 | Mixxx is made ready for the owner; the owner is the load |
+| [D-077](decisions/D-077.md) | 2026-11-28 | The gen-6 fallback is given up early |
+| [D-078](decisions/D-078.md) | 2026-11-28 | Data-based digital gain limits replace level cap H for the supervised home-lab session (amends D-070) |
+| [D-079](decisions/D-079.md) | 2026-11-28 | US-172 stays open until F-549 is fixed |
+| [D-081](decisions/D-081.md) | 2026-11-28 | D-065 rejected; the D-043 split is binding again |
+| [D-082](decisions/D-082.md) | 2026-11-28 | T3 runs for releases only |
+| [D-085](decisions/D-085.md) | 2026-11-28 | Workstream PRs instead of many small PRs |
+| [D-086](decisions/D-086.md) | 2026-11-28 | Mac disk stop line at 5 GiB |
+| [D-087](decisions/D-087.md) | 2026-11-28 | The whole graph syncs to the USBStreamer clock |
+| [D-088](decisions/D-088.md) | 2026-11-28 | FIR length stays 16,384 taps |
