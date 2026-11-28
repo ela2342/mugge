@@ -549,7 +549,7 @@ fn dispatch_rpc_command(
             info!("Mode transition: {} -> {}", old_mode, mode);
 
             // 1b. Set quantum for the new mode (F-230, F-249).
-            // DJ: force-quantum=1024; all other modes: force-quantum=256.
+            // force-quantum=256 in every mode (1c q256, Arch plan r2 §3).
             // F-549 R2: the graph-info poll runs only every 30 s, so record
             // the quantum GM just set instead of waiting for the next poll.
             if let Some(q) = set_quantum_for_mode(mode) {
@@ -1090,9 +1090,11 @@ fn parse_xrun_count(pw_cli_output: &str) -> u64 {
 
 /// Set PipeWire quantum for the given mode (F-230, F-249).
 ///
-/// GM is the single authority for quantum in all modes:
-/// - DJ: 1024 (~21ms PA path, efficient convolution for Mixxx)
-/// - Live/Standby/Measurement: 256 (~5.3ms PA path, below slapback threshold)
+/// GM is the single authority for quantum in all modes: 256 everywhere
+/// (~5.3ms PA path). DJ mode used to force 1024; on the Pi 5 the USBStreamer
+/// runs in IRQ mode with a 256 x 2 period buffer, where a quantum larger
+/// than the ALSA buffer is not a valid configuration (Arch plan r2 §3,
+/// the AE's q256 acceptance). 1b already ran at 256.
 ///
 /// F-249: Previously non-DJ modes cleared force-quantum to 0, relying on PW
 /// config defaults. PipeWire may negotiate a higher quantum (e.g. 1024) when
@@ -1143,10 +1145,10 @@ const USBSTREAMER_DRIVER_PREFIX: &str = "alsa_output.usb-MiniDSP_USBStreamer";
 /// The quantum GM forces for each mode (F-230, F-249).
 #[cfg(any(feature = "pipewire-backend", test))]
 fn quantum_for_mode(mode: Mode) -> u32 {
+    // F-249: explicitly 256 instead of clearing to 0. One quantum for every
+    // mode (1c q256); the match stays so a mode can differ again later.
     match mode {
-        Mode::Dj => 1024,
-        // F-249: Explicitly set 256 instead of clearing to 0.
-        _ => 256,
+        Mode::Dj | Mode::Live | Mode::Standby | Mode::Measurement => 256,
     }
 }
 
@@ -1319,9 +1321,8 @@ mod tests {
     }
 
     #[test]
-    fn quantum_for_mode_dj_1024_others_256() {
-        assert_eq!(quantum_for_mode(Mode::Dj), 1024);
-        for m in [Mode::Live, Mode::Standby, Mode::Measurement] {
+    fn quantum_for_mode_256_in_every_mode() {
+        for m in Mode::ALL {
             assert_eq!(quantum_for_mode(m), 256, "mode {}", m);
         }
     }
