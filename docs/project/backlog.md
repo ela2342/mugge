@@ -3011,6 +3011,37 @@ priority!"
     phase B tryboot once worker-10's pin is in (pin the out path +
     check the run's head_sha). Mac disk 7.8 GiB after GC2 (it was 3.45
     GiB, below the D-086 5 GiB line, before GC2). Others as in v360.
+  - v361 PUSHED (CM): 85dc12755010465029f77b1a09a40f5cfc384cd0. v362
+    bases on it and consumes PM addendum 171
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v362-add171-20261128.txt,
+    sha256
+    2db5c409670e5083831cfdf9e3cee9ad5e479912cc4b4f08cbf0fc7ae8e2511f).
+    Built at MILESTONE: owner decision D-101; the D-100 scope.
+  - D-100 SCOPE (team-lead): covered. The AE's session rules that
+    touch UI / control use (#78 exception E-b, E-c; F-541; and E-a /
+    E-e as physical advice) are AE ADVICE and RISK NOTES to the owner,
+    not standing rules. What is built and merged in code (e.g. #78's
+    unmute removal, the gate-closed refusals) stays until the owner
+    says otherwise. The F-439 end-of-session close-gate proof stays as
+    a team check. Pre-amps-on gate group item (8) F-541 = AE advice
+    (faders and gain knobs to minimum before opening the gate). The TW
+    rewords the F-541 step in nixos-upgrade §8.8 as advice.
+  - D-101 (owner, 2026-11-28), on F-322: "The option I want is a
+    proper limiter protecting each speaker channel." Each speaker
+    channel (mains L/R, sub1, sub2) gets its own limiter AFTER the
+    gain node, the last stage before the USBStreamer, so a web-UI gain
+    edit up to 0 dB cannot exceed the speaker's limit; each ceiling
+    derives from the speaker identity (power, impedance) + the amp/DAC
+    chain in the hardware profiles. This SUPERSEDES F-559's placement
+    (Architect r2 9d1eb054) and fixed -1 dBFS ceiling; the hard clamp
+    stays as a backstop. The AE + Architect write ONE design file; it
+    goes to team-lead -> the owner in plain words BEFORE worker-10
+    builds it. F-322 closes once built and verified on the Pi; amps-on
+    row 6's gain-edit risk sentence changes then. Next free D-102.
+  - DECISION FILES: D-089..D-100 record texts for the TW:
+    /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/pm-decision-records-D089-D100-20261128.md
+    (5b9cb2a19c44cfeb9a551874d6b97cf49824aabe97c7e6a26543300c31944fea);
+    all ride with WS-A.
 
 ## Reserved IDs
 
@@ -3263,6 +3294,8 @@ Next free (v360; supersedes the line above; D-098 and D-099 filed in
 this version): F-573, US-184, D-100, T66.
 Next free (v361; supersedes the line above; D-100 filed in this
 version): F-573, US-184, D-101, T66.
+Next free (v362; supersedes the line above; D-101 filed in this
+version): F-573, US-184, D-102, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4687,6 +4720,11 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   AE rules whether F-559 closes it fully or partly), F-546 (the
   generated conf must emit the limiter too). Not the same as F-345
   (web-UI thermal gain controller).
+  UPDATE (v362, D-101): SUPERSEDED in placement and ceiling by the
+  owner's per-speaker post-gain limiter (D-101): one limiter per
+  speaker channel AFTER the gain node, its ceiling derived from the
+  speaker identity + the amp/DAC chain; the design (AE + Architect)
+  goes to the owner before it is built; the clamp stays as a backstop.
 
 - **F-557** P1, FIRST follow-up after WS-A (Architect + AE; worker-10;
   ~1 day incl. a Pi check): restore the web UI dropout/xrun count from
@@ -5505,6 +5543,31 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      pre-amps-on read lists every identity the active profile
      resolves, with its path and sha256." The rest of row 22 is
      unchanged.
+  6. F-037 (v362; MIRRORED from TW r7, facts and risks only per D-100,
+     AE-checked;
+     /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/../technical-writer/safety-row6-F037-r7.md
+     71cebcc2; lands in safety.md in WS-A docs part 2; replaces the
+     old 8080 row text and the SecSpec home-session conditions),
+     verbatim: "Web UI (LAN port 443) has no active authentication. It
+     is reachable from the LAN only through https://mugge.local on
+     port 443 (an nftables redirect to uvicorn's internal 8080, which
+     the LAN cannot reach directly). The passkey login (US-110) is in
+     the code but OFF on the Pi (PI4AUDIO_AUTH_ENABLED is not set), so
+     no route is protected. When it is switched on, every HTTP and
+     WebSocket route needs a login except /static/, /favicon.ico, the
+     login and register pages (registering a passkey needs a one-time
+     invite) and /auth/api/; requests from the Pi itself (localhost)
+     always bypass it, LAN clients do not (the 443 redirect keeps the
+     client's own address). Risk: any LAN client, or any web page open
+     in a browser that trusts the Pi's certificate, can use the UI
+     without a login, including selecting a venue, opening the gate
+     and changing any gain up to the server-side cap of 0 dB (Mult
+     1.0), which is not a per-speaker limit (F-322): with the amp
+     knobs fully up that is full amp power into the 7 W mains. Only
+     venues that are safe with the amp knobs fully up are packaged on
+     the Pi (B1), so a venue select alone cannot exceed the mains'
+     limit; a gain edit can. Owner ruling: accepted for home-lab
+     amps-on use, not for gigs (D-070)"
   LEAD-IN AND GATE RULE (MIRRORED v316 from safety.md blob 4bec2343;
      SUPERSEDE every earlier lead-in and Gate rule text in this list).
      Lead-in, verbatim: "The list has 17 rows: 1-14 and 19-21 (rows
