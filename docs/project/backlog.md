@@ -2372,6 +2372,53 @@ priority!"
     APPROVED, no exposure change). US-172 r16 (PO consolidated
     5ebe1318) governs once #87 merges; r15 96614547 until then. Others
     as in v341.
+  - v342 PUSHED (CM): b920bc2ba7c5c9b8fd41855c82ca96d9980f9d9d on
+    56d25ca6. v343 bases on it and consumes PM addendum 152
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v343-add152-20261128.txt,
+    sha256
+    207ace4a95f6a25fa897505ab22663fe07d056bcb0a2fb4c3f19e2ec789d1f99).
+    Built at MILESTONE: owner decisions D-078 and D-079.
+  - D-078 (owner, 2026-11-28; record
+    /Users/gabriela.bogk/mugge-team-evidence/live/product-owner/D-078-record-po-final-r2-20261128.md
+    77314657): the first supervised home PA session runs on the AE's
+    written rules (gain staging from data 09db9c6a; venue/device/clamp
+    final ruling 510f887c + delta review 2930ac56); amends D-070: the
+    hardware level cap H is REPLACED by digital limits in venue
+    "home-lab-chn50p-ultimax-knobs-up" (mains -35 dB, hard limit -32.9
+    dB; sub -33 dB, limit -19.8 dB; rest -120 dB; valid only with the
+    new +-1.0 conv->gain clamp on the 4 speaker channels); amp knobs
+    FULLY UP; the post-gain-stage pop risk is ACCEPTED; never reboot
+    or restart audio with the amps on; the rest of D-070 stands
+    (F-321, F-341 AC3, owner present). The old -12 dB home-lab venue
+    is deleted; foh-passthrough and local-demo are left out of the
+    Pis' packaged venues. OWNER OVERRIDE of the AE/AD continuous link
+    watch (A2 W1-W5) for that session ("No fuck this bullshit no extra
+    made up machinery."): protection = F-318 no-self-connect (CI drift
+    check) + GM stray-link removal + venue gains + clamp. D-078.md +
+    D-072..D-077 files go into the TW docs PR after #88 (record texts
+    /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/pm-decision-records-D072-D077-20261128.md).
+  - D-079 (owner, 2026-11-28, option (B)): US-172 stays OPEN until
+    F-549 (Mixxx dropouts) is fixed; F-549 gates US-172 closure and
+    gigs. US-172 AC13 P1 (DJ, q1024) fails on any Mixxx error; the A13
+    r2 "Mixxx-only = met" fallback applies only to P2 (q256). Next
+    free D-080.
+  - PRE-AMPS-ON GATE GROUP (v343; supersedes v342's list): (1)
+    F-439/#78 (AE O4 exception granted for the 2-way home rig; gigs
+    need it closed); (2) F-533; (3) 2-way only until GM discovers
+    gain_* (F-348b, T36 + T46; worker-9 repro); (4) LIVE MODE: US-030
+    Reaper q256 gate; (5) F-539 (CLOSED for the current boot; re-check
+    per new generation); (6) F-540 = row 22 (PASS for the deployed
+    set); (7) F-037 = row 6 (home session OK under SecSpec conditions
+    1-4; gig gate); (8) F-541 Hercules faders to zero by hand; (9)
+    F-545 a dummy physical sink OR proven US-175 lifts "supervised
+    only" (gig); (10) F-546 generator clamp + F-348 Mult-0 (no
+    generated conf with knobs up); (11) F-547 HP/IEM review + clamp
+    before any HP/IEM use.
+  - OPEN TRACKING (v343; supersedes v342's line): #88 (US-183) 6/7 at
+    1f888394, CI running; merge order #85 -> #87 -> #88, one deploy;
+    F-548 (web UI "connection lost" + 443) deploys with #88. US-172
+    VERIFY: closure needs AC2 + AC13 with the owner's Mixxx session
+    AND F-549 fixed (D-079); F-549 next step PROF1. Others as in v342.
 
 ## Reserved IDs
 
@@ -2590,6 +2637,8 @@ D-076 filed in this version, each dup-checked): F-540, US-183, D-077, T66.
 Next free (v342; supersedes the line above; F-540, F-541, US-183 and
 D-077 filed in this version, each dup-checked; US-152 bundle gets
 US-184 if UX makes it a story): F-542, US-184, D-078, T66.
+Next free (v343; supersedes the line above; F-542 to F-550 and D-078,
+D-079 filed in this version, each dup-checked): F-551, US-184, D-080, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -3926,6 +3975,55 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-548** HIGH owner-facing (web UI; worker-6; branch
+  fix/F-548-webui-pcm-channels-443): the web UI shows "connection
+  lost" ~20 s after the dashboard opens. Cause (worker-5 WU1
+  34bc4667): it reads the pcm-bridge relay as 2 channels
+  (PI4AUDIO_PCM_CHANNELS unset) while pcm-bridge-monitor sends 8; a
+  per-byte re-sync + log.warning (75k lines/min) puts uvicorn at 90%
+  CPU. Same PR: nft redirect 443 -> 8080 (8080 kept) + the WebAuthn
+  origin fix; SecSpec reviews the 443 exposure. Deploys with #88.
+- **F-549** HIGH, GATES US-172 CLOSURE (D-079) and GIGS, non-safety
+  (Architect RT + AE): Mixxx-only audio dropouts: Mixxx's PW follower
+  node misses a cycle (~21 ms) about once per 5 min idle at q1024,
+  more in use (XR1 dd64f30e). Not CPU, priority or the graph; likely
+  blocking in Mixxx's callback (lock shared with GUI threads, or
+  memory work). Acceptance: zero Mixxx-stream ERR in DJ mode. Next
+  step PROF1. Related, not the same: F-469 (USBStreamer driver ERR at
+  q256).
+- **F-545** GIG-BLOCKING amps-on (AE + Architect): lifts AE #88 A3
+  "supervised only" for the Mixxx device "USBStreamer 8ch Output":
+  EITHER a fail-safe dummy physical sink for Mixxx OR a proven GM
+  stray-link removal (US-175 + a unit test for the pair + on-Pi
+  create->destroy timing + board-guard asserts on F-318
+  ignore-external and node.autoconnect false). Option (1) to be
+  checked against the 2026-10-25 "No null sink in F-318". The
+  gate/clamp do NOT protect this path.
+- **F-546** GIG-BLOCKING room correction (AE + Architect):
+  room_correction/pw_config_generator.py writes
+  30-filter-chain-convolver.conf without the +-1.0 clamp (and, per AD,
+  gain_* defaults = profile gain, which is F-348). One joint fix: emit
+  the clamp AND Mult 0, with a CI check covering generated confs.
+  Until then no generated conf is deployed with the knobs up.
+- **F-547** AMPS-ON for HP/IEM (AE): production/markaudio venues have
+  HP/IEM at 0 dB; an AE review of the HP/IEM gains + an HP/IEM clamp
+  before any headphone/IEM use.
+- **US-183 UPDATE**: Hercules mapping PROVEN on hardware (owner: "We
+  have used the hercules before, this is not the first time. And we
+  used the whole setup end to end before."; worker-6: the repo mapping
+  = the GM-12-era Pi 4 capture fcf9fb55, same JACK device "USBStreamer
+  8ch Output"). Venue final "home-lab-chn50p-ultimax-knobs-up" (#88
+  head 1f888394). Boot: gains 0, gate closed (AC5). UX #88 notes: U1
+  deploy-proof read (mixxx.log opens the Mix Ultra mapping); U2 owner
+  note on getting tracks onto the Pi + Library > Rescan.
+- **US-175 UPDATE**: GM already detects and destroys a Mixxx ->
+  USBStreamer stray link (reconcile phase 2, Architect S3(b));
+  reaction time unmeasured. Remaining acceptance = the AE's three lift
+  conditions (see F-545). **F-348b UPDATE**: worker-9 repro: GM's
+  fixed 8 names miss a 3-way conf's gain_*, so CloseGate is a no-op
+  there; fix direction (Architect): discover gain_*:Mult from the
+  running convolver node; interim T36/T46.
 
 - **US-183** P1 Pi 5 production DJ autostart (owner 2026-11-28,
   verbatim: "What I actually do want is for the setup to come up
@@ -6891,6 +6989,14 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
       freq, or a throttle flag); fan devices recorded only; devices by
       type; the >= 80 C STOP stays. US-172 r16 (5ebe1318) governs once
       #87 merges.
+    - US-172 v343 STATE (supersedes v342 where it differs): closure
+      needs AC2 + US-172 AC13 with the owner's own Mixxx session AND
+      F-549 fixed (D-079). P1 (q1024) fails on any ERR incl. the Mixxx
+      stream; the Mixxx-only fallback applies only to P2 (q256) (PO,
+      final). PA-R5 reads on H: row 2 pre-flight PASS (working nc
+      form); F-465 fix present, AC3 (b)(c) PASS, (d) QE's call, (e)
+      venue set by the owner; F-539 PASS; gains at boot PASS. "No
+      pw-cat/glmark2 load" is final.
 - WirePlumber threads also get RTKit RR/20 (same RLIMIT_NICE / nice
   -11 EPERM cause as F-358). Outside AC13 and US-163 scope; after
   US-163. (Architect) Deploy-2 finding F1 (CM, QE): on the Pi 5 at
@@ -16488,6 +16594,23 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-542** CLOSED (tooling, CM): the first `git push` to
+  chore/backlog failing was a zsh `$c:r` modifier in
+  `$c:refs/heads/...`; fix: always `${c}:refs/...`.
+- **F-543** P2 before gigs (UX + Architect): plug DJ controllers in
+  BEFORE power-on; a hot-plugged controller stays dead until Mixxx
+  restarts. Fix: operator steps or a hot-plug restart path.
+- **F-544** P2 before gigs (UX + Architect): if Mixxx fails 3x/120 s
+  or quits, the HDMI shows a bare desktop and the web UI shows
+  nothing. Fix: a Mixxx status + "restart Mixxx" in the web UI, or a
+  documented reboot recovery.
+- **F-550** P3 LOW cosmetic (SecSpec): the web UI cert is CN=mugge
+  without subjectAltName; add mugge.local, mugge.lab.andreas.org,
+  192.168.178.89 (SecSpec decides).
+- **F-341 UPDATE**: PA-R5 (worker-5 a112f78f): pre-flight #3/#6 PASS
+  in the form `nc -N -w2`; safety.md's `nc -q1` form fails and its "no
+  max_level_dbfs" line is out of date (H has it); TW doc follow-up.
 
 - **F-536** P3 docs-only (TW; filed 2026-11-28, add142):
   docs/guide/howto/development.md l.525 (§7.2 CI table, nixos-eval
