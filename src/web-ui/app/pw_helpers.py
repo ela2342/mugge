@@ -1,15 +1,18 @@
 """Shared PipeWire pw-dump / pw-cli helpers.
 
-Extracted from ``audio_mute.py`` so that both the mute manager and the
-config routes can read/write gain nodes and query PipeWire state without
-duplicating subprocess logic.
+Shared by the config routes, the thermal limiter and ``gain_guard`` so
+they can read/write gain nodes and query PipeWire state without
+duplicating subprocess logic.  (``audio_mute.py`` was removed in F-439.)
 
 Functions:
     pw_dump()         — Run ``pw-dump`` and return parsed JSON.
     find_convolver_node() — Find the convolver capture node ID.
     find_gain_node()  — Find a gain node's Mult from the convolver params.
     read_mult()       — Read Mult via pw-cli enum-params (fallback).
+    read_gain_mults() — Every gain_* Mult from one pw-cli enum-params (F-439).
+    validate_mult()   — G3 check for a Mult value (finite, 0..1, no subnormal).
     set_mult()        — Set a gain node's Mult value via ``pw-cli``.
+                        Only ``gain_guard.guarded_set_mult`` may call it.
     find_quantum()    — Read the current clock.force-quantum from pw-dump.
     find_filter_info() — Read filter-chain node metadata.
 
@@ -32,6 +35,7 @@ Architecture (verified on Pi, OBSERVE S-004):
 import asyncio
 import json
 import logging
+import math
 import re
 import subprocess
 
@@ -277,13 +281,116 @@ def _parse_mult_from_enum(text: str, node_name: str | None = None) -> float | No
     return None
 
 
+# A gain param name: the only shape a name may have before it is put into a
+# pw-cli param string (SecSpec 504c4a93 H-1 F2: a quote would inject params).
+GAIN_NAME_RE = re.compile(r"gain_[A-Za-z0-9_]+")
+
+
+def is_gain_name(name: object) -> bool:
+    """True if ``name`` is a well-formed gain param name (fullmatch)."""
+    return isinstance(name, str) and GAIN_NAME_RE.fullmatch(name) is not None
+
+
+_RE_ENUM_GAIN_KEY = re.compile(r'String\s+"(gain_[A-Za-z0-9_]+):Mult"')
+_RE_ENUM_FLOAT = re.compile(r'Float\s+(\S+)')
+
+
+def parse_gain_mults(text: str) -> dict[str, float | None]:
+    """Every ``gain_*:Mult`` in pw-cli enum-params Props output.
+
+    F-439 A2 (AE c9fce2ee): the value comes only from the line directly
+    after the exact ``String "<name>:Mult"`` key.  None (unparsable) if
+    that line is not a Float, the value is not finite, or the key shows
+    up twice with different values.
+    """
+    lines = [line.strip() for line in text.splitlines()]
+    mults: dict[str, float | None] = {}
+    for i, line in enumerate(lines):
+        key = _RE_ENUM_GAIN_KEY.fullmatch(line)
+        if key is None:
+            continue
+        name = key.group(1)
+        value = None
+        m = _RE_ENUM_FLOAT.fullmatch(lines[i + 1]) if i + 1 < len(lines) else None
+        if m is not None:
+            try:
+                value = float(m.group(1))
+            except ValueError:
+                value = None
+            if value is not None and not math.isfinite(value):
+                value = None
+        if name in mults and mults[name] != value:
+            value = None
+        mults[name] = value
+    return mults
+
+
+async def read_gain_mults(node_id: int) -> dict[str, float | None] | None:
+    """One ``pw-cli enum-params`` call: every ``gain_*`` name and its Mult.
+
+    Used by ``gain_guard.mute_all`` for discovery (F-057: pw-dump can leave
+    a gain param out) and for the read-back.  Returns None if pw-cli
+    fails or times out.
+    """
+    result = await asyncio.to_thread(_read_mult_sync, node_id)
+    if result is None or result.returncode != 0:
+        return None
+    return parse_gain_mults(result.stdout.decode("utf-8", errors="replace"))
+
+
+# D-009: gain Mult must never exceed 1.0 (0 dB).
+MULT_HARD_CAP = 1.0
+
+# Smallest normal float32. PipeWire stores Mult as a float, so a value
+# below this is a subnormal (or flushes to zero) on the RT path (F-352).
+FLT_MIN = 1.17549435e-38
+
+
+def validate_mult(mult) -> float:
+    """Return ``mult`` as a float if it is a valid Mult, else raise ValueError.
+
+    G3 (F-352 AC1/AC2): finite, 0 <= mult <= 1.0, and not a subnormal
+    (0 < |mult| < FLT_MIN).  Invalid values are refused, never clamped.
+    -0.0 is normalised to +0.0.
+    """
+    if isinstance(mult, bool) or not isinstance(mult, (int, float)):
+        raise ValueError(f"Mult must be a number, got {type(mult).__name__}")
+    mult = float(mult)
+    if not math.isfinite(mult):
+        raise ValueError(f"Mult must be finite, got {mult}")
+    if mult < 0.0:
+        raise ValueError(f"Mult must be >= 0.0, got {mult}")
+    if mult > MULT_HARD_CAP:
+        raise ValueError(f"Mult must be <= {MULT_HARD_CAP}, got {mult}")
+    if 0.0 < mult < FLT_MIN:
+        raise ValueError(f"Mult {mult} is subnormal (below {FLT_MIN})")
+    return mult + 0.0  # -0.0 + 0.0 == +0.0
+
+
+def format_mult(mult: float) -> str:
+    """Format a validated Mult for pw-cli: 9 significant digits (float32)."""
+    return f"{mult:.9g}"
+
+
 def _set_mult_sync(node_id: int, node_name: str, mult: float) -> subprocess.CompletedProcess | None:
-    """Run ``pw-cli s`` synchronously (called from thread pool)."""
+    """Run ``pw-cli s`` synchronously (called from thread pool).
+
+    Re-validates ``mult`` (F-352 AC2) and the name (H-1 F2): neither an
+    invalid value nor a malformed name ever reaches pw-cli.
+    """
+    if not is_gain_name(node_name):
+        log.error("Refusing pw-cli write: malformed gain name %r", node_name)
+        return None
+    try:
+        mult = validate_mult(mult)
+    except ValueError as exc:
+        log.error("Refusing pw-cli write for %s: %s", node_name, exc)
+        return None
     param_key = f"{node_name}:Mult"
     try:
         return subprocess.run(
             ["pw-cli", "s", str(node_id), "Props",
-             f'{{ params = [ "{param_key}" {mult} ] }}'],
+             f'{{ params = [ "{param_key}" {format_mult(mult)} ] }}'],
             capture_output=True, timeout=5,
         )
     except subprocess.TimeoutExpired:
@@ -300,7 +407,20 @@ async def set_mult(node_id: int, node_name: str, mult: float) -> bool:
     Uses ``asyncio.to_thread`` to avoid event loop starvation (F-059).
     Targets the convolver node with the full param key
     ``<node_name>:Mult``, matching the filter-chain builtin param format.
+
+    Low-level writer with no gate check: callers go through
+    ``gain_guard.guarded_set_mult`` (one Mult writer, PO r3 §3).  An
+    invalid value or a malformed name (SecSpec H-1 F2) is refused here
+    too, without running pw-cli.
     """
+    if not is_gain_name(node_name):
+        log.error("Refusing set_mult: malformed gain name %r", node_name)
+        return False
+    try:
+        mult = validate_mult(mult)
+    except ValueError as exc:
+        log.error("Refusing set_mult for %s: %s", node_name, exc)
+        return False
     result = await asyncio.to_thread(_set_mult_sync, node_id, node_name, mult)
     if result is None:
         return False
