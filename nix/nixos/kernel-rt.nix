@@ -327,12 +327,7 @@ let
   );
 in
 {
-  # US-163: "rpi-cached" is the unmodified nixpkgs linux_rpi4 from
-  # cache.nixos.org, for a board's first (bootstrap) system only. It is not
-  # PREEMPT_RT, so it must never carry the audio stack (D-013).
-  boot.kernelPackages = lib.mkForce (
-    if board.kernel.variant == "rt"
-    then linuxPackages_rpi4_rt
-    else pkgs.linuxPackages_rpi4
-  );
+  # WS-B: one kernel for every system on this board, the bootstrap
+  # included (Architect option (c); it comes from mugge cachix).
+  boot.kernelPackages = lib.mkForce linuxPackages_rpi4_rt;
 }
