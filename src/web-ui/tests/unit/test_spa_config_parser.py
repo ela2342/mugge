@@ -82,8 +82,15 @@ class TestParseSpaConfig:
 
 class TestExtractTopology:
     def test_node_count(self, topology):
-        # D-063: 8 convolver + 8 gain = 16 nodes
-        assert len(topology["nodes"]) == 16
+        # D-063: 8 convolver + 8 gain; US-183 (AE e3fd355e 4): + 4 speaker clamps = 20 nodes
+        assert len(topology["nodes"]) == 20
+
+    def test_clamp_nodes(self, topology):
+        clamps = [n for n in topology["nodes"] if n["label"] == "clamp"]
+        assert {n["name"] for n in clamps} == {
+            "clamp_left_hp", "clamp_right_hp", "clamp_sub1_lp", "clamp_sub2_lp"}
+        for n in clamps:
+            assert n["control"]["Min"] == -1.0 and n["control"]["Max"] == 1.0
 
     def test_convolver_nodes(self, topology):
         convolvers = [n for n in topology["nodes"] if n["label"] == "convolver"]
@@ -125,22 +132,22 @@ class TestExtractTopology:
         assert gain["control"]["Mult"] == 0.0
 
     def test_link_count(self, topology):
-        # D-063: 8 convolver→gain links
-        assert len(topology["links"]) == 8
+        # 4 speaker channels conv -> clamp -> gain (2 links each, US-183) + 4 HP/IEM conv -> gain = 12
+        assert len(topology["links"]) == 12
 
     def test_links_connect_convolver_to_gain(self, topology):
         for link in topology["links"]:
-            assert link["output_node"].startswith("conv_")
+            assert link["output_node"].startswith(("conv_", "clamp_"))
             assert link["output_port"] == "Out"
-            assert link["input_node"].startswith("gain_")
+            assert link["input_node"].startswith(("gain_", "clamp_"))
             assert link["input_port"] == "In"
 
     def test_link_pairing(self, topology):
         pairs = {(l["output_node"], l["input_node"]) for l in topology["links"]}
-        assert ("conv_left_hp", "gain_left_hp") in pairs
-        assert ("conv_right_hp", "gain_right_hp") in pairs
-        assert ("conv_sub1_lp", "gain_sub1_lp") in pairs
-        assert ("conv_sub2_lp", "gain_sub2_lp") in pairs
+        for ch in ("left_hp", "right_hp", "sub1_lp", "sub2_lp"):
+            assert (f"conv_{ch}", f"clamp_{ch}") in pairs
+            assert (f"clamp_{ch}", f"gain_{ch}") in pairs
+            assert (f"conv_{ch}", f"gain_{ch}") not in pairs   # nothing bypasses the clamp
         assert ("conv_hp_l", "gain_hp_l") in pairs
         assert ("conv_hp_r", "gain_hp_r") in pairs
         assert ("conv_iem_l", "gain_iem_l") in pairs

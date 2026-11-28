@@ -46,7 +46,7 @@ def assert_all_zero_wav(path):
 
 
 @pytest.mark.parametrize("venue", [
-    "markaudio-ultimax-200hz", "home-lab-chn50p-ultimax"])
+    "markaudio-ultimax-200hz", "home-lab-chn50p-ultimax-knobs-up"])
 def test_venue_ch4_resolves_to_all_zero_bytes(venue):
     with open(VENUES / (venue + ".yml")) as f:
         ch4 = yaml.safe_load(f)["channels"]["4_sub2_lp"]

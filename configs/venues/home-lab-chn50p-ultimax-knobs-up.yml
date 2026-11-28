@@ -1,0 +1,58 @@
+# Venue config: home lab, amp knobs FULLY UP, digital protection only (US-183).
+#
+# AE e3fd355e §1 (owner decision 2026-11-28: knobs fully up, the limits are
+# digital). Same rig and coefficients as markaudio-ultimax-200hz: CHN-50P
+# pair on ch 1/2, one UMII18-22 on ch 3, 200 Hz crossover-only FIR, ch 4
+# spare. Gains computed from data (AE 09db9c6a).
+#
+# LIMITS, never above:
+#   mains <= -32.9 dB (7 W at a 0 dBFS sine into 3.2 ohm);
+#   sub   <= -19.8 dB (amp clip with the L+R sum).
+# These hold only for a gain-stage input <= 0 dBFS: the clamp builtin
+# between conv_* and gain_* in 30-filter-chain-convolver.conf (AE §4)
+# bounds it on the four speaker channels.
+#
+#   Spare ch 4 (-120 dB): nothing connected; zero.wav (all-zero FIR) is the
+#     mute. `coefficients:` is metadata: the convolver loads
+#     /etc/pi4audio/coeffs/combined_sub2_lp.wav, which the venue WAV set
+#     ships as a copy of zero.wav.
+#   HP/IEM (-120 dB): muted.
+# D-063: the gate is closed at every boot; gains apply only after the owner
+# selects this venue and opens the gate.
+
+name: "home-lab-chn50p-ultimax-knobs-up"
+description: "Home lab, CHN-50P + UMII18-22, 200 Hz crossover-only FIR, amp knobs FULLY UP; gains computed from data (AE 09db9c6a)"
+
+channels:
+  1_sat_l:
+    gain_db: -35
+    delay_ms: 0
+    coefficients: "combined_left_hp.wav"
+  2_sat_r:
+    gain_db: -35
+    delay_ms: 0
+    coefficients: "combined_right_hp.wav"
+  3_sub1_lp:
+    gain_db: -33
+    delay_ms: 0
+    coefficients: "combined_sub1_lp.wav"
+  4_sub2_lp:
+    gain_db: -120
+    delay_ms: 0
+    coefficients: "zero.wav"
+  5_eng_l:
+    gain_db: -120
+    delay_ms: 0
+    coefficients: "dirac.wav"
+  6_eng_r:
+    gain_db: -120
+    delay_ms: 0
+    coefficients: "dirac.wav"
+  7_iem_l:
+    gain_db: -120
+    delay_ms: 0
+    coefficients: "dirac.wav"
+  8_iem_r:
+    gain_db: -120
+    delay_ms: 0
+    coefficients: "dirac.wav"

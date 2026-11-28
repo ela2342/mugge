@@ -408,6 +408,7 @@
           jack-self-connect = import ./nix/checks/jack-self-connect.nix { nixos = self.nixosConfigurations.mugge-pi5-deploy; };  # F-318, US-173
           conf-fragment-names = import ./nix/checks/conf-fragment-names.nix { nixos = self.nixosConfigurations.mugge-pi5-deploy; };  # F-400, US-173
           pi4audio-rpc = import ./nix/checks/pi4audio-rpc.nix { nixos = self.nixosConfigurations.mugge-pi5-deploy; };  # F-341
+          mixxx-preseed = import ./nix/checks/mixxx-preseed.nix { nixos = self.nixosConfigurations.mugge-pi5-deploy; };  # US-183 AC2
 
           app-source-paths = appSourceCheck;
 
@@ -918,7 +919,13 @@
               venues = builtins.path {
                 name = "pi4audio-venues";
                 path = ./configs/venues;
-                filter = path: type: type == "regular" && pkgs.lib.hasSuffix ".yml" path;
+                # US-183, AE B1 (amp knobs fully up): the dev/test venues
+                # foh-passthrough (0 dB, no crossover) and local-demo (-20 dB)
+                # are never packaged for the Pis, so GM and the web UI cannot
+                # select them there. They stay in configs/venues/ for the
+                # local demo and the tests.
+                filter = path: type: type == "regular" && pkgs.lib.hasSuffix ".yml" path
+                  && !(builtins.elem (baseNameOf path) [ "foh-passthrough.yml" "local-demo.yml" ]);
               };
               # US-173 AC9: D-069 thermal watch for Pi 5 load runs (stdlib
               # only; run with sudo). The writer adds its own "#!" line and
