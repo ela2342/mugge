@@ -2503,6 +2503,40 @@ priority!"
     sound-producing program for the whole session; gain_* = 0 before
     Open Gate, = the venue values after, any higher = amps OFF. Others
     as in v345.
+  - v346 (file 8b0d2121) on 894d4ac1, push confirmation pending at
+    build time. v347 bases on it and consumes PM addendum 156
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v347-add156-20261128.txt,
+    sha256
+    7aac03f4c61c1ce4801cef6a93904987191201896f1757bb5ea38a562fdc0c11).
+    Built at MILESTONE: owner decisions D-084, D-085.
+  - D-084 (owner, 2026-11-28): "We're two days away from 26.11
+    release. I think we can switch to this release branch now." D-085
+    (owner, 2026-11-28): "I think many tiny PRs are holding you back
+    too. It makes sense to aggregate in workstream PRs." WORKSTREAMS:
+    WS-A "Pi 5 audio-stack correctness" (worker-10,
+    ws/A-pi5-audio-stack): F-551 + F-548 + the F-549 fix + legacy
+    drops (rtkit, stale rt.prio 70, F-020 cleanup), one deploy. WS-B
+    "Platform 26.11" (worker-6, ws/B-platform-26.11): F-554 widened to
+    the whole flake (nixpkgs nixos-25.11 -> nixos-26.11;
+    nixos-hardware/disko/nixGL latest; drop nixpkgs-pw if 26.11 ships
+    PW >= 1.6.12; new Pi kernel + firmware, must stay PREEMPT_RT per
+    D-013) + D-080 Mixxx-main native PW + the CamillaDSP cleanup; test
+    boot (H fallback) + deploy + 30 min idle ERR + profiler vs
+    PROF1-a1. One review round per WS PR; TW docs go into the matching
+    WS PR. #88 and #78 finish as is. Next free D-086.
+  - OPEN TRACKING (v347; supersedes v346's line): ORDER: #88 (7/7 at
+    c0b92254, CI) deploy now -> WS-A -> WS-B -> #78 as it finishes
+    (SecSpec APPROVES at 3957d22d; H-1 / F-354 closed in code). F-549
+    ROOT CAUSE (Architect 35f8285f): GM's 5-s pw-dump child inherits
+    SCHED_FIFO 80 and stalls the timer softirq -> late PW data-loop
+    wakeups; not Mixxx, not the PW version, not F-020's main thread.
+    Fix in WS-A: R1 reset-on-fork, R2 no 5-s pw-dump, R3 GM control
+    plane off RT (FIX-4 not needed if verified). PW1 PASS (AE): a
+    default-sink pw-play got no USBStreamer link; the WP-bypass
+    session condition is met with one layer (55-mugge-no-bypass.lua).
+    US-172 closure evidence comes from the generation that carries the
+    F-549 fix (Architect to confirm if WS-B's new kernel changes
+    that). Others as in v346.
 
 ## Reserved IDs
 
@@ -2727,6 +2761,8 @@ Next free (v345; supersedes the line above; F-551, D-080 and D-081
 filed in this version): F-552, US-184, D-082, T66.
 Next free (v346; supersedes the line above; F-552 to F-554, D-082 and
 D-083 filed in this version): F-555, US-184, D-084, T66.
+Next free (v347; supersedes the line above; F-555, D-084 and D-085
+filed in this version): F-556, US-184, D-086, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4071,6 +4107,10 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   profiler) before resuming F-549; re-evaluate the legacy-workaround
   table and F-551 against the new versions; the D-080 Mixxx-main build
   comes after. Previous bump: US-128 (1.6.2).
+  UPDATE (v347): WIDENED by D-084 to the whole flake (nixos-26.11) and
+  moved into WS-B "Platform 26.11" (worker-6, ws/B-platform-26.11);
+  the chore/F-554-pipewire-1.6.12-bump branch is superseded. F-549 is
+  fixed in WS-A (root cause found), not after WS-B.
 
 - **F-551** HIGH (on a par with F-549; gig-blocking; Architect + AE,
   implementer worker-10): WirePlumber auto-linking is enabled on the
@@ -16707,6 +16747,11 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-555** P3 LOW (UX + AD): the web-UI Graph tab draws conv -> clamp
+  -> gain as one link, so the +-1.0 clamp is not visible; add a small
+  "clamp" mark/tooltip on the 4 speaker links. The CI test and drift
+  check are the real guard.
 
 - **F-552** P3 UX: rename the web-UI banner link "Open in Config"
   (next to MUTE FAILED / MUTING) to "Go to Audio Gate".
