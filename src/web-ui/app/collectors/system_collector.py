@@ -249,6 +249,9 @@ class SystemCollector:
         sched_result = {
             "pipewire_policy": "SCHED_OTHER",
             "pipewire_priority": 0,
+            # F-549 (UX): False = PipeWire's audio thread not readable; the
+            # status bar then shows grey "--", never a red 0.
+            "pipewire_found": False,
             "graphmgr_policy": "SCHED_OTHER",
             "graphmgr_priority": 0,
         }
@@ -315,6 +318,8 @@ class SystemCollector:
                         sched_result[policy_key] = _SCHED_POLICY_MAP.get(
                             policy_num, f"SCHED_{policy_num}")
                         sched_result[priority_key] = rt_priority
+                        if policy_key == "pipewire_policy":
+                            sched_result["pipewire_found"] = True
             except (OSError, ValueError, IndexError):
                 continue
 
@@ -366,6 +371,7 @@ class SystemCollector:
             "scheduling": {
                 "pipewire_policy": "SCHED_OTHER",
                 "pipewire_priority": 0,
+                "pipewire_found": False,
                 "graphmgr_policy": "SCHED_OTHER",
                 "graphmgr_priority": 0,
             },

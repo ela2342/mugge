@@ -162,6 +162,7 @@ def _build_system_snapshot(app) -> dict:
     _default_sched = {
         "pipewire_policy": "SCHED_OTHER",
         "pipewire_priority": 0,
+        "pipewire_found": False,
         "graphmgr_policy": "SCHED_OTHER",
         "graphmgr_priority": 0,
     }

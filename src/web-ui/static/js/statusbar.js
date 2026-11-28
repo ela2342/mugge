@@ -314,13 +314,28 @@
             PiAudio.setText("sb-xruns", "\u2014", "c-grey");
         }
 
-        // FIFO status (promoted from health bar)
+        // FIFO status (promoted from health bar).
+        // F-549 (UX): PipeWire's AUDIO thread (data-loop.0) is the one that
+        // must be SCHED_FIFO 88; the main thread and GraphManager are TS by
+        // design. Green only if FIFO and >= 88; red if found but not FIFO or
+        // below 88; grey "--" if unreadable (never "0/0", never red).
         var sched = data.pipewire.scheduling;
-        var pwFifo = sched.pipewire_policy === "SCHED_FIFO";
-        var gmFifo = sched.graphmgr_policy === "SCHED_FIFO";
-        var fifoText = sched.pipewire_priority + "/" + sched.graphmgr_priority;
-        var fifoColor = pwFifo ? "c-safe" : "c-danger";
-        PiAudio.setText("sb-fifo", fifoText, fifoColor);
+        var fifoEl = document.getElementById("sb-fifo");
+        var gmText = sched.graphmgr_policy === "SCHED_FIFO"
+            ? "FIFO " + sched.graphmgr_priority : "TS";
+        if (sched.pipewire_found === false) {
+            PiAudio.setText("sb-fifo", "--", "c-grey");
+            if (fifoEl) fifoEl.title = "PipeWire audio thread not found";
+        } else {
+            var pwOk = sched.pipewire_policy === "SCHED_FIFO" &&
+                sched.pipewire_priority >= 88;
+            PiAudio.setText("sb-fifo", String(sched.pipewire_priority),
+                pwOk ? "c-safe" : "c-danger");
+            if (fifoEl) fifoEl.title =
+                "PipeWire audio thread (data-loop.0): SCHED_FIFO 88 expected" +
+                " (now " + sched.pipewire_policy + " " + sched.pipewire_priority + ")" +
+                "; GraphManager: " + gmText;
+        }
 
         // Memory gauge
         var mem = data.memory;

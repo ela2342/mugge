@@ -299,6 +299,7 @@ class TestSchedulingConsolidation:
             _, sched = sys_collector._read_processes_and_scheduling()
             assert sched["pipewire_policy"] == "SCHED_FIFO"
             assert sched["pipewire_priority"] == 88
+            assert sched["pipewire_found"] is True
 
     @patch("app.collectors.system_collector._IS_LINUX", True)
     def test_pipewire_ts_without_data_loop_stays_other(self, sys_collector):
@@ -344,6 +345,7 @@ class TestSchedulingConsolidation:
             _, sched = sys_collector._read_processes_and_scheduling()
             assert sched["pipewire_policy"] == "SCHED_OTHER"
             assert sched["pipewire_priority"] == 0
+            assert sched["pipewire_found"] is False  # F-549: grey "--", not red
             assert sched["graphmgr_policy"] == "SCHED_OTHER"
             assert sched["graphmgr_priority"] == 0
 
