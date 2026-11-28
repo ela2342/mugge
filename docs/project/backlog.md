@@ -2685,6 +2685,36 @@ priority!"
     the Pi as a test generation now; review + CI in parallel.
     Follow-ups after WS-A: F-557 (P1, dropout count from PW profiler
     events) then F-558 (P3, GM -> web-ui push). Others as in v350.
+  - v351 PUSHED (CM): 5ce6f184ea00b4a3d0ba849d9af15437b33b13b1 on
+    1ac5dfe3. v352 bases on it and consumes PM addendum 161
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v352-add161-20261128.txt,
+    sha256
+    e141fe1549be52da225c28569ed20496c8f9fbb75a67a7eaeefc0d3e46e01161).
+    Built at MILESTONE: S3 deploy activated; owner decisions D-090,
+    D-091.
+  - PI DEPLOY (S3): generation 8 (9v245cbq) ACTIVATED; generations 5
+    and 6 PRUNED (gen 6 was the old fallback; allowed since D-077); H
+    present; reboot 1 at ~19:0xZ. Before the deploy the gate had been
+    opened via the web UI with the amp disconnected; amendment-1
+    817e12ce closed it and removed last-venue first; amendment-2
+    0ab3df32 keeps the stale last-venue.bak on purpose to test the
+    upgrade path (any GM misbehaviour = a WS-A finding).
+  - D-090 (owner, 2026-11-28): "I think I want replaygain off." Mixxx
+    managed key [ReplayGain] ReplayGainEnabled = 0 + a drift assert;
+    InitialReplayGainBoost and InitialDefaultBoost pinned at 0 (belt
+    and braces; no max-boost key exists); lands in WS-B or the WS-A
+    preseed, whichever is first. D-091 (owner, 2026-11-28): "Ok, skip
+    the compacting." No qcow2 compaction; Mac nix GC only, after the
+    WS-A build is cached. Next free D-092.
+  - OPEN TRACKING (v352; supersedes v351's line): #88 CI green at
+    ad7c6b5b, merges after worker-5's Pi check list (D-089). WS-A #90:
+    first Pi test generation at 00adfdf9 (list r3 ee1a7e41); the
+    second carries F-559. #89 reconfirms at cd5f5c4e (4/7: AE, UX,
+    SecSpec, Architect). WS-B route: #88 -> #89 -> ARM-runner build
+    (6.18.60 RT kernel) -> Pi test generation (list d4394b97); its
+    Mixxx config pins (D-090). worker-9: the CI speed-up PR (Architect
+    66fe7345 items 1+2, D-089 point 4) + the F-439 MUTE read-back.
+    Others as in v351.
 
 ## Reserved IDs
 
@@ -2917,6 +2947,8 @@ Next free (v350; supersedes the line above; D-087 and D-088 filed in
 this version): F-557, US-184, D-089, T66.
 Next free (v351; supersedes the line above; F-557, F-558 and D-089
 filed in this version): F-559, US-184, D-090, T66.
+Next free (v352; supersedes the line above; F-559, D-090 and D-091
+filed in this version): F-560, US-184, D-092, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4253,6 +4285,24 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-559** HIGH, owner-driven (Architect + AE; WS-A second Pi test
+  generation, worker-10): replace the hard +-1.0 clamp from #88 with a
+  LOOK-AHEAD PEAK LIMITER after each speaker FIR. Owner: "I don't like
+  the clipping you just introduced into the path." Parameters + tests
+  per AE co-release 6a066bc5 (authoritative): sample-peak -1.0 dBFS,
+  release ~50 ms, mains linked, subs separate, the same look-ahead on
+  all 4 speaker channels, no boost/makeup, NO limiter on HP/IEM.
+  Placement per Architect r2 9d1eb054: convolver -> limiter -> clamp
+  backstop + counter -> gain (owner copy r3-final eef1d994). Plugin:
+  LSP Limiter (lsp-plugins 1.2.25, aarch64; x42-dpl is x86-only in
+  nixpkgs); the AE reviews the port mapping. Pi PASS: limiter gain
+  reduction > 0 on a +6 dBFS tone, clamp counter 0, q256 latency <= 20
+  ms. Mixxx 2.5.3 has no output limiter (worker-6 864ff49a, worst case
+  ~+58 dB over 0 dBFS). Related: F-322 (per-speaker power limit; the
+  AE rules whether F-559 closes it fully or partly), F-546 (the
+  generated conf must emit the limiter too). Not the same as F-345
+  (web-UI thermal gain controller).
 
 - **F-557** P1, FIRST follow-up after WS-A (Architect + AE; worker-10;
   ~1 day incl. a Pi check): restore the web UI dropout/xrun count from
