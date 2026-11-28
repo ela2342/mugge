@@ -26,7 +26,10 @@ let
 
   script = pkgs.writeShellApplication {
     name = "usb-audio-irq-prio";
-    runtimeInputs = [ pkgs.coreutils pkgs.util-linux pkgs.procps pkgs.gnugrep ];
+    # Every external command the script calls: coreutils (basename, cat,
+    # dirname, readlink, sort, tr), util-linux (chrt), procps (ps), gnugrep,
+    # gawk (awk; missing in WS-A gen 1, the unit failed with 127 on the Pi).
+    runtimeInputs = [ pkgs.coreutils pkgs.util-linux pkgs.procps pkgs.gnugrep pkgs.gawk ];
     text = ''
       card_id=${lib.escapeShellArg cfg.cardId}
       prio=${toString cfg.priority}
