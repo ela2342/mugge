@@ -84,23 +84,27 @@ let
     NVME_HWMON = lib.mkForce no;
   };
 
-  linuxPackages_rpi4_rt = pkgs.linuxPackagesFor (
-    pkgs.callPackage "${nixosHardware}/raspberry-pi/common/kernel.nix" {
+  # nixos-hardware sets ignoreConfigErrors = true, and it has to stay: with
+  # it false, the WS-B CI kernel run 46178799163 failed on 150+ "unused
+  # option" errors from nixpkgs' common config, which the RPi defconfig does
+  # not offer. So the RT guarantee is checked explicitly instead: postConfigure
+  # FAILS the build unless the final .config has CONFIG_PREEMPT_RT=y (D-013).
+  rpi4RtKernel = (pkgs.callPackage "${nixosHardware}/raspberry-pi/common/kernel.nix" {
       rpiVersion = 4;
       argsOverride = {
-        # nixos-hardware sets ignoreConfigErrors = true. For OUR build a
-        # Kconfig answer that does not stick (e.g. PREEMPT_RT dropped by a
-        # dependency) must FAIL the build, not pass silently (D-013).
-        ignoreConfigErrors = false;
         structuredExtraConfig = (with lib.kernel; {
 
           # =============================================================
           # PREEMPT_RT (D-013 mandatory)
           # =============================================================
+          # 6.18: PREEMPT_RT is a separate switch on top of the preemption
+          # model, and needs PREEMPT (or LAZY) as the model (run 46178799163:
+          # "PREEMPT wanted n, got y"). So the model is PREEMPT, as
+          # nixos-hardware sets for arm64, and RT goes on top.
           PREEMPT_RT = yes;
           EXPERT = yes;
-          PREEMPT = lib.mkForce no;
-          PREEMPT_VOLUNTARY = lib.mkForce no;
+          PREEMPT = lib.mkForce yes;
+          PREEMPT_VOLUNTARY = lib.mkForce (option no);
           PREEMPT_LAZY = lib.mkForce (option no);
           RT_GROUP_SCHED = lib.mkForce (option no);
 
@@ -323,8 +327,18 @@ let
         }) // nvmeFabricsStrip
           // lib.optionalAttrs (!board.kernel.keepNvme) nvmeLocalStrip;
       };
-    }
-  );
+    }).overrideAttrs (old: {
+      postConfigure = (old.postConfigure or "") + ''
+        if ! grep -qx 'CONFIG_PREEMPT_RT=y' "$buildRoot/.config"; then
+          echo "kernel-rt.nix: CONFIG_PREEMPT_RT=y is not in the final .config (D-013)" >&2
+          grep -E '^(# )?CONFIG_PREEMPT' "$buildRoot/.config" >&2 || true
+          exit 1
+        fi
+        echo "kernel-rt.nix: CONFIG_PREEMPT_RT=y confirmed in the final .config"
+      '';
+    });
+
+  linuxPackages_rpi4_rt = pkgs.linuxPackagesFor rpi4RtKernel;
 in
 {
   # WS-B: one kernel for every system on this board, the bootstrap
