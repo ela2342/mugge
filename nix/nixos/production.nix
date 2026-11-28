@@ -87,7 +87,15 @@
       managed = true;
     };
 
-    # capture-usb: reads from USBStreamer ALSA input
+    # capture-usb: the web UI's transfer-function measurement source.
+    # F-551: GM links it (WirePlumber links nothing, D-043): the USBStreamer
+    # OUTPUT monitor ch1-8, the same source WP's fallback linked before (the
+    # target below, the USBStreamer capture node, is not deployed, F-295).
+    # Architect ruling (a); the intended TF source is a separate PM item.
+    # Not --managed: pcm-bridge's managed flag is only proven for monitor
+    # mode (managed capture drops AUTOCONNECT and gets no always-process).
+    # With WP linking off, AUTOCONNECT only marks the stream as linkable;
+    # GM's links are what connect it.
     capture-usb = {
       enable = true;
       mode = "capture";

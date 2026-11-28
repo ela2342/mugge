@@ -258,6 +258,17 @@ const UMIK1_PREFIX: &str = "alsa_input.usb-miniDSP_Umik-1";
 /// ports to pcm-bridge's input ports.
 const PCM_BRIDGE: &str = "pi4audio-pcm-bridge";
 
+/// pcm-bridge capture-usb instance (the web UI's transfer-function
+/// measurement source, port 9091).
+/// F-551: GM links it (WirePlumber links nothing, D-043). It taps the
+/// USBStreamer OUTPUT monitor ports, i.e. a digital reference of the
+/// hardware feed, which is exactly what WP's fallback linked before F-551
+/// (its configured target, the USBStreamer capture node, is not deployed,
+/// F-295). Architect ruling (a): F-551 changes who links, not what is
+/// measured. Whether the TF source should be the ADA8200 input instead is
+/// a separate PM item.
+const PCM_BRIDGE_CAPTURE: &str = "pi4audio-pcm-bridge-capture";
+
 /// Level-bridge instance monitoring software/app outputs.
 /// D-043/US-084/F-124: Always-on level metering. 8 channels max (Reaper).
 /// Links are mode-specific: taps the active app's output ports.
@@ -316,6 +327,9 @@ pub enum AppPortNaming {
     /// USBStreamer playback adapter: `playback_AUX0`, `playback_AUX1`, ...
     /// Channel 1 -> "playback_AUX0", channel 2 -> "playback_AUX1", etc.
     UsbStreamerPlayback,
+    /// USBStreamer playback adapter monitor ports: `monitor_AUX0`, ... (F-551).
+    /// Channel 1 -> "monitor_AUX0", channel 2 -> "monitor_AUX1", etc.
+    UsbStreamerMonitor,
     /// ADA8200 capture adapter: `capture_AUX0`, `capture_AUX1`, ...
     /// Channel 1 -> "capture_AUX0", channel 2 -> "capture_AUX1", etc.
     Ada8200Capture,
@@ -351,6 +365,7 @@ impl AppPortNaming {
             AppPortNaming::ConvolverInput => format!("playback_AUX{}", zero_based),
             AppPortNaming::ConvolverOutput => format!("output_AUX{}", zero_based),
             AppPortNaming::UsbStreamerPlayback => format!("playback_AUX{}", zero_based),
+            AppPortNaming::UsbStreamerMonitor => format!("monitor_AUX{}", zero_based),
             AppPortNaming::Ada8200Capture => format!("capture_AUX{}", zero_based),
             AppPortNaming::SignalGenOutput => format!("output_AUX{}", zero_based),
             AppPortNaming::Umik1Capture => {
@@ -428,6 +443,7 @@ impl RoutingTable {
         // Always-on UMIK-1 capture for SPL metering (ch3, optional).
         links.push(Self::pcm_bridge_umik_link());
         links.extend(Self::level_bridge_hw_links());
+        links.extend(Self::pcm_bridge_capture_links());
         links
     }
 
@@ -512,6 +528,7 @@ impl RoutingTable {
 
         // D-043/US-084: level-bridge always active.
         links.extend(Self::level_bridge_hw_links());
+        links.extend(Self::pcm_bridge_capture_links());
         // F-124: level-bridge-sw taps Mixxx outputs (8ch: consistent with 8-ch metering layout).
         // Mixxx populates 6 (Master L/R + gap 3-4 + HP L/R); ch 7-8 show silence.
         links.extend(Self::level_bridge_sw_links(
@@ -636,6 +653,7 @@ impl RoutingTable {
 
         // D-043/US-084: level-bridge always active.
         links.extend(Self::level_bridge_hw_links());
+        links.extend(Self::pcm_bridge_capture_links());
         // F-124: level-bridge-sw taps Reaper outputs (8ch: Master L/R + unused 3-4 + HP L/R + IEM L/R).
         links.extend(Self::level_bridge_sw_links(
             NodeMatch::Prefix(REAPER_PREFIX.to_string()),
@@ -699,6 +717,7 @@ impl RoutingTable {
 
         // D-043/US-084: level-bridge always active.
         links.extend(Self::level_bridge_hw_links());
+        links.extend(Self::pcm_bridge_capture_links());
         // F-124: level-bridge-sw taps signal-gen output (1ch mono).
         links.extend(Self::level_bridge_sw_links(
             NodeMatch::Exact(SIGNAL_GEN.to_string()),
@@ -773,6 +792,23 @@ impl RoutingTable {
                 input_node: NodeMatch::Prefix(USBSTREAMER_OUT_PREFIX.to_string()),
                 input_port: usb.port_name(ch),
                 optional: false,
+            })
+            .collect()
+    }
+
+    /// F-551: USBStreamer output monitor → pcm-bridge capture-usb, 8 channels,
+    /// in every mode. Read-only taps of the hardware feed (monitor ports), so
+    /// they add no output path. Optional: pcm-bridge may not be running.
+    fn pcm_bridge_capture_links() -> Vec<DesiredLink> {
+        let mon = AppPortNaming::UsbStreamerMonitor;
+        let pcm = AppPortNaming::PcmBridgeInput;
+        (1..=8)
+            .map(|ch| DesiredLink {
+                output_node: NodeMatch::Prefix(USBSTREAMER_OUT_PREFIX.to_string()),
+                output_port: mon.port_name(ch),
+                input_node: NodeMatch::Exact(PCM_BRIDGE_CAPTURE.to_string()),
+                input_port: pcm.port_name(ch),
+                optional: true,
             })
             .collect()
     }
@@ -981,18 +1017,20 @@ mod tests {
     // -----------------------------------------------------------------------
 
     #[test]
-    fn standby_has_25_links() {
+    fn standby_has_33_links() {
+        // F-551: + USBStreamer monitor → pcm-bridge-capture (8, every mode).
         // D-063: convolver-out → USBStreamer ch 0-7 (8)
         // + UMIK-1 → pcm-bridge ch3 (1, always-on)
         // + F-225: level-bridge-hw-out from convolver output (8) + level-bridge-hw-in (8) = 25.
         // F-124: No level-bridge-sw in standby (no app to tap).
         // F-131: No pcm-bridge app tap in standby (no app to tap).
         let table = RoutingTable::production();
-        assert_eq!(table.links_for(Mode::Standby).len(), 25);
+        assert_eq!(table.links_for(Mode::Standby).len(), 33);
     }
 
     #[test]
-    fn dj_has_43_links() {
+    fn dj_has_51_links() {
+        // F-551: + USBStreamer monitor → pcm-bridge-capture (8, every mode).
         // Mixxx → convolver mains (2) + Mixxx → convolver subs fan-out (4)
         // + D-063: convolver → USBStreamer (8) + F-131: Mixxx → pcm-bridge stereo (2)
         // + D-063: Mixxx → convolver HP (2)
@@ -1000,11 +1038,12 @@ mod tests {
         // + F-225: level-bridge-hw-out from convolver output (8) + level-bridge-hw-in (8)
         // + F-124: Mixxx → level-bridge-sw (8: consistent 8-ch metering) = 43.
         let table = RoutingTable::production();
-        assert_eq!(table.links_for(Mode::Dj).len(), 43);
+        assert_eq!(table.links_for(Mode::Dj).len(), 51);
     }
 
     #[test]
-    fn live_has_53_links() {
+    fn live_has_61_links() {
+        // F-551: + USBStreamer monitor → pcm-bridge-capture (8, every mode).
         // REAPER → convolver mains (2) + REAPER → convolver subs fan-out (4)
         // + D-063: convolver → USBStreamer (8) + F-131: REAPER → pcm-bridge stereo (2)
         // + D-063: REAPER → convolver HP (2) + D-063: REAPER → convolver IEM (2)
@@ -1013,11 +1052,12 @@ mod tests {
         // + F-225: level-bridge-hw-out from convolver output (8) + level-bridge-hw-in (8)
         // + F-124: REAPER → level-bridge-sw (8) = 53.
         let table = RoutingTable::production();
-        assert_eq!(table.links_for(Mode::Live).len(), 53);
+        assert_eq!(table.links_for(Mode::Live).len(), 61);
     }
 
     #[test]
-    fn measurement_has_31_links() {
+    fn measurement_has_39_links() {
+        // F-551: + USBStreamer monitor → pcm-bridge-capture (8, every mode).
         // F-097: signal-gen mono fan-out → convolver (4) + D-063: convolver → USBStreamer (8)
         // + F-131: signal-gen → pcm-bridge ch1 (1)
         // + UMIK-1 → pcm-bridge ch3 (1)
@@ -1025,7 +1065,7 @@ mod tests {
         // + F-124: signal-gen → level-bridge-sw (1) = 31.
         // F-227: signal-gen-capture (1) and room-sim→UMIK-1 loopback (4) removed.
         let table = RoutingTable::production();
-        assert_eq!(table.links_for(Mode::Measurement).len(), 31);
+        assert_eq!(table.links_for(Mode::Measurement).len(), 39);
     }
 
     #[test]
@@ -1879,16 +1919,18 @@ mod tests {
     // -----------------------------------------------------------------------
 
     #[test]
-    fn three_way_standby_has_25_links() {
+    fn three_way_standby_has_33_links() {
+        // F-551: + USBStreamer monitor → pcm-bridge-capture (8, every mode).
         // D-063: convolver-out → USBStreamer ch 0-7 (8)
         // + UMIK-1 → pcm-bridge ch3 (1, always-on)
         // + F-225: level-bridge-hw-out from convolver output (8) + level-bridge-hw-in (8) = 25.
         let table = RoutingTable::production_for(SpeakerLayout::three_way_stereo());
-        assert_eq!(table.links_for(Mode::Standby).len(), 25);
+        assert_eq!(table.links_for(Mode::Standby).len(), 33);
     }
 
     #[test]
-    fn three_way_dj_has_45_links() {
+    fn three_way_dj_has_53_links() {
+        // F-551: + USBStreamer monitor → pcm-bridge-capture (8, every mode).
         // Stereo main channels (3,4,5,6): 4 links (1:1 from Master L/R)
         // + Sub mono sum fan-out (ch 1,2): 2 subs * 2 master channels = 4
         // + D-063: convolver → USBStreamer (8)
@@ -1898,11 +1940,12 @@ mod tests {
         // + F-225: level-bridge-hw-out from convolver output (8) + level-bridge-hw-in (8)
         // + level-bridge-sw (8) = 45.
         let table = RoutingTable::production_for(SpeakerLayout::three_way_stereo());
-        assert_eq!(table.links_for(Mode::Dj).len(), 45);
+        assert_eq!(table.links_for(Mode::Dj).len(), 53);
     }
 
     #[test]
-    fn three_way_live_has_53_links() {
+    fn three_way_live_has_61_links() {
+        // F-551: + USBStreamer monitor → pcm-bridge-capture (8, every mode).
         // Stereo main channels (3,4,5,6): 4 links (1:1 from Master L/R)
         // + Sub mono sum fan-out (ch 1,2): 2 subs * 2 master channels = 4
         // + D-063: convolver → USBStreamer (8)
@@ -1914,11 +1957,12 @@ mod tests {
         // + F-225: level-bridge-hw-out from convolver output (8) + level-bridge-hw-in (8)
         // + level-bridge-sw (8) = 53.
         let table = RoutingTable::production_for(SpeakerLayout::three_way_stereo());
-        assert_eq!(table.links_for(Mode::Live).len(), 53);
+        assert_eq!(table.links_for(Mode::Live).len(), 61);
     }
 
     #[test]
-    fn three_way_measurement_has_33_links() {
+    fn three_way_measurement_has_41_links() {
+        // F-551: + USBStreamer monitor → pcm-bridge-capture (8, every mode).
         // signal-gen mono fan-out → convolver (6) + D-063: convolver → USBStreamer (8)
         // + F-131: signal-gen → pcm-bridge ch1 (1)
         // + UMIK-1 → pcm-bridge ch3 (1)
@@ -1926,7 +1970,7 @@ mod tests {
         // + level-bridge-sw (1) = 33.
         // F-227: signal-gen-capture (1) and room-sim→UMIK-1 loopback (6) removed.
         let table = RoutingTable::production_for(SpeakerLayout::three_way_stereo());
-        assert_eq!(table.links_for(Mode::Measurement).len(), 33);
+        assert_eq!(table.links_for(Mode::Measurement).len(), 41);
     }
 
     #[test]
@@ -2081,5 +2125,36 @@ mod tests {
             let port = format!("playback_AUX{}", ch);
             assert!(target_ports.contains(&port.as_str()), "Missing {}", port);
         }
+    }
+
+    // F-551: GM, not WirePlumber, links pcm-bridge capture-usb: the
+    // USBStreamer output monitor ch1-8 → capture input_1..8, optional, in
+    // every mode and layout, and never INTO the USBStreamer.
+    #[test]
+    fn pcm_bridge_capture_links_every_mode() {
+        for layout in [SpeakerLayout::two_way(), SpeakerLayout::three_way_stereo()] {
+            let table = RoutingTable::production_for(layout);
+            for mode in Mode::ALL {
+                let caps: Vec<_> = table
+                    .links_for(mode)
+                    .iter()
+                    .filter(|l| l.input_node == NodeMatch::Exact(PCM_BRIDGE_CAPTURE.to_string()))
+                    .collect();
+                assert_eq!(caps.len(), 8, "mode {}", mode);
+                for (i, l) in caps.iter().enumerate() {
+                    let ch = i as u32 + 1;
+                    assert_eq!(l.output_node, NodeMatch::Prefix(USBSTREAMER_OUT_PREFIX.to_string()));
+                    assert_eq!(l.output_port, format!("monitor_AUX{}", ch - 1));
+                    assert_eq!(l.input_port, format!("input_{}", ch));
+                    assert!(l.optional, "capture tap must be optional");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn usbstreamer_monitor_port_naming() {
+        assert_eq!(AppPortNaming::UsbStreamerMonitor.port_name(1), "monitor_AUX0");
+        assert_eq!(AppPortNaming::UsbStreamerMonitor.port_name(8), "monitor_AUX7");
     }
 }
