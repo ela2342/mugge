@@ -3338,6 +3338,35 @@ priority!"
     F-581, worker-10; F-581 security scope per D-105); the 1c-native
     retry; #90's CI = F-580 (after 1c). The amps-on state (header)
     applies. Others as in v371.
+  - v372 PUSHED (CM): 1a685e3506fc1ff68f340efdfddd30623e675392. v373
+    bases on it and consumes PM addendum 182
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v373-add182-20261128.txt,
+    sha256
+    80660b169504fd94d5dd6a9b3958e64a4a2e01d4fb88f1fb3944277bd357d47b).
+    Built at MILESTONE: owner decision D-106.
+  - F-581 REDESIGN (owner: "Why is there an issue at all? WHere are
+    filters calculated?"): the Architect WITHDREW the root service
+    (live/architect/arch-F581-owner-answer-no-root-r1.md, 627ba451).
+    The filters are calculated on the Pi inside the web UI as ela; ela
+    has passwordless sudo, so a root boundary protected nothing (and
+    /var/lib/mugge was ela-owned anyway, per worker-10). SUPERSEDED:
+    the SecSpec's R1-R10 (82471d54) and the co-signed minimal boundary
+    (38a945b8, B1-B5). The F-566 fixup is not needed.
+  - D-106 (owner, 2026-11-28, verbatim via team-lead): "I think yes to
+    all questions." APPROVED: (1) the simple F-581: in-process
+    validation, an ela-owned versioned dir
+    (/var/lib/mugge/coeffs/g<N>/), the `current` symlink switched
+    atomically, no root service (627ba451); (2) the deploy flow: the
+    gate closes, the web UI asks "Amps off?" and waits for the
+    confirmation, the restart, the gate stays closed; (3) the AE's
+    validator thresholds incl. "no boost" (<= -0.5 dB everywhere;
+    fbbbd4ba); (4) the "filters changed, restart needed" message.
+    worker-10 GO: builds F-581 on ws/A-1c-filters after F-566
+    (25b6a164); no Pi actions while the PA is on.
+  - OPEN TRACKING (v373; supersedes v372's line): F-566 (25b6a164)
+    then F-581 on ws/A-1c-filters (worker-10, per D-106); the
+    1c-native retry (run 46188782748); #90's CI = F-580 (after 1c).
+    The amps-on state (header) applies. Others as in v372.
 
 ## Reserved IDs
 
@@ -3610,6 +3639,8 @@ Next free (v371; supersedes the line above; D-104 filed in this
 version): F-582, US-184, D-105, T66.
 Next free (v372; supersedes the line above; D-105 filed in this
 version): F-582, US-184, D-106, T66.
+Next free (v373; supersedes the line above; D-106 filed in this
+version): F-582, US-184, D-107, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4946,6 +4977,16 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-581 scope (v373, D-106; supersedes the v372 security-scope note
+  and the v371 status note):** owner-approved simple version: the web
+  UI validates in-process (AE thresholds fbbbd4ba, incl. no boost: <=
+  -0.5 dB everywhere), writes /var/lib/mugge/coeffs/g<N>/ (ela-owned)
+  and switches `current` atomically; no root service. Deploy flow:
+  gate closes -> the web UI asks "Amps off?" and waits -> restart ->
+  the gate stays closed; a "filters changed, restart needed" message.
+  worker-10 on ws/A-1c-filters, after F-566 (25b6a164). The editor
+  refusal rules for F-566 remain OWNER DECISION PENDING.
 
 - **F-581 security scope (v372, D-105):** ONE minimal Architect file
   replaces the SecSpec's R1-R10 + 7 negative tests (82471d54); the
