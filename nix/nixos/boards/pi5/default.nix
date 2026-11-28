@@ -15,6 +15,7 @@
   imports = [
     ./hardware.nix
     ./bootloader.nix
+    ./cachix.nix  # F-535
   ];
 
   mugge.board = {

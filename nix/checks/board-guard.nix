@@ -97,6 +97,40 @@ let
   gmVenuesEnv = c: builtins.filter (e: lib.hasPrefix venuesPrefix e)
     (lib.toList (gmUnit c).serviceConfig.Environment);
   gmVenuesDir = c: lib.removePrefix venuesPrefix (builtins.head (gmVenuesEnv c));
+  # F-535: the Pi 5 trusts mugge.cachix.org (joint Architect + SecSpec ruling).
+  # The mugge key is read from flake.nix's nixConfig, the single literal.
+  flakeNixConfig = (import ../../flake.nix).nixConfig;
+  muggeUrl = "https://mugge.cachix.org";
+  muggeKey = builtins.head flakeNixConfig.extra-trusted-public-keys;
+  nixosUrl = "https://cache.nixos.org/";
+  nixosKey = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=";
+  # Exactly these two substituters (nixos.org first) and these two keys.
+  cacheListsOk = subs: keys: subs == [ nixosUrl muggeUrl ] && keys == [ nixosKey muggeKey ];
+  ns = c: c.nix.settings;
+  cacheOk = c: cacheListsOk (ns c).substituters (ns c).trusted-public-keys;
+  # No mugge entry in any substituter or key list.
+  noMugge = c: !builtins.any (lib.hasInfix "mugge")
+    ((ns c).substituters ++ (ns c).trusted-public-keys
+      ++ ((ns c).trusted-substituters or [ ]) ++ ((ns c).extra-substituters or [ ])
+      ++ ((ns c).extra-trusted-public-keys or [ ]));
+  # No cache credentials: no netrc, no access tokens, no cachix/netrc files in /etc.
+  noCacheCreds = c: !((ns c) ? netrc-file) && !((ns c) ? access-tokens)
+    && !builtins.any (n: lib.hasInfix "cachix" n || lib.hasInfix "netrc" n)
+      (builtins.attrNames c.environment.etc);
+  cacheSelfTest = [
+    { name = "F-535 flake nixConfig has exactly the mugge substituter and key"; ok =
+        flakeNixConfig.extra-substituters == [ muggeUrl ]
+        && builtins.length flakeNixConfig.extra-trusted-public-keys == 1
+        && lib.hasPrefix "mugge.cachix.org-1:" muggeKey; }
+    { name = "F-535 guard rejects a third substituter"; ok =
+        !cacheListsOk [ nixosUrl muggeUrl "https://evil.example" ] [ nixosKey muggeKey ]; }
+    { name = "F-535 guard rejects a wrong mugge key"; ok =
+        !cacheListsOk [ nixosUrl muggeUrl ] [ nixosKey "mugge.cachix.org-1:AAAA" ]; }
+    { name = "F-535 guard rejects a swapped substituter order"; ok =
+        !cacheListsOk [ muggeUrl nixosUrl ] [ nixosKey muggeKey ]; }
+    { name = "F-535 guard accepts the ruled lists"; ok = cacheListsOk [ nixosUrl muggeUrl ] [ nixosKey muggeKey ]; }
+  ];
+
   venueFile = "home-lab-chn50p-ultimax.yml";
   unitText = c: name: c.systemd.user.units."${name}.service".text;
   venues = c: [
@@ -125,6 +159,7 @@ let
       { name = "PipeWire enabled"; ok = c.services.pipewire.enable; }
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "no ALSA card-block rule (Pi 4 follow-up)"; ok = !hasCardBlock c; }
+      { name = "no mugge cache entry (F-535: Pi 5 only)"; ok = noMugge c; }
     ] ++ venues c);
 
   pi5Common = conf: c: [
@@ -158,6 +193,9 @@ let
     { name = "no password authentication"; ok = !(ssh c).PasswordAuthentication; }
     { name = "no keyboard-interactive authentication"; ok = !(ssh c).KbdInteractiveAuthentication; }
     { name = "configurationRevision set"; ok = c.system.configurationRevision != null; }
+    { name = "substituters + keys exactly nixos.org then mugge (F-535)"; ok = cacheOk c; }
+    { name = "require-sigs true (F-535)"; ok = (ns c).require-sigs; }
+    { name = "no cache credentials on the Pi (F-535)"; ok = noCacheCreds c; }
   ];
 
   pi5Bootstrap = conf:
@@ -201,10 +239,12 @@ let
       { name = "only SSH inbound (TCP)"; ok = allTcpPorts c == [ 22 ] && allTcpRanges c == [ ]; }
       { name = "no UDP inbound"; ok = allUdp c == [ ]; }
       { name = "no audio stack"; ok = !c.services.pipewire.enable; }
+      { name = "no mugge cache entry (F-535: installer unchanged)"; ok = noMugge c; }
     ];
 
   results = pi4 "mugge" ++ pi4 "mugge-deploy"
     ++ pi5Bootstrap "mugge-pi5-bootstrap" ++ pi5Full "mugge-pi5-deploy"
-    ++ installer "pi5-installer";
+    ++ installer "pi5-installer"
+    ++ map (a: check "flake" a.name a.ok) cacheSelfTest;
 in
 pkgs.writeText "board-guard" (lib.concatStringsSep "\n" results + "\n")
