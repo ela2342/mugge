@@ -90,7 +90,9 @@ jobs:
   # T0 — NixOS configuration validation
   # Fast check that the NixOS config evaluates without errors.
   # Catches option renames, type mismatches, missing modules.
-  # Uses QEMU user-mode to evaluate aarch64 Nix expressions.
+  # Pure evaluation: no aarch64 build, so no QEMU/binfmt (F-529).
+  # Import-from-derivation is off, so an eval that needs a build
+  # fails here instead of silently needing an emulator.
   # Always runs — even for docs-only PRs.
   # -----------------------------------------------------------
   nixos-eval:
@@ -99,16 +101,11 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6 (= v6.1.0)
 
-      - name: Install QEMU user-mode for aarch64
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user-static binfmt-support
-
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b  # v31 = upstream master HEAD on 2026-10-24 (2 commits after v31.11.2; ships Nix 2.35.4)
         with:
           install_url: https://releases.nixos.org/nix/nix-2.35.4/install
           extra_nix_config: |
-            extra-platforms = aarch64-linux
+            allow-import-from-derivation = false
 
       - name: Verify Nix version
         run: |
@@ -122,6 +119,7 @@ jobs:
 
       - name: Evaluate NixOS configuration
         run: |
+          test "$(nix config show allow-import-from-derivation)" = "false"
           drv=$(nix eval .#nixosConfigurations.mugge.config.system.build.toplevel.drvPath)
           echo "NixOS toplevel derivation: $drv"
 
