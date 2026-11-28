@@ -14,7 +14,7 @@
 #
 #   Spare ch 4 (-120 dB): nothing connected; zero.wav (all-zero FIR) is the
 #     mute. `coefficients:` is metadata: the convolver loads
-#     /etc/pi4audio/coeffs/combined_sub2_lp.wav, which the venue WAV set
+#     /var/lib/mugge/coeffs/current/combined_sub2_lp.wav, which the venue WAV set
 #     ships as a copy of zero.wav.
 #   HP/IEM (-120 dB): muted.
 # D-063: the gate is closed at every boot; gains apply only after the owner
