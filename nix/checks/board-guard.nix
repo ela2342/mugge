@@ -175,6 +175,12 @@ let
   hasAllGl = c: lib.all (n: builtins.elem n (pkgNames c)) glTools;
   hasNoGl = c: !builtins.any (n: builtins.elem n glTools) (pkgNames c);
   # G2: packages only.
+  # US-183: the Mixxx autostart (dj-autostart.nix) exists on the Pi 5 full
+  # system only, and labwc's autostart starts it.
+  hasMixxxAutostart = c: c.systemd.user.services ? mixxx && c.systemd.user.services ? mixxx-preseed
+    && lib.hasInfix "start mixxx.service" (c.environment.etc."xdg/labwc/autostart".text or "");
+  noMixxxAutostart = c: !(c.systemd.user.services ? mixxx) && !(c.systemd.user.services ? mixxx-preseed)
+    && !(lib.hasInfix "mixxx" (c.environment.etc."xdg/labwc/autostart".text or ""));
   unitsAndAccounts = c: map builtins.attrNames
     [ c.systemd.services c.systemd.user.services c.users.users c.users.groups ];
   # G4 (eval): the glmark2 entry builds the wayland-glesv2 flavour, which
@@ -416,13 +422,15 @@ let
     { name = "F-535 noExtraTrust rejects extra-trusted-public-keys"; ok = !noExtraTrust (fakeConf { settings.extra-trusted-public-keys = [ muggeKey ]; }); }
   ];
 
-  venueFile = "home-lab-chn50p-ultimax.yml";
+  venueFile = "home-lab-chn50p-ultimax-knobs-up.yml";
   unitText = c: name: c.systemd.user.units."${name}.service".text;
   venues = c: [
     { name = "GM unit sets PI4AUDIO_VENUES_DIR exactly once (F-465)"; ok = builtins.length (gmVenuesEnv c) == 1; }
     { name = "GM venues dir is in the store (F-465)"; ok = lib.hasPrefix builtins.storeDir (gmVenuesDir c); }
     { name = "web UI uses the GM venues dir (F-465)"; ok = ((webUnit c).environment.PI4AUDIO_VENUES_DIR or null) == gmVenuesDir c; }
     { name = "venues dir not empty (F-465)"; ok = builtins.readDir (gmVenuesDir c) != { }; }
+    { name = "foh-passthrough and local-demo not packaged (US-183, AE B1)"; ok =
+        !builtins.any (f: builtins.pathExists "${gmVenuesDir c}/${f}") [ "foh-passthrough.yml" "local-demo.yml" ]; }
     { name = "${venueFile} packaged as committed (F-465)"; ok = builtins.pathExists "${gmVenuesDir c}/${venueFile}"
         && builtins.hashFile "sha256" "${gmVenuesDir c}/${venueFile}"
           == builtins.hashFile "sha256" ../../configs/venues/${venueFile}; }
@@ -433,6 +441,7 @@ let
   pi4 = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) ([
       { name = "board is pi4"; ok = c.mugge.board.name == "pi4"; }
+      { name = "no Mixxx autostart on the Pi 4 (US-183 is Pi 5 only)"; ok = !c.mugge.dj.autostart.enable && noMixxxAutostart c; }
       { name = "no mugge.pi5 options (GL tools option is pi5 only, 6f394d52)"; ok = !(c.mugge ? pi5); }
       { name = "PREEMPT_RT kernel variant"; ok = c.mugge.board.kernel.variant == "rt"; }
       { name = "kernel 6.12.62 with PREEMPT_RT=y"; ok = isRtKernel c; }
@@ -529,6 +538,7 @@ let
       { name = "PipeWire enabled"; ok = c.services.pipewire.enable; }
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "WirePlumber disables other ALSA cards"; ok = hasCardBlock c; }
+      { name = "Mixxx autostart: mixxx + mixxx-preseed user units, started by labwc (US-183 AC1)"; ok = c.mugge.dj.autostart.enable && hasMixxxAutostart c; }
       { name = "8080 open on the LAN (owner ruling, F-037)"; ok = builtins.elem 8080 (tcpPorts c); }
       { name = "TCP inbound exactly [22 443 8080] (F-548)"; ok = lib.sort lib.lessThan (allTcpPorts c) == [ 22 443 8080 ] && allTcpRanges c == [ ]; }
       { name = "443 -> 8080 redirect: inet table, prerouting nat, inbound only (F-548)"; ok = webui443 c; }

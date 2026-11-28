@@ -26,6 +26,8 @@
     # Phase 4: Display + applications
     ./display.nix
     ./applications.nix
+    # US-183: the Pi 5 starts Mixxx full-screen at boot (on for board pi5)
+    ./dj-autostart.nix
     # Phase 3: Custom service modules
     ./services/graph-manager.nix
     ./services/level-bridge.nix

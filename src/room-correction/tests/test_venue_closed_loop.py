@@ -50,7 +50,7 @@ RC_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = RC_DIR.parents[1]
 VENUE = REPO_ROOT / "configs" / "venues" / "markaudio-ultimax-200hz.yml"
 # Both venue configs that use this profile (US-173).
-VENUES = [VENUE, REPO_ROOT / "configs" / "venues" / "home-lab-chn50p-ultimax.yml"]
+VENUES = [VENUE, REPO_ROOT / "configs" / "venues" / "home-lab-chn50p-ultimax-knobs-up.yml"]
 PROFILE = REPO_ROOT / "configs" / "speakers" / "profiles" / "2way-200hz-markaudio-ultimax.yml"
 
 SCENARIOS = ["home_lab", "small_club", "large_hall", "outdoor_tent"]

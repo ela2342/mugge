@@ -35,7 +35,7 @@ COEFFS = REPO / "configs/coeffs"
 ZERO = COEFFS / "zero.wav"
 VENUES = REPO / "configs/venues"
 # Venues whose speaker channels load this set.
-SET_VENUES = ("markaudio-ultimax-200hz", "home-lab-chn50p-ultimax")
+SET_VENUES = ("markaudio-ultimax-200hz", "home-lab-chn50p-ultimax-knobs-up")
 DIRAC = "dirac.wav"
 PROFILE = REPO / "configs/speakers/profiles/2way-200hz-markaudio-ultimax.yml"
 IDENTITIES = REPO / "configs/speakers/identities"
