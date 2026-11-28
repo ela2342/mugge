@@ -65,14 +65,24 @@ async def ws_system(
             log.exception("System WS error")
         return
 
-    # Real mode — assemble from collectors
+    # Real mode — assemble from collectors.
+    # UX (WS-A): graph/config values reach the browser on CHANGE (checked
+    # every 0.25 s), the 1-Hz metrics at their sample rate, and at least one
+    # message per second (the browser greys values after 3 s silence).
     log.info("System WS connected (real)")
     try:
+        last_key = None
+        last_sent = 0.0
         while True:
             data = _build_system_snapshot(ws.app)
             data["is_muted"] = data["gate"]["state"] == "closed"
-            await ws.send_text(json.dumps(data))
-            await asyncio.sleep(1.0)
+            key = _change_key(data)
+            now = time.monotonic()
+            if key != last_key or now - last_sent >= _HEARTBEAT_S:
+                await ws.send_text(json.dumps(data))
+                last_key = key
+                last_sent = now
+            await asyncio.sleep(_CHANGE_CHECK_S)
     except WebSocketDisconnect:
         log.info("System WS disconnected")
     except Exception:
@@ -116,6 +126,17 @@ def _gate_section(cdsp_col) -> dict:
     return {"gate_open": False, "venue": None, "venue_loaded": False,
             "state": state, "mute_unverified": latched,
             "mute_in_progress": in_progress}
+
+
+# UX (WS-A) push cadence for /ws/system (real mode).
+_CHANGE_CHECK_S = 0.25
+_HEARTBEAT_S = 1.0
+
+
+def _change_key(data: dict) -> str:
+    """The snapshot without its wall-clock timestamp, for change detection."""
+    return json.dumps({k: v for k, v in data.items() if k != "timestamp"},
+                      sort_keys=True, default=str)
 
 
 def _build_system_snapshot(app) -> dict:

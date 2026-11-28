@@ -265,14 +265,17 @@
             clipCount > 0 ? "c-danger" : "c-safe");
     }
 
+    var sbTempLevel = 0;  // UX: temperature colour hysteresis state
+
     function onSystem(data) {
         // Temperature gauge (scale 40-90°C to 0-100%)
         var temp = data.cpu.temperature;
         var tempPct = Math.min(100, Math.max(0, (temp - 40) / 50 * 100));
+        sbTempLevel = PiAudio.tempLevelHyst(temp, sbTempLevel);
         PiAudio.setGauge("sb-temp-gauge",
             tempPct,
             Math.round(temp) + "\u00b0C",
-            PiAudio.tempColorRaw(temp));
+            ["var(--safe)", "var(--warning)", "var(--danger)"][sbTempLevel]);
 
         // CPU usage gauge (normalize total to per-core average)
         var cpuTotal = data.cpu.total_percent;

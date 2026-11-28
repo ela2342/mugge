@@ -5444,3 +5444,14 @@ body.gate-banner-visible .view {
     }
 }
 
+
+/* UX (WS-A): no update for > 3 s -> the System view's values go grey; the
+   mode badge reads STALE. Never show old numbers as live. */
+#view-system.sys-stale .kv-value,
+#view-system.sys-stale .sys-header-value,
+#view-system.sys-stale [id$="-value"] {
+    color: var(--text-dim) !important;
+}
+#view-system.sys-stale [id$="-fill"] {
+    background-color: var(--text-dim) !important;
+}

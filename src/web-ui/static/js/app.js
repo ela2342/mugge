@@ -187,9 +187,14 @@ var PiAudio = (function () {
         return _cssVarCache[name];
     }
 
+    // UX anti-flicker: write the DOM only when the displayed text or its
+    // colour class actually changes.
     function setText(id, text, colorClass) {
         var el = document.getElementById(id);
         if (!el) return;
+        var key = text + "\u0000" + (colorClass || "");
+        if (el._piLast === key) return;
+        el._piLast = key;
         el.textContent = text;
         el.className = el.className.replace(/\bc-(safe|warning|danger|primary|accent|grey)\b/g, "").replace(/\bno-data\b/g, "").trim();
         if (colorClass) el.classList.add(colorClass);
@@ -211,6 +216,15 @@ var PiAudio = (function () {
         if (temp >= 80) return "c-danger";
         if (temp >= 75) return "c-warning";
         return "c-safe";
+    }
+
+    // UX: temperature colour with hysteresis, so a value hovering at a
+    // threshold does not flicker. Amber from 75 C, back below 73 C; red
+    // from 80 C, back below 78 C. `prev` is the previous level (0/1/2).
+    function tempLevelHyst(temp, prev) {
+        if (temp >= 80 || (prev === 2 && temp >= 78)) return 2;
+        if (temp >= 75 || (prev >= 1 && temp >= 73)) return 1;
+        return 0;
     }
 
     function tempColorRaw(temp) {
@@ -246,6 +260,9 @@ var PiAudio = (function () {
     function setGauge(id, pct, text, color) {
         var fill = document.getElementById(id + '-fill');
         var txt = document.getElementById(id + '-text');
+        var key = Math.round(pct) + "|" + text + "|" + color;
+        if (fill && fill._piLast === key) return;
+        if (fill) fill._piLast = key;
         if (fill) {
             fill.style.width = Math.min(100, Math.max(0, pct)) + '%';
             fill.style.backgroundColor = color;
@@ -323,6 +340,7 @@ var PiAudio = (function () {
         cpuColorRaw: cpuColorRaw,
         tempColor: tempColor,
         tempColorRaw: tempColorRaw,
+        tempLevelHyst: tempLevelHyst,
         memColor: memColor,
         memColorRaw: memColorRaw,
         dspLoadColor: dspLoadColor,
