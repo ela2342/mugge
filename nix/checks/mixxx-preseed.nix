@@ -38,7 +38,8 @@ pkgs.runCommand "mixxx-preseed" {
   LABWC_AUTOSTART = config.environment.etc."xdg/labwc/autostart".text;
 } ''
   export PYTHONDONTWRITEBYTECODE=1
-  python3 -I ${../../scripts/mixxx/test_mixxx_preseed.py} 2>&1 | tee $TMPDIR/log
+  # The whole dir: the test imports mixxx_preseed.py from beside itself.
+  python3 -I ${../../scripts/mixxx}/test_mixxx_preseed.py 2>&1 | tee $TMPDIR/log
   grep -q '^OK' $TMPDIR/log
   ! grep -q 'skipped' $TMPDIR/log || { echo "installed-file tests were skipped" >&2; exit 1; }
   cp $TMPDIR/log $out
