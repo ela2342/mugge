@@ -2537,6 +2537,36 @@ priority!"
     US-172 closure evidence comes from the generation that carries the
     F-549 fix (Architect to confirm if WS-B's new kernel changes
     that). Others as in v346.
+  - v346 PUSHED: 9b90d42c04acf4f0a82308800a7ca0b94000570e; v347
+    PUSHED: c4e8b8a471a50eab80b5472bf8f1fe4137503c41 on it (CM). v348
+    bases on c4e8b8a4 and consumes PM addendum 157
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v348-add157-20261128.txt,
+    sha256
+    b73bdfce1071dc173752619257784a525f3d3aaa93302a1a22beea3b16a7ed3d).
+    Built at MILESTONE: owner decision D-086.
+  - D-086 (owner, 2026-11-28): "We can set the stop line to 5GB.
+    Nothing huge going on right now." Mac disk stop line = 5 GiB free
+    (was 10 GiB, 2026-10-28) for nix build/run/develop, test runs and
+    eval-only lookups. GC, store deletes and qcow2 compaction still
+    need the owner's OK; heavy builds one at a time; big ones (kernel,
+    Mixxx-main, the full 26.11 system) on the GitHub ARM runners where
+    possible. Next free D-087.
+  - US-172 CLOSURE PATH (PO, final): US-172 closes on the 25.11
+    generation that carries the WS-A F-549 fix: AC1 / AC11 / RT-4 +
+    AC2 + US-172 AC13 on that ONE deployed default boot, the owner as
+    the load; it does NOT wait for 26.11. WS-B (26.11 + the latest RT
+    kernel) does NOT reopen US-172: its PR re-runs AC1 / AC11 / RT-4
+    and an AC13-style latency regression check (form: Architect + QE);
+    a failure blocks WS-B's merge, not US-172.
+  - OPEN TRACKING (v348; supersedes v347's line): WS-A = draft PR #90
+    (head 7038df6e: F-549 fix R1-R3 + F-548 + F-551), CI running. #89
+    (manual ARM build workflow -> cachix, required for WS-B) 7/7 at
+    39a4b999, merges on green CI. AD #89 N1 DEPLOY RULE (UPDATE
+    F-456): until a signed deploy path exists, every deploy that
+    substitutes from cachix pins the expected out path AND checks the
+    build run's logged head_sha against the reviewed commit; N2 "that
+    path's closure" wording fix in WS-B. #88 deploy; #78 as it
+    finishes. Others as in v347.
 
 ## Reserved IDs
 
@@ -2763,6 +2793,8 @@ Next free (v346; supersedes the line above; F-552 to F-554, D-082 and
 D-083 filed in this version): F-555, US-184, D-084, T66.
 Next free (v347; supersedes the line above; F-555, D-084 and D-085
 filed in this version): F-556, US-184, D-086, T66.
+Next free (v348; supersedes the line above; F-556 and D-086 filed in
+this version): F-557, US-184, D-087, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -16747,6 +16779,16 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-556** P3 design decision (AE + PO, later; Architect request):
+  what should the transfer-function measurement capture, the
+  USBStreamer OUTPUT monitor (today: a digital reference) or the
+  ADA8200 inputs (mic/line; needs the F-295 capture adapter)?
+  pcm-bridge capture-usb targets a capture node that is not deployed
+  (F-295), so today it gets the monitor_AUX0..7 links; F-551 (WS-A)
+  makes GM reproduce exactly those links in every mode, so nothing
+  changes until this is decided. Evidence: worker-10 4e868ea8.
+  Related: F-295, F-328, F-270.
 
 - **F-555** P3 LOW (UX + AD): the web-UI Graph tab draws conv -> clamp
   -> gain as one link, so the +-1.0 clamp is not visible; add a small
