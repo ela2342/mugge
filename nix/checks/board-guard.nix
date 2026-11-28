@@ -248,6 +248,59 @@ let
         && ((pwSc c).CPUSchedulingPriority or null) == 88; }
     { name = "rtkit kept (Pi 4 unchanged)"; ok = c.security.rtkit.enable; }
   ];
+  # F-551 (D-065 rejected, D-043): WirePlumber links nothing; GM is the only
+  # linker. Architect 9bfe4c15 §C, AE R1-R5.
+  wpNoLinkCode = confCode ../../configs/wireplumber/56-mugge-no-wp-linking.conf;
+  wpNoLinkExpected = lib.concatStringsSep " " [
+    "wireplumber.profiles = {" "main = {"
+    "policy.standard = disabled"
+    "policy.linking.standard = disabled"
+    "policy.linking.role-based = disabled"
+    "policy.client.access = required"
+    "policy.device.profile = required"
+    "policy.device.routes = required"
+    "policy.default-nodes = required"
+    "policy.node = required"
+    "support.standard-event-source = required"
+    "hooks.stream.state = disabled"
+    "}" "}" ];
+  # Every other WP fragment in the repo: none may touch these features.
+  wpDir = ../../configs/wireplumber;
+  wpOtherFragments = builtins.filter (n: lib.hasSuffix ".conf" n && n != "56-mugge-no-wp-linking.conf")
+    (builtins.attrNames (builtins.readDir wpDir));
+  wpGuardedKeys = [ "policy.standard" "policy.linking" "policy.client.access" "policy.device.profile"
+    "policy.device.routes" "policy.default-nodes" "policy.node" "support.standard-event-source"
+    "hooks.stream.state" ];
+  wpOthersClean = lib.all (n: let code = confCode (wpDir + "/${n}"); in
+    !builtins.any (k: lib.hasInfix k code) wpGuardedKeys) wpOtherFragments;
+  wpDeploys = c: name: builtins.any (p: lib.hasInfix "wireplumber.conf.d/${name}" (p.buildCommand or ""))
+    c.services.pipewire.wireplumber.configPackages;
+  pwDeploys = c: name: builtins.any (p: lib.hasInfix "pipewire.conf.d/${name}" (p.buildCommand or ""))
+    c.services.pipewire.configPackages;
+  # Null default sink: the top priority.session of every PW fragment we ship.
+  nullSinkCode = confCode ../../configs/pipewire/22-mugge-null-default.conf;
+  sessionPrios = f: map (m: lib.toInt (builtins.head m))
+    (builtins.filter builtins.isList (builtins.split "priority.session = ([0-9]+)" (confCode f)));
+  otherSinkPrios = lib.concatMap sessionPrios [
+    ../../configs/pipewire/20-usbstreamer.conf
+    ../../configs/pipewire/21-usbstreamer-playback.conf
+    ../../configs/pipewire/30-filter-chain-convolver.conf ];
+  nullSinkOk = lib.all (t: lib.hasInfix t nullSinkCode) [
+      "factory.name = support.null-audio-sink" ''node.name = "mugge-null-default"''
+      ''media.class = "Audio/Sink"'' "priority.session = 3000" "priority.driver = 0" ]
+    && sessionPrios ../../configs/pipewire/22-mugge-null-default.conf == [ 3000 ]
+    && lib.all (x: x < 3000) otherSinkPrios;
+  f551Checks = c: [
+    { name = "WP linking off: exact feature list in 56-mugge-no-wp-linking (F-551)"; ok = wpNoLinkCode == wpNoLinkExpected; }
+    { name = "56-mugge-no-wp-linking.conf deployed (F-551)"; ok = wpDeploys c "56-mugge-no-wp-linking.conf"; }
+    { name = "no other WP fragment touches policy.standard/linking or the six re-required parts (F-551 R4)"; ok = wpOthersClean; }
+    { name = "no 90-no-auto-link.conf in the repo or the WP package (F-551 R4)"; ok =
+        !(builtins.pathExists (wpDir + "/90-no-auto-link.conf")) && !(wpDeploys c "90-no-auto-link.conf"); }
+    { name = "55-mugge-no-bypass kept as second layer (F-551)"; ok = wpDeploys c "55-mugge-no-bypass.conf"; }
+    { name = "null default sink: support.null-audio-sink, top priority.session 3000 (F-551)"; ok = nullSinkOk; }
+    { name = "22-mugge-null-default.conf deployed (F-551)"; ok = pwDeploys c "22-mugge-null-default.conf"; }
+  ];
+
   # The bootstrap does not import the audio modules, so the option may be absent.
   noIrqPrioUnit = c: !((c.mugge.audio or { }) ? usbIrqPrio && (irqPrio c).enable)
     && !(c.systemd.services ? usb-audio-irq-prio);
@@ -350,7 +403,7 @@ let
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "no ALSA card-block rule (Pi 4 follow-up)"; ok = !hasCardBlock c; }
       { name = "no mugge cache entry (F-535: Pi 5 only)"; ok = noMugge c; }
-    ] ++ rtPi4Checks c ++ venues c);
+    ] ++ rtPi4Checks c ++ f551Checks c ++ venues c);
 
   pi5Common = conf: c: [
     { name = "board is pi5"; ok = c.mugge.board.name == "pi5"; }
@@ -439,7 +492,7 @@ let
       { name = "web UI PCM channels == both pcm-bridge instances (F-548)"; ok = pcmChannelsMatch c; }
       { name = "web UI passkey origins cover 443 and 8080 (F-548)"; ok =
           ((webUnit c).environment.PI4AUDIO_RP_ORIGIN or "") == "https://mugge.local,https://mugge.local:8080"; }
-    ] ++ rtPi5Checks c ++ venues c);
+    ] ++ rtPi5Checks c ++ f551Checks c ++ venues c);
 
   installer = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) [

@@ -31,12 +31,14 @@ let
     "${pwTree}/pipewire.conf.d/05-rt-direct.conf"
     "${pwTree}/pipewire.conf.d/10-audio-settings.conf"
     "${pwTree}/pipewire.conf.d/21-usbstreamer-playback.conf"
+    "${pwTree}/pipewire.conf.d/22-mugge-null-default.conf"
     "${pwTree}/pipewire.conf.d/30-filter-chain-convolver.conf"
     "${pwTree}/jack.conf.d/80-jack-no-autoconnect.conf"
     "${wpTree}/wireplumber.conf.d/50-usbstreamer-disable-acp.conf"
     "${wpTree}/wireplumber.conf.d/52-umik1-low-priority.conf"
     "${wpTree}/wireplumber.conf.d/53-deny-usbstreamer-alsa.conf"
     "${wpTree}/wireplumber.conf.d/55-mugge-no-bypass.conf"
+    "${wpTree}/wireplumber.conf.d/56-mugge-no-wp-linking.conf"
   ];
 in
 pkgs.runCommand "conf-fragment-names" { } ''
