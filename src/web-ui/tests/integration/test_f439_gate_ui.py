@@ -491,7 +491,8 @@ class TestPanicMuteFails:
                                              timeout=UI_TIMEOUT_MS)
 
     def test_gate_open_does_not_clear_mute_failed(self, open_page):
-        """Inverted (UX fff8391d point 1): opening never clears MUTE FAILED."""
+        """Inverted (UX fff8391d point 1; Arch e0ed61b9 point 1: the latch
+        clears only on an ok mute_all): opening never clears MUTE FAILED."""
         pg = open_page("open")
         _fail_mute(pg, "close_gate_failed")
         _panic(pg).click()

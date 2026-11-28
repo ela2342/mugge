@@ -457,8 +457,15 @@ def test_mock_mode_is_close_gate_only(fake_pw, client, route, latched):
 # In flight (worker-9 Q1; Arch 7baa0e59 D1-D5 + e0ed61b9; AE 129f8924 M1-M5)
 # ---------------------------------------------------------------------------
 
+# The sweep writes in sorted name order; the first name is N-way, so at
+# the hold every other N-way gain is still live.
+HOLD_AT = NAMES[0]
+assert HOLD_AT in N_WAY
+
+
 class _Hold:
-    """Holds the sweep at its first N-way zero write (a worker thread)."""
+    """Holds the sweep right after its first zero write lands (a worker
+    thread), while the other N-way gains are still live."""
 
     def __init__(self, fake_pw, name):
         self.reached = threading.Event()
@@ -485,7 +492,7 @@ def test_F1_never_closed_while_the_sweep_runs(gm, fake_pw, client):
     """GM reads closed after step 1, but a gain is still live: the state is
     unknown and is_muted false until the read-back (V4, RED at 0ffa9010)."""
     fake = gm("open")
-    hold = _Hold(fake_pw, N_WAY[-1])
+    hold = _Hold(fake_pw, HOLD_AT)
     out = []
     t = _post_in_thread(client, MUTE, out)
     try:
@@ -512,7 +519,7 @@ def test_M4_open_gate_refused_during_the_sweep(gm, fake_pw, client):
     """Open Gate during a held sweep: 409 mute_in_progress, no GM call, and
     every gain still ends at 0 (AE M4-i, Arch D4)."""
     fake = gm("open")
-    hold = _Hold(fake_pw, N_WAY[-1])
+    hold = _Hold(fake_pw, HOLD_AT)
     out = []
     t = _post_in_thread(client, MUTE, out)
     try:
@@ -536,7 +543,7 @@ def test_M4_open_gate_refused_during_the_sweep(gm, fake_pw, client):
 def test_M5_a_second_mute_joins_the_sweep(gm, fake_pw, client, second):
     """Two MUTEs at once run ONE sweep, and both get its result (Arch D3)."""
     gm("open")
-    hold = _Hold(fake_pw, N_WAY[-1])
+    hold = _Hold(fake_pw, HOLD_AT)
     out1, out2 = [], []
     t1 = _post_in_thread(client, MUTE, out1)
     try:
@@ -558,7 +565,7 @@ def _run_held(gm, fake_pw, cancel):
     """Start mute_all in a fresh loop, hold it, cancel ``cancel`` (the
     waiting caller or the sweep task), release, and let the sweep end."""
     gm("open")
-    hold = _Hold(fake_pw, N_WAY[-1])
+    hold = _Hold(fake_pw, HOLD_AT)
 
     async def scenario():
         caller = asyncio.ensure_future(gain_guard.mute_all())

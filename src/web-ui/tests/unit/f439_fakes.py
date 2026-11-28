@@ -48,8 +48,15 @@ _REPO = Path(__file__).resolve().parents[4]
 THREE_WAY_PROFILE = "workshop-c3d-elf-3way"
 
 
+# The monitor gains (engineer headphones, singer IEM) under GM's fixed
+# names.  The generator emits only the speaker gains, so the fake adds
+# these to get the 6 + 4 convolver of Arch 2aee0f77 R4.
+MONITOR_GAIN_NAMES = GAIN_NAMES[4:]
+
+
 def three_way_gains() -> dict[str, float]:
-    """Every gain_* of the generated 3-way conf (6 speaker + 4 monitor).
+    """The 3-way convolver: 6 speaker gains named by the generator, plus
+    the 4 monitor gains (``MONITOR_GAIN_NAMES``).
 
     Each gets a distinct non-zero Mult (QE 86666782 C2), so a gain that
     keeps its value is told apart from one that got another's value.
@@ -62,7 +69,8 @@ def three_way_gains() -> dict[str, float]:
     conf = generate_filter_chain_conf(
         THREE_WAY_PROFILE, profiles_dir=str(speakers / "profiles"),
         identities_dir=str(speakers / "identities"), validate=False)
-    names = sorted(set(re.findall(r"name\s*=\s*(gain_\w+)", conf)))
+    names = sorted(set(re.findall(r"name\s*=\s*(gain_\w+)", conf))
+                   | set(MONITOR_GAIN_NAMES))
     return {name: round(0.001 * (i + 1), 6) for i, name in enumerate(names)}
 
 
