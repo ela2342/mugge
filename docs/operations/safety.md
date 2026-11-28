@@ -21,9 +21,9 @@ gig-capable.** Evidence: `docs/lab-notes/US-163-pi5-bootstrap.md`.
 **No amps, headphones or IEM, and no signal-gen measurement use,** until
 every Pi 5 row of the AMPS-ON PRECONDITION LIST (Pi 5) below holds. The
 PM keeps the list in the backlog, using the same item numbers; if the
-backlog adds an item, this table must be updated too. The list has 17
-rows: 1-14 and 19-21 (rows 15-18 are reserved for the US-174d PR, not
-merged yet). On the Pi 5, rows 1-3, 5-14 and 19-21 must ALL hold; row 4
+backlog adds an item, this table must be updated too. The list has 18
+rows: 1-14 and 19-22 (rows 15-18 are reserved for the US-174d PR, not
+merged yet). On the Pi 5, rows 1-3, 5-14 and 19-22 must ALL hold; row 4
 applies to the Pi 4 only. For a defect row, "holds" means the defect is
 closed and its fix verified on the Pi 5, unless the row itself names an
 alternative (rows 14 and 21).
@@ -47,6 +47,7 @@ alternative (rows 14 and 21).
 | 19 | F-465 | F-465 fixed and AC3 b-e passed on that generation; see F-465 rule |
 | 20 | F-410, F-320 D, F-344, F-345 | While the D-063 gate is closed, no action other than Open Gate raises any Mult: the web UI unmute never restores gains behind a closed gate (F-410, closes with the F-439 / F-320 F PR), and the GM watchdog unlatch writes no Mult (F-320 D, fixed: unlatch only clears the latch, and Open Gate is refused while the watchdog is latched). Neither Config tab gain Apply (F-344) nor the web-UI thermal limiter (F-345) writes a non-zero Mult while the gate is closed, and the limiter is reduce-only against the live value (both close with the F-439 PR, AE 455e0190 / 3232e202 §2(d)). F-410, F-344 and F-345 must still be fixed; no interim operating rule counts; AE acceptance required |
 | 21 | F-348 | No generated filter-chain conf can bring the gains up behind a closed gate. A generated conf writes the venue gains as its Mult defaults, and they take effect at the next PipeWire restart (F-348). Holds when F-348 is closed (including F-348b, US-159 G13 in full: GraphManager's gate close, standby close, watchdog mute and gain-integrity check cover every gain_* on the convolver, not only its fixed 8 names; merged and verified on the Pi 5), or when the F-348 rule below is followed. Row 14's interim alternative does not cover F-348 |
+| 22 | F-540 | The speaker FIR filters that will run (`combined_*.wav`) have been reviewed by the AE for CONTENT before any amps-on session: on every speaker channel the D-031 driver-protection highpass is present at or above the protection frequency of that driver's profile (Section 2); the filter gain is <= -0.5 dB at every frequency, cut only (D-009, Section 4); and each filter matches the venue and speaker profile it was generated for and the channel it is loaded on (left, right, sub1, sub2). The US-173 B5b deploy checks (and row 17, reserved) prove only WHICH filters PipeWire runs; this row proves what they contain. AE acceptance required |
 
 Until the list is closed, these rules apply on the Pi 5:
 
@@ -347,6 +348,8 @@ clip) is required. Tracked as a D-031 future safety item.
   Requirement"
 - `configs/speakers/identities/` -- `mandatory_hpf_hz` field in each identity
 - S-007 lab note: CHN-50P config deployment with HPF verification
+- Amps-on row 22 (F-540): the AE reviews the content of the speaker FIRs before any
+  amps-on session
 
 ---
 
