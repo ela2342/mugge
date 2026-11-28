@@ -374,10 +374,27 @@
             builtGains.push({ node: gn, name: gains[g].name });
         }
 
-        // Build internal links (convolver Out -> gain In)
+        // Build internal links (convolver Out -> gain In). US-183: the 4 speaker
+        // channels have a clamp node in between (conv -> clamp -> gain, AE e3fd355e
+        // 4); it is not drawn, so its two links are shown as one conv -> gain link.
+        var clampSrc = {};
+        for (var ci = 0; ci < internal.links.length; ci++) {
+            var cl = internal.links[ci];
+            if (cl.input_node.indexOf("clamp_") === 0) {
+                clampSrc[cl.input_node] = { node: cl.output_node, port: cl.output_port };
+            }
+        }
+        var viewLinks = [];
+        for (var vi = 0; vi < internal.links.length; vi++) {
+            var vl = internal.links[vi];
+            if (vl.input_node.indexOf("clamp_") === 0) continue;
+            var cs = clampSrc[vl.output_node];
+            viewLinks.push(cs ? { output_node: cs.node, output_port: cs.port,
+                                  input_node: vl.input_node, input_port: vl.input_port } : vl);
+        }
         var intLinks = [];
-        for (var li = 0; li < internal.links.length; li++) {
-            var lnk = internal.links[li];
+        for (var li = 0; li < viewLinks.length; li++) {
+            var lnk = viewLinks[li];
             var srcBuilt = findBuiltNode(builtConvs, builtGains, lnk.output_node);
             var dstBuilt = findBuiltNode(builtConvs, builtGains, lnk.input_node);
             if (srcBuilt && dstBuilt) {
