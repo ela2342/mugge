@@ -522,7 +522,7 @@ CI runs four jobs:
 | Job | Runner | What it does | When |
 |-----|--------|-------------|------|
 | **`changes`** | `ubuntu-latest` | Detects whether code paths changed (`dorny/paths-filter@v3`). Outputs `code: true/false`. | Always |
-| **`nixos-eval`** (T0) | `ubuntu-latest` | NixOS configuration validation (`nix eval`). Uses QEMU user-mode for aarch64. | Always |
+| **`nixos-eval`** (T0) | `ubuntu-latest` | NixOS configuration validation (pure `nix eval`, import-from-derivation off; no aarch64 build, so no QEMU; F-529). | Always |
 | **`test-and-build`** (T1+T2) | `ubuntu-24.04-arm` | Unit tests, Rust tests, browser integration tests (T1), E2E tests (T2). | Only when code paths changed |
 | **`ci-gate`** | `ubuntu-latest` | Checks upstream job results. Passes when `nixos-eval` succeeded and `test-and-build` either succeeded or was cleanly skipped. | Always |
 
