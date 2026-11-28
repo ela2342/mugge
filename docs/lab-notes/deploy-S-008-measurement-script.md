@@ -21,8 +21,12 @@ The git repository was not previously cloned on the Pi. A fresh clone was
 performed as part of this session.
 
 ```bash
-$ git clone https://github.com/andreasdotorg/pi4-audio-workstation.git
+$ git clone https://github.com/ela2342/pi4-audio-workstation.git
 ```
+
+**Note (2026-11-28):** the GitHub account `andreasdotorg` has been renamed to
+`ela2342` (owner, 2026-11-28). The URL in the transcript above was edited to the
+new account name; the command originally used `andreasdotorg`.
 
 Result: 2643 files, HEAD at `c906dee`.
 

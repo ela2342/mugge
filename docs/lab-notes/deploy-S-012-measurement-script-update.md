@@ -27,7 +27,7 @@ All 3 steps passed. Pi updated to `5c4253a` via fast-forward. pycamilladsp
 
 ```bash
 $ cd /home/ela/pi4-audio-workstation && git pull
-From https://github.com/andreasdotorg/pi4-audio-workstation
+From https://github.com/ela2342/pi4-audio-workstation
    fef9c81..5c4253a  main -> origin/main
 Updating fef9c81..5c4253a
 Fast-forward
@@ -38,6 +38,10 @@ Fast-forward
  4 files changed, 689 insertions(+), 53 deletions(-)
  create mode 100644 scripts/room-correction/tests/test_measurement_config.py
 ```
+
+**Note (2026-11-28):** the GitHub account `andreasdotorg` has been renamed to
+`ela2342` (owner, 2026-11-28). The `From` URL in the transcript above was edited to the
+new account name; the original output showed `andreasdotorg`.
 
 Fast-forward from `fef9c81` to `5c4253a`. 4 files changed:
 
