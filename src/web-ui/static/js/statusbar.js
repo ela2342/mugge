@@ -307,11 +307,16 @@
         // F-136: show em-dash when xrun data unavailable (null = unknown).
         // Three-tier coloring per UX spec: green=0, yellow=1-5, red>5
         var xruns = data.camilladsp.xruns;
+        var xrunEl = document.getElementById("sb-xruns");
         if (xruns != null && pwConnected) {
             PiAudio.setText("sb-xruns", String(xruns),
                 xruns > 5 ? "c-danger" : xruns > 0 ? "c-warning" : "c-safe");
+            if (xrunEl) xrunEl.title = "";
         } else {
             PiAudio.setText("sb-xruns", "\u2014", "c-grey");
+            // F-549: GM no longer polls pw-dump; the event-based dropout
+            // count (PipeWire profiler) is the follow-up.
+            if (xrunEl) xrunEl.title = "dropout count: see follow-up";
         }
 
         // FIFO status (promoted from health bar).
