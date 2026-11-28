@@ -363,6 +363,46 @@ impl AppPortNaming {
     }
 }
 
+/// WS-B: how Mixxx names its output ports. `Jack` = Mixxx 2.5 under pw-jack
+/// (`out_0`..`out_N`, one per soundconfig channel: Master on 0/1, Headphones
+/// at the speaker-channel offset). `Native` = Mixxx main's native PipeWire
+/// backend: one pw_filter "Mixxx" with ports `<path>:FL` / `<path>:FR`, where
+/// <path> is the UNtranslated path name under LANG=C ("Main", "Headphones";
+/// pipewireenumerator.cpp createPorts, soundmanagerutil.cpp
+/// getTrStringFromType).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MixxxPorts {
+    Jack,
+    Native,
+}
+
+impl FromStr for MixxxPorts {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "jack" => Ok(MixxxPorts::Jack),
+            "native" => Ok(MixxxPorts::Native),
+            other => Err(format!("unknown Mixxx port naming '{}', expected: jack, native", other)),
+        }
+    }
+}
+
+/// The Mixxx output port that carries JACK-layout channel `ch` (one-based,
+/// D-041: 1/2 = Master L/R, n+1/n+2 = Headphones L/R for n speaker channels).
+/// `None` if that channel has no port in the native layout.
+fn mixxx_port(ports: MixxxPorts, ch: u32, num_speaker_channels: u32) -> Option<String> {
+    match ports {
+        MixxxPorts::Jack => Some(AppPortNaming::MixxxOutput.port_name(ch)),
+        MixxxPorts::Native => match ch {
+            1 => Some("Main:FL".to_string()),
+            2 => Some("Main:FR".to_string()),
+            c if c == num_speaker_channels + 1 => Some("Headphones:FL".to_string()),
+            c if c == num_speaker_channels + 2 => Some("Headphones:FR".to_string()),
+            _ => None,
+        },
+    }
+}
+
 impl RoutingTable {
     /// Build the production routing table for the default 2-way (4ch) layout.
     ///
@@ -381,10 +421,16 @@ impl RoutingTable {
     /// - Which convolver inputs get 1:1 stereo mapping (stereo_main_channels)
     /// - How many measurement fan-out links are created
     pub fn production_for(layout: SpeakerLayout) -> Self {
+        Self::production_for_with(layout, MixxxPorts::Jack)
+    }
+
+    /// As `production_for`, with Mixxx's port naming (WS-B: `Native` for the
+    /// native PipeWire backend). Only the dj table depends on it.
+    pub fn production_for_with(layout: SpeakerLayout, mixxx: MixxxPorts) -> Self {
         let mut table = HashMap::new();
 
         table.insert(Mode::Standby, Self::standby_links(&layout));
-        table.insert(Mode::Dj, Self::dj_links(&layout));
+        table.insert(Mode::Dj, Self::dj_links(&layout, mixxx));
         table.insert(Mode::Live, Self::live_links(&layout));
         table.insert(Mode::Measurement, Self::measurement_links(&layout));
 
@@ -446,9 +492,12 @@ impl RoutingTable {
     ///
     /// D-063: HP channels route through convolver (fixed on ch 5-6 / AUX4-5).
     /// Dirac identity coefficients provide passthrough. No bypass links.
-    fn dj_links(layout: &SpeakerLayout) -> Vec<DesiredLink> {
+    fn dj_links(layout: &SpeakerLayout, mixxx: MixxxPorts) -> Vec<DesiredLink> {
         let mut links = Vec::new();
-        let mx = AppPortNaming::MixxxOutput;
+        let n = layout.num_speaker_channels;
+        // Every Mixxx port by its JACK-layout channel (see mixxx_port).
+        let mxp = |ch: u32| mixxx_port(mixxx, ch, n);
+        let mx_port = |ch: u32| mxp(ch).expect("Master/Headphones always have a port");
         let cv_in = AppPortNaming::ConvolverInput;
         let usb = AppPortNaming::UsbStreamerPlayback;
 
@@ -458,7 +507,7 @@ impl RoutingTable {
             let master_ch = if ch % 2 == 1 { 1 } else { 2 };
             links.push(DesiredLink {
                 output_node: NodeMatch::Prefix(MIXXX_PREFIX.to_string()),
-                output_port: mx.port_name(master_ch),
+                output_port: mx_port(master_ch),
                 input_node: NodeMatch::Exact(CONVOLVER_IN.to_string()),
                 input_port: cv_in.port_name(ch),
                 optional: false,
@@ -472,7 +521,7 @@ impl RoutingTable {
             for master_ch in [1, 2] {
                 links.push(DesiredLink {
                     output_node: NodeMatch::Prefix(MIXXX_PREFIX.to_string()),
-                    output_port: mx.port_name(master_ch),
+                    output_port: mx_port(master_ch),
                     input_node: NodeMatch::Exact(CONVOLVER_IN.to_string()),
                     input_port: cv_in.port_name(sub_ch),
                     optional: false,
@@ -484,11 +533,15 @@ impl RoutingTable {
         links.extend(Self::convolver_to_usbstreamer_links(layout));
 
         // F-131: pcm-bridge taps Mixxx master L/R for spectrum display.
-        links.extend(Self::pcm_bridge_app_tap_links(
-            NodeMatch::Prefix(MIXXX_PREFIX.to_string()),
-            AppPortNaming::MixxxOutput,
-            2,
-        ));
+        for ch in 1..=2u32 {
+            links.push(DesiredLink {
+                output_node: NodeMatch::Prefix(MIXXX_PREFIX.to_string()),
+                output_port: mx_port(ch),
+                input_node: NodeMatch::Exact(PCM_BRIDGE.to_string()),
+                input_port: AppPortNaming::PcmBridgeInput.port_name(ch),
+                optional: true,
+            });
+        }
 
         // D-063: Mixxx headphones → convolver (no bypass).
         // HP channels follow speaker channels on the convolver.
@@ -500,7 +553,7 @@ impl RoutingTable {
         for ch in hp_cv_l..=hp_cv_r {
             links.push(DesiredLink {
                 output_node: NodeMatch::Prefix(MIXXX_PREFIX.to_string()),
-                output_port: mx.port_name(ch),
+                output_port: mx_port(ch),
                 input_node: NodeMatch::Exact(CONVOLVER_IN.to_string()),
                 input_port: cv_in.port_name(ch),
                 optional: false,
@@ -514,11 +567,19 @@ impl RoutingTable {
         links.extend(Self::level_bridge_hw_links());
         // F-124: level-bridge-sw taps Mixxx outputs (8ch: consistent with 8-ch metering layout).
         // Mixxx populates 6 (Master L/R + gap 3-4 + HP L/R); ch 7-8 show silence.
-        links.extend(Self::level_bridge_sw_links(
-            NodeMatch::Prefix(MIXXX_PREFIX.to_string()),
-            AppPortNaming::MixxxOutput,
-            8,
-        ));
+        // Native: only the Main/Headphones ports exist; each keeps its JACK-layout
+        // level-bridge input (1/2 and n+1/n+2), the other inputs stay unlinked.
+        for ch in 1..=8u32 {
+            if let Some(port) = mxp(ch) {
+                links.push(DesiredLink {
+                    output_node: NodeMatch::Prefix(MIXXX_PREFIX.to_string()),
+                    output_port: port,
+                    input_node: NodeMatch::Exact(LEVEL_BRIDGE_SW.to_string()),
+                    input_port: AppPortNaming::LevelBridgeInput.port_name(ch),
+                    optional: true,
+                });
+            }
+        }
 
         links
     }
@@ -1001,6 +1062,71 @@ mod tests {
         // + F-124: Mixxx → level-bridge-sw (8: consistent 8-ch metering) = 43.
         let table = RoutingTable::production();
         assert_eq!(table.links_for(Mode::Dj).len(), 43);
+    }
+
+    // WS-B: Mixxx main's native PipeWire port names.
+    #[test]
+    fn mixxx_ports_parse() {
+        assert_eq!("jack".parse::<MixxxPorts>(), Ok(MixxxPorts::Jack));
+        assert_eq!("native".parse::<MixxxPorts>(), Ok(MixxxPorts::Native));
+        assert!("pw".parse::<MixxxPorts>().is_err());
+    }
+
+    #[test]
+    fn jack_naming_is_the_default_table() {
+        let a = RoutingTable::production();
+        let b = RoutingTable::production_for_with(SpeakerLayout::two_way(), MixxxPorts::Jack);
+        let fmt = |t: &RoutingTable| t.links_for(Mode::Dj).iter().map(|l| l.to_string()).collect::<Vec<_>>();
+        assert_eq!(fmt(&a), fmt(&b));
+    }
+
+    #[test]
+    fn native_dj_links_use_main_and_headphones() {
+        let t = RoutingTable::production_for_with(SpeakerLayout::two_way(), MixxxPorts::Native);
+        let mx: Vec<(String, String, String)> = t.links_for(Mode::Dj).iter()
+            .filter(|l| matches!(&l.output_node, NodeMatch::Prefix(p) if p == MIXXX_PREFIX))
+            .map(|l| (l.output_port.clone(), l.input_node.to_string(), l.input_port.clone()))
+            .collect();
+        let has = |o: &str, n: &str, i: &str| mx.iter().any(|(a, b, c)| a == o && b.contains(n) && c == i);
+        // mains 1:1, subs get the L+R mono sum, HP on convolver 5/6 (D-063)
+        assert!(has("Main:FL", CONVOLVER_IN, "playback_AUX0"));
+        assert!(has("Main:FR", CONVOLVER_IN, "playback_AUX1"));
+        for sub in ["playback_AUX2", "playback_AUX3"] {
+            assert!(has("Main:FL", CONVOLVER_IN, sub) && has("Main:FR", CONVOLVER_IN, sub));
+        }
+        assert!(has("Headphones:FL", CONVOLVER_IN, "playback_AUX4"));
+        assert!(has("Headphones:FR", CONVOLVER_IN, "playback_AUX5"));
+        // taps keep their JACK-layout inputs
+        assert!(has("Main:FL", PCM_BRIDGE, "input_1") && has("Main:FR", PCM_BRIDGE, "input_2"));
+        assert!(has("Headphones:FL", LEVEL_BRIDGE_SW, "input_5") && has("Headphones:FR", LEVEL_BRIDGE_SW, "input_6"));
+        // no out_N port name anywhere, and nothing from Mixxx to the USBStreamer
+        assert!(mx.iter().all(|(o, _, _)| !o.starts_with("out_")));
+        assert!(mx.iter().all(|(_, n, _)| !n.contains(USBSTREAMER_OUT_PREFIX)));
+        // 2 mains + 4 subs + 2 HP + 2 pcm taps + 4 level-bridge-sw = 14 Mixxx links
+        assert_eq!(mx.len(), 14);
+        // 43 (jack) - 4 level-bridge-sw inputs that have no native port = 39
+        assert_eq!(t.links_for(Mode::Dj).len(), 39);
+    }
+
+    #[test]
+    fn native_naming_three_way_hp_on_7_8() {
+        let t = RoutingTable::production_for_with(SpeakerLayout::three_way_stereo(), MixxxPorts::Native);
+        let hp: Vec<&DesiredLink> = t.links_for(Mode::Dj).iter()
+            .filter(|l| l.output_port.starts_with("Headphones:") && l.input_node.to_string().contains(CONVOLVER_IN))
+            .collect();
+        assert_eq!(hp.len(), 2);
+        assert!(hp.iter().any(|l| l.output_port == "Headphones:FL" && l.input_port == "playback_AUX6"));
+        assert!(hp.iter().any(|l| l.output_port == "Headphones:FR" && l.input_port == "playback_AUX7"));
+    }
+
+    #[test]
+    fn native_naming_only_changes_the_dj_table() {
+        let j = RoutingTable::production_for_with(SpeakerLayout::two_way(), MixxxPorts::Jack);
+        let n = RoutingTable::production_for_with(SpeakerLayout::two_way(), MixxxPorts::Native);
+        let fmt = |t: &RoutingTable, m: Mode| t.links_for(m).iter().map(|l| l.to_string()).collect::<Vec<_>>();
+        for m in [Mode::Standby, Mode::Live, Mode::Measurement] {
+            assert_eq!(fmt(&j, m), fmt(&n, m));
+        }
     }
 
     #[test]
