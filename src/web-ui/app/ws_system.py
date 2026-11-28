@@ -19,6 +19,8 @@ import time
 
 from fastapi import WebSocket, WebSocketDisconnect, Query
 
+from . import gain_guard
+
 log = logging.getLogger(__name__)
 
 MOCK_MODE = os.environ.get("PI_AUDIO_MOCK", "1") == "1"
@@ -32,9 +34,6 @@ async def ws_system(
     """Push system health data at ~1 Hz."""
     await ws.accept()
 
-    # Mute state from AudioMuteManager (F-040)
-    mute_mgr = getattr(ws.app.state, "audio_mute", None)
-
     if MOCK_MODE:
         from .mock.mock_data import MockDataGenerator
         gen = MockDataGenerator(scenario=scenario, freeze_time=freeze_time.lower() == "true")
@@ -42,13 +41,22 @@ async def ws_system(
         try:
             while True:
                 data = gen.system()
-                data["is_muted"] = mute_mgr.is_muted if mute_mgr else False
                 # F-056: Reflect quantum changes made via Config tab
                 from .config_routes import _mock_quantum as current_q
                 data["pipewire"]["quantum"] = current_q
                 # US-126: Gate state for persistent banner
+                # F-439: the per-request mock GM gate is always closed.
                 if "gate" not in data:
-                    data["gate"] = {"gate_open": False, "venue": None, "venue_loaded": False}
+                    data["gate"] = {"gate_open": False, "venue": None,
+                                    "venue_loaded": False, "state": "closed"}
+                data["gate"].setdefault(
+                    "state", "open" if data["gate"].get("gate_open") else "closed")
+                if gain_guard.mute_unverified() or gain_guard.mute_in_progress():
+                    data["gate"].update(state="unknown", gate_open=False)
+                data["gate"]["mute_unverified"] = gain_guard.mute_unverified()
+                data["gate"]["mute_in_progress"] = gain_guard.mute_in_progress()
+                data["is_muted"] = data["gate"]["state"] == "closed"
+                data["thermal_limiter"] = _thermal_limiter_section(ws.app)
                 await ws.send_text(json.dumps(data))
                 await asyncio.sleep(1.0)
         except WebSocketDisconnect:
@@ -62,7 +70,7 @@ async def ws_system(
     try:
         while True:
             data = _build_system_snapshot(ws.app)
-            data["is_muted"] = mute_mgr.is_muted if mute_mgr else False
+            data["is_muted"] = data["gate"]["state"] == "closed"
             await ws.send_text(json.dumps(data))
             await asyncio.sleep(1.0)
     except WebSocketDisconnect:
@@ -71,16 +79,43 @@ async def ws_system(
         log.exception("System WS error")
 
 
+def _thermal_limiter_section(app) -> dict:
+    """Latched limiter faults (AE 56043d31 C3): ``degraded`` while any exist."""
+    limiter = getattr(app.state, "thermal_limiter", None)
+    faults = limiter.faults() if limiter else []
+    return {"degraded": bool(faults), "faults": faults}
+
+
 def _gate_section(cdsp_col) -> dict:
-    """Build the gate state fragment from FilterChainCollector's GM state."""
+    """Build the gate state fragment from FilterChainCollector's GM state.
+
+    ``state`` is ``open``/``closed``/``unknown`` (F-439): ``unknown`` when
+    GM is unreachable, the last reading is stale, or the last mute was not
+    verified.  ``gate_open`` is True only for a fresh open reading.
+    ``mute_unverified`` is the latch itself, so the banner can tell a
+    failed mute from an unreachable GM (UX 16265b4e W2).
+    ``mute_in_progress``: a mute sweep is running (Arch 7baa0e59 D5; the
+    banner shows MUTING, UX 428b03d6 W7).  The latch is set for the whole
+    sweep, so the state is never "closed" before every gain reads 0.
+    """
+    state = cdsp_col.gate_state() if cdsp_col else "unknown"
+    latched = gain_guard.mute_unverified()
+    in_progress = gain_guard.mute_in_progress()
+    if latched or in_progress:
+        state = "unknown"  # never MUTED before a verified mute (Arch R3, D5)
     gm_state = cdsp_col.get_gm_state() if cdsp_col else None
     if gm_state:
         return {
-            "gate_open": gm_state.get("gate_open", False),
+            "gate_open": state == "open",
             "venue": gm_state.get("persisted_venue"),
             "venue_loaded": gm_state.get("venue_loaded", False),
+            "state": state,
+            "mute_unverified": latched,
+            "mute_in_progress": in_progress,
         }
-    return {"gate_open": False, "venue": None, "venue_loaded": False}
+    return {"gate_open": False, "venue": None, "venue_loaded": False,
+            "state": state, "mute_unverified": latched,
+            "mute_in_progress": in_progress}
 
 
 def _build_system_snapshot(app) -> dict:
@@ -168,4 +203,5 @@ def _build_system_snapshot(app) -> dict:
             "labwc_cpu": 0.0,
         }),
         "gate": _gate_section(cdsp_col),
+        "thermal_limiter": _thermal_limiter_section(app),
     }
