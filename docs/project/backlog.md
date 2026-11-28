@@ -2944,6 +2944,41 @@ priority!"
     merge main (#88 is in), unblocking WS-A gen 2 (F-559, D-090 /
     D-093 / D-094 keys, F-566 install, F-567 + F-558, F-568, F-569,
     F-570, F-571 last). Others as in v358.
+  - v359 PUSHED (CM): 8b698c686d9fb96eda36affe751968238822a727. v360
+    bases on it and consumes PM addendum 169
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v360-add169-20261128.txt,
+    sha256
+    0e2a5986687fc8d4576046cadf17497c968d0a270768740083ab99704175ca19).
+    Built at MILESTONE: owner decisions D-098, D-099; a gate-open
+    safety event.
+  - D-098 (owner, 2026-11-28): "If port 443 works, we no longer need
+    8080." WS-A gen 2: the web UI on 443 only (the 8080 LAN listener +
+    nft rule removed, or localhost-only if the Architect needs it);
+    SecSpec checks the nft / listeners; tests, docs and the CLAUDE.md
+    port facts updated; US-183 AC6 = HTTP 200 on 443 from the LAN;
+    amps-on row 6 (F-037) wording follows. D-099 (owner, 2026-11-28):
+    "nix cleanup is go. Build on github runner also go." Mac GC2
+    running; WS-A gen 1b = ebecda8a (main/#88 merged + gawk + the
+    polkit board-guard row) on ARM run 46183702887. Next free D-100.
+  - SAFETY EVENT (AE veto domain): on WS-A test gen 1 the owner opened
+    the gate on the OLD venue home-lab-chn50p-ultimax (mains -12 dB)
+    with the amp knobs up; nothing was connected. The AE ruled
+    close-regardless; worker-10 closed it at 19:56:01Z (read-back
+    16/16 = 0); if the owner reopens it the team does not close it
+    again. AE: unsafe on gen 1 with the knobs up: foh-passthrough,
+    local-demo, home-lab-chn50p-ultimax (gen 1 predates #88's venue
+    change; gen 1b / gen 2 carry main's venue set). No new ID.
+  - DISKO "legacy table" warning: still present on nixos-26.11 (WS-B);
+    no GPT switch in WS-B; the SD layout stays; the Architect revisits
+    it at the next image / release (T3) work; harmless for deploys
+    (UPDATE to the existing Lowest / Architect item; F-288 cross-ref).
+    WS-B also fixes the avahi publish renames (SecSpec mDNS check) and
+    the pipewire.jack deprecation. ws/B 34fd4a21 (main merged). #91:
+    QE + Architect reconfirmed at 7a9ead5b.
+  - OPEN TRACKING (v360; supersedes v359's line): WS-A gen 1b building
+    (ARM run 46183702887); then gen 2 (F-559, D-090 / D-093 / D-094
+    keys, F-566 install, F-567 + F-558, F-568, F-569, F-570, D-098
+    443-only, F-571 last). Others as in v359.
 
 ## Reserved IDs
 
@@ -3192,6 +3227,8 @@ Next free (v358; supersedes the line above; F-567 to F-571 and D-097
 filed in this version): F-572, US-184, D-098, T66.
 Next free (v359; supersedes the line above; F-572 filed in this
 version): F-573, US-184, D-098, T66.
+Next free (v360; supersedes the line above; D-098 and D-099 filed in
+this version): F-573, US-184, D-100, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
