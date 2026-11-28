@@ -125,7 +125,10 @@ pub struct GraphInfoResponse {
     pub quantum: u32,
     pub force_quantum: u32,
     pub sample_rate: u32,
-    pub xruns: u64,
+    /// F-549: `null`. GM reads graph info from PipeWire events, and
+    /// pipewire-rs 0.8 has no Profiler binding for xrun counts; GM never
+    /// spawns pw-dump for it again (Architect). The web UI shows "—".
+    pub xruns: Option<u64>,
     pub driver_node: String,
     pub graph_state: String,
 }
@@ -246,28 +249,61 @@ impl LinkSnapshot {
     }
 }
 
-/// Cached PipeWire graph info (quantum, sample rate, xruns).
+/// Cached PipeWire graph info (quantum, sample rate).
 ///
-/// Updated every 30 s (F-549 R2) on the PW main loop thread via `pw-metadata`
-/// subprocess. The RPC handler returns the cached values — zero latency.
+/// F-549 R2 (team-lead, Architect): filled from PipeWire EVENTS on the PW
+/// main loop thread, the "settings" metadata property events (the initial
+/// burst at bind, then every change). No polling, no subprocess. The driver
+/// node is read from GM's own graph at RPC time. The RPC handler returns the
+/// cached values — zero latency.
 #[derive(Debug, Clone)]
 pub struct GraphInfoSnapshot {
     pub quantum: u32,
     pub force_quantum: u32,
     pub sample_rate: u32,
-    pub xruns: u64,
+    pub xruns: Option<u64>,
     pub driver_node: String,
     pub graph_state: String,
 }
 
 impl GraphInfoSnapshot {
-    /// F-549 R2: record a force-quantum GM has just set, so the RPC reports
-    /// it before the next (30 s) graph-info poll.
+    /// F-549 R2: record a force-quantum GM has just set (the metadata event
+    /// follows; this makes the RPC exact at once).
     pub fn record_force_quantum(&mut self, quantum: u32) {
         self.force_quantum = quantum;
-        if quantum > 0 {
-            self.graph_state = "running".to_string();
+        self.update_graph_state();
+    }
+
+    /// F-549 R2: apply one "settings" metadata property event.
+    ///
+    /// Only subject 0 (the global settings) is used. `key == None` clears
+    /// all properties; `value == None` removes one (reads as 0). Unknown
+    /// keys and unparsable values are ignored / read as 0.
+    pub fn apply_settings_property(&mut self, subject: u32, key: Option<&str>, value: Option<&str>) {
+        if subject != 0 {
+            return;
         }
+        let parse = |v: Option<&str>| v.and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(0);
+        match key {
+            None => {
+                self.quantum = 0;
+                self.force_quantum = 0;
+                self.sample_rate = 0;
+            }
+            Some("clock.quantum") => self.quantum = parse(value),
+            Some("clock.force-quantum") => self.force_quantum = parse(value),
+            Some("clock.rate") => self.sample_rate = parse(value),
+            Some(_) => return,
+        }
+        self.update_graph_state();
+    }
+
+    fn update_graph_state(&mut self) {
+        self.graph_state = if self.quantum > 0 || self.force_quantum > 0 {
+            "running".to_string()
+        } else {
+            "unknown".to_string()
+        };
     }
 
     /// Default snapshot before first update.
@@ -276,7 +312,7 @@ impl GraphInfoSnapshot {
             quantum: 0,
             force_quantum: 0,
             sample_rate: 0,
-            xruns: 0,
+            xruns: None,
             driver_node: String::new(),
             graph_state: "unknown".to_string(),
         }
@@ -1644,6 +1680,43 @@ mod tests {
     }
 
     #[test]
+    fn settings_events_fill_snapshot() {
+        let mut snap = GraphInfoSnapshot::empty();
+        snap.apply_settings_property(0, Some("clock.rate"), Some("48000"));
+        snap.apply_settings_property(0, Some("clock.quantum"), Some("1024"));
+        snap.apply_settings_property(0, Some("clock.force-quantum"), Some("1024"));
+        assert_eq!(snap.sample_rate, 48000);
+        assert_eq!(snap.quantum, 1024);
+        assert_eq!(snap.force_quantum, 1024);
+        assert_eq!(snap.graph_state, "running");
+    }
+
+    #[test]
+    fn settings_events_ignore_other_subjects_and_keys() {
+        let mut snap = GraphInfoSnapshot::empty();
+        snap.apply_settings_property(42, Some("clock.rate"), Some("48000"));
+        snap.apply_settings_property(0, Some("log.level"), Some("2"));
+        assert_eq!(snap.sample_rate, 0);
+        assert_eq!(snap.graph_state, "unknown");
+    }
+
+    #[test]
+    fn settings_events_removal_and_clear() {
+        let mut snap = GraphInfoSnapshot::empty();
+        snap.apply_settings_property(0, Some("clock.rate"), Some("48000"));
+        snap.apply_settings_property(0, Some("clock.force-quantum"), Some("256"));
+        snap.apply_settings_property(0, Some("clock.force-quantum"), None);
+        assert_eq!(snap.force_quantum, 0);
+        assert_eq!(snap.sample_rate, 48000);
+        snap.apply_settings_property(0, Some("clock.rate"), Some("garbage"));
+        assert_eq!(snap.sample_rate, 0);
+        snap.apply_settings_property(0, Some("clock.quantum"), Some("512"));
+        snap.apply_settings_property(0, None, None);
+        assert_eq!((snap.quantum, snap.force_quantum, snap.sample_rate), (0, 0, 0));
+        assert_eq!(snap.graph_state, "unknown");
+    }
+
+    #[test]
     fn record_force_quantum_zero_keeps_state() {
         let mut snap = GraphInfoSnapshot::empty();
         snap.record_force_quantum(0);
@@ -2281,7 +2354,7 @@ mod tests {
         assert_eq!(v["quantum"], 0);
         assert_eq!(v["force_quantum"], 0);
         assert_eq!(v["sample_rate"], 0);
-        assert_eq!(v["xruns"], 0);
+        assert!(v["xruns"].is_null(), "F-549: xruns is null (no event source)");
         assert_eq!(v["driver_node"], "");
         assert_eq!(v["graph_state"], "unknown");
 
