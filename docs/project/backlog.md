@@ -3367,6 +3367,24 @@ priority!"
     then F-581 on ws/A-1c-filters (worker-10, per D-106); the
     1c-native retry (run 46188782748); #90's CI = F-580 (after 1c).
     The amps-on state (header) applies. Others as in v372.
+  - v373 PUSHED (CM): 304403fb2ef67979a8a5858414b9ff348b971c23. v374
+    bases on it and consumes PM addendum 183
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v374-add183-20261128.txt,
+    sha256
+    3a135930c436ba5dfea083694069d7cccd778bec4117091109cf7d77e96207a6).
+    Built at MILESTONE: 1c-native built.
+  - 1c-NATIVE BUILT on ARM (run 46188782748, the retry):
+    /nix/store/5b5acmb68pclvfk2kh2w6dyng86f53n1-nixos-system-mugge-25.11.20260320.812b398,
+    head_sha b0293971, in mugge cachix. Contents: native-PW Mixxx main
+    on the current platform + the shared Mixxx keys + BindsTo / PartOf
+    + GM native naming + q256. The libsecret fallback 787b2717 was not
+    needed (kept). worker-5 fills the test-boot kit (r1 86755f19). The
+    Pi test boot waits for the owner: amps off, one reboot (the
+    amps-on HOLD applies).
+  - OPEN TRACKING (v374; supersedes v373's line): the 1c-native Pi
+    test boot (owner: amps off); F-566 (25b6a164) then F-581 on
+    ws/A-1c-filters (worker-10, D-106); #90's CI = F-580 (after 1c).
+    The amps-on state (header) applies. Others as in v373.
 
 ## Reserved IDs
 
