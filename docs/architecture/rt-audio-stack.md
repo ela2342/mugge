@@ -202,8 +202,9 @@ Pi 4B on Raspberry Pi OS. On the Pi 5 (NixOS):
   (`nix/nixos/kernel-rt.nix`) on `bcm2711_defconfig` with 4K pages. Not an
   `apt` package; updates come with a flake change and a deploy.
 - **Boot:** no U-Boot. `config.txt` sets `kernel=Image` explicitly, and its
-  `os_prefix=gens/<id>/` line selects the NixOS generation directory on the
-  FAT (`nix/nixos/boards/pi5/bootloader.nix`). Fallback is the previous
+  `os_prefix=g/<id8>/` line selects the NixOS generation directory on the
+  FAT (`nix/nixos/boards/pi5/bootloader.nix`; layout L1s, US-172;
+  generations built before L1s use `gens/<id>/`). Fallback is the previous
   generation, not a second kernel image; see `nixos-upgrade.md` Section 8.4
   and 8.5.
 - **D-013** is re-confirmed on the Pi 5 (PREEMPT_RT, PipeWire FIFO 88).
@@ -790,7 +791,8 @@ grep '^kernel=' /boot/firmware/config.txt
 
 # Pi 5 only: which generation the firmware boots
 grep -n '^os_prefix=' /boot/firmware/config.txt
-# Expected: os_prefix=gens/<id>/, where <id> matches readlink -f /run/current-system
+# Expected: os_prefix=g/<id8>/, where <id8> is the first 8 characters of the
+# store hash in readlink -f /run/current-system (pre-L1s generation: gens/<full id>/)
 ```
 
 ### PipeWire Scheduling
