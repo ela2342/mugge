@@ -34,7 +34,12 @@ let
     # PipeWire promotes the node to driver=true at runtime despite config
     # saying false, adding a dormant driver node to the graph. Live mode
     # will re-enable this via GraphManager when mic input is needed.
-    cp ${../../../configs/pipewire/21-usbstreamer-playback.conf} $out/share/pipewire/pipewire.conf.d/21-usbstreamer-playback.conf
+    # D-087: the Pi 5's adapter is IRQ mode (disable-tsched, 256 x 2); the
+    # Pi 4 keeps the timer-mode adapter (1024 x 4). One file per board, the
+    # same deployed name and node.name (Architect).
+    cp ${if config.mugge.board.name == "pi5"
+          then ../../../configs/pipewire/21-usbstreamer-playback-irq.conf
+          else ../../../configs/pipewire/21-usbstreamer-playback.conf} $out/share/pipewire/pipewire.conf.d/21-usbstreamer-playback.conf
     # F-551: null sink, the top-priority default sink (never the USBStreamer).
     cp ${../../../configs/pipewire/22-mugge-null-default.conf} $out/share/pipewire/pipewire.conf.d/22-mugge-null-default.conf
     # D-040: 25-loopback-8ch.conf REMOVED — CamillaDSP abandoned, no ALSA

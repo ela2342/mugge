@@ -291,32 +291,45 @@ let
     && !(lib.hasInfix "priority.driver" nullSinkCode)
     && sessionPrios ../../configs/pipewire/22-mugge-null-default.conf == [ 3000 ]
     && lib.all (x: x < 3000) otherSinkPrios;
-  # D-087 (owner, AE, Architect): the USBStreamer is the graph's ONLY driver,
-  # in IRQ mode with a fixed 256-frame period, and never suspends on idle.
-  # The PipeWire fragments we deploy (pipewire.nix); 20-usbstreamer.conf is
-  # not deployed (F-295).
-  pwDeployed = [ "05-rt-direct.conf" "10-audio-settings.conf" "21-usbstreamer-playback.conf"
-    "22-mugge-null-default.conf" "30-filter-chain-convolver.conf" ];
+  # D-087 (owner, AE, Architect): the USBStreamer is the graph's ONLY driver
+  # and never suspends on idle. On the Pi 5 it runs in IRQ mode with a fixed
+  # 256-frame period x 2 (21-usbstreamer-playback-irq.conf, deployed under the
+  # plain name); the Pi 4 keeps the timer-mode adapter, 1024 x 4 (Architect:
+  # nothing unproven on the Pi 4). 20-usbstreamer.conf is not deployed (F-295).
   pwDir = ../../configs/pipewire;
+  isPi5 = c: c.mugge.board.name == "pi5";
+  usbSrcFile = c: if isPi5 c then "21-usbstreamer-playback-irq.conf" else "21-usbstreamer-playback.conf";
+  pwSources = c: [ "05-rt-direct.conf" "10-audio-settings.conf" (usbSrcFile c)
+    "22-mugge-null-default.conf" "30-filter-chain-convolver.conf" ];
   usbSinkName = ''node.name = "alsa_output.usb-MiniDSP_USBStreamer-00.pro-output-0"'';
-  usbConf = confCode (pwDir + "/21-usbstreamer-playback.conf");
+  usbConf = c: confCode (pwDir + "/${usbSrcFile c}");
   countIn = needle: code: builtins.length (builtins.filter builtins.isList (builtins.split (lib.escapeRegex needle) code));
-  usbSinkDefs = lib.foldl' (n: f: n + countIn usbSinkName (confCode (pwDir + "/${f}"))) 0 pwDeployed;
-  othersNoDriver = lib.all (f: let code = confCode (pwDir + "/${f}"); in
+  usbSinkDefs = c: lib.foldl' (n: f: n + countIn usbSinkName (confCode (pwDir + "/${f}"))) 0 (pwSources c);
+  othersNoDriver = c: lib.all (f: let code = confCode (pwDir + "/${f}"); in
       !(lib.hasInfix "priority.driver" code) && !(lib.hasInfix "node.driver = true" code))
-    (lib.remove "21-usbstreamer-playback.conf" pwDeployed);
+    (lib.remove (usbSrcFile c) (pwSources c));
   convCode = confCode (pwDir + "/30-filter-chain-convolver.conf");
-  d087Checks = c: [
-    { name = "exactly one USBStreamer sink definition in the deployed PW fragments (D-087)"; ok = usbSinkDefs == 1
-        && lib.all (f: pwDeploys c f) pwDeployed; }
-    { name = "USBStreamer adapter: IRQ mode, fixed 256-frame period x2 (D-087)"; ok = lib.all (t: lib.hasInfix t usbConf) [
+  pwBuild = c: lib.concatMapStrings (p: p.buildCommand or "") c.services.pipewire.configPackages;
+  usbAdapterOk = c: let u = usbConf c; in
+    if isPi5 c then lib.all (t: lib.hasInfix t u) [
         "factory.name = api.alsa.pcm.sink" "api.alsa.disable-tsched = true"
-        "api.alsa.period-size = 256" "api.alsa.period-num = 2" ]; }
+        "api.alsa.period-size = 256" "api.alsa.period-num = 2" ]
+    else lib.all (t: lib.hasInfix t u) [ "api.alsa.period-size = 1024" "api.alsa.period-num = 4" ]
+      && !(lib.hasInfix "disable-tsched" u);
+  d087Checks = c: [
+    { name = "exactly one USBStreamer sink definition in the deployed PW fragments (D-087)"; ok = usbSinkDefs c == 1
+        && lib.all (f: pwDeploys c f) [ "05-rt-direct.conf" "10-audio-settings.conf" "21-usbstreamer-playback.conf"
+          "22-mugge-null-default.conf" "30-filter-chain-convolver.conf" ]; }
+    { name = "the board's USBStreamer adapter is deployed (Pi 5 IRQ file, Pi 4 timer file) (D-087)"; ok =
+        if isPi5 c then lib.hasInfix "-21-usbstreamer-playback-irq.conf" (pwBuild c)
+        else !(lib.hasInfix "usbstreamer-playback-irq" (pwBuild c)) && lib.hasInfix "-21-usbstreamer-playback.conf" (pwBuild c); }
+    { name = if isPi5 c then "USBStreamer adapter: IRQ mode, fixed 256-frame period x2 (D-087, Pi 5)"
+             else "USBStreamer adapter: timer mode 1024 x 4, unchanged (Pi 4)"; ok = usbAdapterOk c; }
     { name = "USBStreamer is the driver: node.driver true, priority.driver 2000 (D-087)"; ok =
-        lib.hasInfix "node.driver = true" usbConf && lib.hasInfix "priority.driver = 2000" usbConf; }
+        lib.hasInfix "node.driver = true" (usbConf c) && lib.hasInfix "priority.driver = 2000" (usbConf c); }
     { name = "USBStreamer never suspends on idle (AE, D-087)"; ok =
-        lib.hasInfix "session.suspend-timeout-seconds = 0" usbConf && lib.hasInfix "node.pause-on-idle = false" usbConf; }
-    { name = "no other deployed PW fragment can drive: no priority.driver, no node.driver = true (D-087)"; ok = othersNoDriver; }
+        lib.hasInfix "session.suspend-timeout-seconds = 0" (usbConf c) && lib.hasInfix "node.pause-on-idle = false" (usbConf c); }
+    { name = "no other deployed PW fragment can drive: no priority.driver, no node.driver = true (D-087)"; ok = othersNoDriver c; }
     { name = "convolver capture + playback node.driver = false (D-087)"; ok = countIn "node.driver = false" convCode == 2; }
   ];
 
