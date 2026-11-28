@@ -117,6 +117,16 @@ let
   noCacheCreds = c: !((ns c) ? netrc-file) && !((ns c) ? access-tokens)
     && !builtins.any (n: lib.hasInfix "cachix" n || lib.hasInfix "netrc" n)
       (builtins.attrNames c.environment.etc);
+  # No widening past "exactly two": no trusted-substituters, extra-substituters
+  # or extra-trusted-public-keys at all.
+  noExtraTrust = c: ((ns c).trusted-substituters or [ ]) == [ ]
+    && ((ns c).extra-substituters or [ ]) == [ ]
+    && ((ns c).extra-trusted-public-keys or [ ]) == [ ];
+  # Minimal synthetic configs for the negative self-tests.
+  fakeConf = { settings ? { }, etc ? { } }: {
+    nix.settings = { substituters = [ nixosUrl ]; trusted-public-keys = [ nixosKey ]; } // settings;
+    environment.etc = etc;
+  };
   cacheSelfTest = [
     { name = "F-535 flake nixConfig has exactly the mugge substituter and key"; ok =
         flakeNixConfig.extra-substituters == [ muggeUrl ]
@@ -129,6 +139,15 @@ let
     { name = "F-535 guard rejects a swapped substituter order"; ok =
         !cacheListsOk [ muggeUrl nixosUrl ] [ nixosKey muggeKey ]; }
     { name = "F-535 guard accepts the ruled lists"; ok = cacheListsOk [ nixosUrl muggeUrl ] [ nixosKey muggeKey ]; }
+    { name = "F-535 noMugge accepts a clean config"; ok = noMugge (fakeConf { }); }
+    { name = "F-535 noMugge rejects a mugge extra-substituter"; ok = !noMugge (fakeConf { settings.extra-substituters = [ muggeUrl ]; }); }
+    { name = "F-535 noMugge rejects a mugge trusted key"; ok = !noMugge (fakeConf { settings.trusted-public-keys = [ nixosKey muggeKey ]; }); }
+    { name = "F-535 noCacheCreds accepts a clean config"; ok = noCacheCreds (fakeConf { }); }
+    { name = "F-535 noCacheCreds rejects netrc-file"; ok = !noCacheCreds (fakeConf { settings.netrc-file = "/etc/nix/netrc"; }); }
+    { name = "F-535 noCacheCreds rejects a cachix file in /etc"; ok = !noCacheCreds (fakeConf { etc."cachix/cachix.dhall".text = ""; }); }
+    { name = "F-535 noExtraTrust accepts a clean config"; ok = noExtraTrust (fakeConf { }); }
+    { name = "F-535 noExtraTrust rejects trusted-substituters"; ok = !noExtraTrust (fakeConf { settings.trusted-substituters = [ muggeUrl ]; }); }
+    { name = "F-535 noExtraTrust rejects extra-trusted-public-keys"; ok = !noExtraTrust (fakeConf { settings.extra-trusted-public-keys = [ muggeKey ]; }); }
   ];
 
   venueFile = "home-lab-chn50p-ultimax.yml";
@@ -196,6 +215,7 @@ let
     { name = "substituters + keys exactly nixos.org then mugge (F-535)"; ok = cacheOk c; }
     { name = "require-sigs true (F-535)"; ok = (ns c).require-sigs; }
     { name = "no cache credentials on the Pi (F-535)"; ok = noCacheCreds c; }
+    { name = "no trusted-/extra-substituters or extra keys (F-535)"; ok = noExtraTrust c; }
   ];
 
   pi5Bootstrap = conf:
