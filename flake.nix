@@ -12,7 +12,10 @@
     # own recipe is used, nix/pkgs/audio-pins.nix moves its source to 1.6.12.
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils/11707dc2f618dd54ca8739b309ec4fc024de578b";
-    nixos-hardware.url = "github:NixOS/nixos-hardware";
+    nixos-hardware = {
+      url = "github:NixOS/nixos-hardware";
+      inputs.nixpkgs.follows = "nixpkgs";   # WS-B: one nixpkgs (it now has its own input)
+    };
     nixgl = {
       url = "github:nix-community/nixGL";
       inputs.nixpkgs.follows = "nixpkgs";       # prevent GLIBC version mismatch
@@ -394,7 +397,6 @@
           board-guard = import ./nix/checks/board-guard.nix {
             inherit pkgs;
             inherit (self) nixosConfigurations;
-            cachedKernel = (import nixpkgs { system = "aarch64-linux"; }).linuxPackages_rpi4.kernel;
           };
 
           # US-163 AC2a: offline test of the Pi 5 FAT generation prune.
@@ -993,13 +995,16 @@
           # (Without the kexec phase nixos-anywhere connects as root@; the
           # installer allows root with the users.nix keys only. The first
           # reboot is a separate, announced step.)
+          # WS-B (Architect (c)): the bootstrap uses the same RT kernel as the
+          # full system, substituted from mugge cachix (pushed by the CI
+          # kernel workflow); nixos-26.11 has no cached RPi kernel any more.
           mugge-pi5-bootstrap = nixpkgs.lib.nixosSystem {
             inherit system;
+            specialArgs = { nixosHardware = nixos-hardware; };
             modules = [
               ./nix/nixos/base.nix
               {
                 mugge.bootstrap.minimal = true;
-                mugge.board.kernel.variant = "rpi-cached";
               }
             ] ++ pi5Modules;
           };
@@ -1008,6 +1013,7 @@
           # Usage: nix build .#nixosConfigurations.pi5-installer.config.system.build.pi5TrybootBundle
           pi5-installer = nixpkgs.lib.nixosSystem {
             inherit system;
+            specialArgs.installerKernelPackages = self.nixosConfigurations.mugge-pi5-deploy.config.boot.kernelPackages;
             modules = [ ./nix/nixos/boards/pi5/installer.nix ];
           };
 

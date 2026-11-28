@@ -6,9 +6,7 @@
 # the passed assertions, so it runs on any CI host.
 #
 # Usage: nix build .#checks.<system>.board-guard
-# cachedKernel: nixpkgs' aarch64-linux linux_rpi4, the kernel that
-# cache.nixos.org substitutes (no local build for the bootstrap).
-{ pkgs, nixosConfigurations, cachedKernel }:
+{ pkgs, nixosConfigurations }:
 
 let
   inherit (pkgs) lib;
@@ -349,7 +347,8 @@ let
 
   pi5Bootstrap = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) (pi5Common conf c ++ [
-      { name = "cached nixpkgs kernel"; ok = (kernel c).outPath == cachedKernel.outPath; }
+      { name = "same RT kernel as mugge-pi5-deploy (from mugge cachix; WS-B, Architect (c))"; ok =
+          (kernel c).drvPath == (kernel (cfg "mugge-pi5-deploy")).drvPath && isRtKernel c; }
       { name = "bootstrap.minimal set"; ok = c.mugge.bootstrap.minimal; }
       { name = "no audio stack"; ok = !c.services.pipewire.enable; }
       { name = "no audio/display units"; ok = audioUnits c == [ ]; }
