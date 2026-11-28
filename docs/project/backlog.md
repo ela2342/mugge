@@ -54,6 +54,10 @@ priority!"
   Architect's short F-581 design first; the stream-restart / gate
   point goes to the owner before building). D-103 stays the priority;
   the other gen 2 holds stand.
+- SECURITY PROPORTIONALITY (D-105, owner 2026-11-28): "Security
+  Specialist is overdoing it again." The proportionality of security
+  conditions is the OWNER's call; conditions must fit the project's
+  risk level (a home-LAN Pi, a web UI open by owner ruling).
 - PLAN (owner-approved 2026-11-28: "Start the workers... Focus on
   getting things done."): PM plan r4 3b0cf0ff, updated as r6
   /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/pm-plan-graphics-rt-r6-20261128.md
@@ -3305,6 +3309,35 @@ priority!"
   - OPEN TRACKING (v371; supersedes v370's line): D-104 (F-566 +
     F-581, worker-10); 1c-native retry; #90's CI = F-580 (after 1c).
     The amps-on state (header) applies. Others as in v370.
+  - v371 PUSHED (CM): 26f3d7891afa0a0392ca4bc79da6b2a8aebe0988. v372
+    bases on it and consumes PM addendum 181
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v372-add181-20261128.txt,
+    sha256
+    759811ea98d2f1ad66644ca7cc30bcdf4f5dde5f8990aec8c4fe5ac1f25ee45b).
+    Built at MILESTONE: owner decision D-105.
+  - D-105 (owner, 2026-11-28, verbatim via team-lead): "Security
+    Specialist is overdoing it again." For F-581, the SecSpec's R1-R10
+    + 7 negative tests (82471d54) are REPLACED by ONE short minimal
+    file from the Architect (the SecSpec co-signs in one line; no
+    further rounds): root copies the 8 expected files without
+    following symlinks into its own dir, validates the copy, swaps;
+    root never writes into an ela-writable dir; the free systemd
+    defaults; one symlink test. DROPPED: the request-size, run-id and
+    rate-limit rules, the strict WAV-chunk rule beyond the AE's
+    validator, the other negative tests. STANDING PRINCIPLE: the
+    proportionality of security conditions is the owner's call;
+    conditions must fit the project's risk level (a home-LAN Pi, a web
+    UI open by owner ruling).
+  - 1c-NATIVE: the retry (run 46188782748) passed the point where run
+    1 failed; result pending. Root cause of run 1 (worker-6):
+    cache.nixos.org has no aarch64 libsecret 0.21.7 (a Hydra gap) and
+    cachix holds only its out path, so the dev output forces a rebuild
+    and its flaky test. Fallback 787b2717 (doCheck = false scoped to
+    Mixxx's libsecret) is ready if needed.
+  - OPEN TRACKING (v372; supersedes v371's line): D-104 (F-566 +
+    F-581, worker-10; F-581 security scope per D-105); the 1c-native
+    retry; #90's CI = F-580 (after 1c). The amps-on state (header)
+    applies. Others as in v371.
 
 ## Reserved IDs
 
@@ -3575,6 +3608,8 @@ Next free (v370; supersedes the line above; F-579 to F-581 filed in
 this version): F-582, US-184, D-104, T66.
 Next free (v371; supersedes the line above; D-104 filed in this
 version): F-582, US-184, D-105, T66.
+Next free (v372; supersedes the line above; D-105 filed in this
+version): F-582, US-184, D-106, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4911,6 +4946,13 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-581 security scope (v372, D-105):** ONE minimal Architect file
+  replaces the SecSpec's R1-R10 + 7 negative tests (82471d54); the
+  SecSpec co-signs in one line, no further rounds. Scope: root copies
+  the 8 expected files (no symlink following) into its own dir,
+  validates the copy, swaps; root never writes into an ela-writable
+  dir; the free systemd defaults; one symlink test.
 
 - **F-566 + F-581 status (v371):** UNHELD by D-104 (see the
   changelog). Architect design for F-581 first; the stream-restart /
