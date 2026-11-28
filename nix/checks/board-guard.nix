@@ -21,11 +21,22 @@ let
     if ok then "PASS ${conf}: ${name}"
     else throw "board-guard: ${conf}: ${name} FAILED";
 
-  # The hook text calls the exact store path the pi5-prune-gens check runs.
-  # Context is dropped only for the string comparison.
-  hookRunsPrune = c: lib.hasInfix
-    (builtins.unsafeDiscardStringContext "${c.system.build.pi5PruneGens} ")
-    (builtins.unsafeDiscardStringContext c.boot.loader.external.installHook.text);
+  # The hook is exactly one exec of the store path the pi5-prune-gens
+  # check runs, with the rendered config template, the fixed paths and its
+  # own arguments last and unchanged ("$@"). So it reads no environment
+  # and adds no mode of its own: install-pi5-gen alone parses
+  # [--stage-only] <toplevel> (SecSpec 6e3cfa20 SO1), and the check runs
+  # it in that form. Context is dropped only for the string comparison;
+  # the first line is writeShellScript's #! line.
+  hookText = c: builtins.unsafeDiscardStringContext c.boot.loader.external.installHook.text;
+  hookForm = c: text: let s = c.system.build.pi5PruneGens; in
+    builtins.filter (l: l != "") (lib.tail (lines text)) == map builtins.unsafeDiscardStringContext [
+      "set -euo pipefail"
+      "exec ${s} /boot/firmware ${s.templateFile} \\"
+      "  /nix/var/nix/profiles /run/booted-system /proc/device-tree/chosen/os_prefix \"$@\""
+    ];
+  hookRunsPrune = c: hookForm c (hookText c)
+    && c.system.build.pi5PruneGens.configTemplate == configTxt c;
   hasNoauto = c: builtins.elem "noauto" c.fileSystems."/boot/firmware".options;
   hasUs156Route = c: c.networking.interfaces ? end0
     && c.networking.interfaces.end0.ipv4.routes != [ ];
@@ -49,8 +60,102 @@ let
   ssh = c: c.services.openssh.settings;
   rootKeys = c: c.users.users.root.openssh.authorizedKeys.keys;
   configTxt = c: c.system.build.pi5ConfigTxt;
-  txtLines = c: lib.splitString "\n" (configTxt c);
+  # Text predicates take the rendered config.txt (with @ID@), so the
+  # negative cases below can feed them altered texts.
+  lines = t: lib.splitString "\n" t;
+  txtLines = c: lines (configTxt c);
   hasVc4 = c: lib.hasInfix "dtoverlay=vc4-kms-v3d-pi5" (configTxt c);
+  lineIdx = t: re: lib.lists.findFirstIndex (l: builtins.match re l != null) null (lines t);
+  # US-172 R1 (architect rulings 04d8b687, 56271517, 94817076): the
+  # firmware skips any file whose path is too long. Every path it opens,
+  # built from the rendered config.txt with @ID@ at its real length
+  # (<id8>), in two classes with inclusive limits (bootloader.nix).
+  txtValues = t: re: lib.concatMap (l: let m = builtins.match re l; in
+    if m == null then [ ] else m) (lines t);
+  txtValue = t: re: let v = txtValues t re; in
+    if builtins.length v == 1 then builtins.head v else null;
+  osFiles = t: [ (txtValue t "kernel=(.*)") (txtValue t "initramfs ([^ ]+) followkernel")
+    (txtValue t "cmdline=(.*)") ];
+  dtoverlays = t: txtValues t "dtoverlay=([^,]*).*";
+  # The prefix the firmware sees: <container><id8>/.
+  fwPrefix = c: t: let v = txtValue t "os_prefix=(.*)"; b = c.system.build; in
+    if v == "${b.pi5Container}@ID@/"
+    then lib.replaceStrings [ "@ID@" ] [ (lib.concatStrings (lib.genList (_: "x") b.pi5IdLen)) ] v
+    else null;
+  kernelPaths = c: t: map (f: fwPrefix c t + f) (osFiles t ++ c.system.build.pi5Dtbs);
+  overlayPaths = c: t: map (f: fwPrefix c t + "overlays/" + f)
+    ([ "README" "overlay_map.dtb" "hat_map.dtb" ] ++ map (o: "${o}.dtbo") (dtoverlays t));
+  within = max: p: builtins.stringLength p <= max;
+  wellFormed = c: t: fwPrefix c t != null && lib.all (v: v != null) (osFiles t) && dtoverlays t != [ ];
+  kernelFits = c: t: wellFormed c t && lib.all (within c.system.build.pi5KernelClassMax) (kernelPaths c t);
+  overlayFits = c: t: wellFormed c t && lib.all (within c.system.build.pi5OverlayClassMax) (overlayPaths c t);
+  # US-172 (AE 1a3addf3 B1): HDMI audio off on the vc4 line, and
+  # dtparam=audio=off, which sets the vc4 overlay's parameter, directly
+  # after that line.
+  vc4Line = "dtoverlay=vc4-kms-v3d-pi5,noaudio";
+  vc4Noaudio = t: builtins.elem vc4Line (lines t);
+  audioOff = t: builtins.elem "dtparam=audio=off" (lines t);
+  audioOffAfterVc4 = t: let i = lineIdx t (lib.escapeRegex vc4Line); in
+    i != null && i + 1 < builtins.length (lines t) && builtins.elemAt (lines t) (i + 1) == "dtparam=audio=off";
+
+  # The os_prefix= line is last, followed by exactly one "\n": an
+  # unterminated last line may be lost (architect 03f33254).
+  endsWithPrefix = t: let ls = lines t; n = builtins.length ls; in
+    n >= 2 && builtins.elemAt ls (n - 1) == ""
+      && builtins.match "os_prefix=.+" (builtins.elemAt ls (n - 2)) != null;
+
+  # Negative cases: each alters the real rendered text in one way, and
+  # the predicate must reject it (QE 74504b2f, 3f80f141, d272764d). Each
+  # alteration must change the text, or the case is void.
+  altered = t: from: to: let r = lib.replaceStrings [ from ] [ to ] t; in
+    if r == t then throw "board-guard: negative case alters nothing ('${from}')" else r;
+  filler = n: lib.concatStrings (lib.genList (_: "k") n);
+  prefixLen = c: builtins.stringLength c.system.build.pi5Container + c.system.build.pi5IdLen + 1;
+  # A kernel= name whose path is n characters.
+  kernelAt = c: n: altered (configTxt c) "\nkernel=Image\n" "\nkernel=${filler (n - prefixLen c)}\n";
+  # An extra dtoverlay= whose .dtbo path is n characters.
+  overlayName = c: n: filler (n - prefixLen c - builtins.stringLength "overlays/" - builtins.stringLength ".dtbo");
+  overlayAt = c: n: configTxt c + "dtoverlay=${overlayName c n}\n";
+  overlayPath = c: n: fwPrefix c (overlayAt c n) + "overlays/${overlayName c n}.dtbo";
+  # Each case is { name, got, want }: got is the predicate's own result on
+  # the altered text, and the log line names it, so every rejection shows
+  # as "rejects (red)" in the CI log (QE 1ce1ea98). want = false for a
+  # rejection, true for the at-the-limit cases. A sanity condition on the
+  # altered text itself throws instead of passing silently.
+  sane = cond: msg: v: if cond then v else throw "board-guard: negative case setup broken (${msg})";
+  negatives = c: let t = configTxt c; b = c.system.build; k = b.pi5KernelClassMax; o = b.pi5OverlayClassMax; in [
+    { name = "kernel path at KERNEL_CLASS_MAX (${toString k})"; want = true; got = kernelFits c (kernelAt c k); }
+    { name = "kernel path at KERNEL_CLASS_MAX + 1"; want = false; got = kernelFits c (kernelAt c (k + 1)); }
+    { name = "overlay path at OVERLAY_CLASS_MAX (${toString o}), in the overlay class"; want = true;
+      got = builtins.elem (overlayPath c o) (overlayPaths c (overlayAt c o))
+        && builtins.stringLength (overlayPath c o) == o && within o (overlayPath c o); }
+    { name = "overlay path at OVERLAY_CLASS_MAX + 1"; want = false;
+      got = sane (builtins.stringLength (overlayPath c (o + 1)) == o + 1) "overlay path length"
+        (overlayFits c (overlayAt c (o + 1))); }
+    { name = "os_prefix outside the container"; want = false;
+      got = kernelFits c (altered t "os_prefix=${b.pi5Container}@ID@/" "os_prefix=@ID@/"); }
+    { name = "vc4 line without noaudio"; want = false; got = vc4Noaudio (altered t vc4Line "dtoverlay=vc4-kms-v3d-pi5"); }
+    { name = "no dtparam=audio=off"; want = false; got = audioOff (altered t "dtparam=audio=off\n" ""); }
+    { name = "dtparam=audio=off not directly after the vc4 line"; want = false;
+      got = let a = altered t "${vc4Line}\ndtparam=audio=off\n" "${vc4Line}\n" + "dtparam=audio=off\n"; in
+        sane (audioOff a) "audio=off still present" (audioOffAfterVc4 a); }
+    { name = "config.txt without its final newline"; want = false;
+      got = sane (lib.hasSuffix "\n" t) "rendered text ends in a newline" (endsWithPrefix (lib.removeSuffix "\n" t)); }
+    { name = "config.txt ending in a blank line"; want = false; got = endsWithPrefix (t + "\n"); }
+    { name = "hook passing only \"$1\""; want = false;
+      got = hookForm c (altered (hookText c) "os_prefix \"$@\"" "os_prefix \"$1\""); }
+    { name = "hook selecting stage-only from the environment (SO1)"; want = false;
+      got = hookForm c (altered (hookText c) "set -euo pipefail\n"
+        "set -euo pipefail\n[ -z \"\${STAGE_ONLY-}\" ] || set -- --stage-only \"$@\"\n"); }
+  ];
+  verdict = v: if v then "accepts" else "rejects (red)";
+  negativeChecks = c: map (n: {
+    name = "negative: ${n.name}: predicate ${verdict n.got}, expected ${verdict n.want}";
+    ok = n.got == n.want;
+  }) (negatives c);
+  greetdOnVc4 = c: lib.hasInfix
+    ''DRIVERS=="vc4-drm", TAG+="systemd", ENV{SYSTEMD_WANTS}+="greetd.service"''
+    c.services.udev.extraRules;
   # Audio, display and remote-desktop units the bootstrap must not have.
   audioUnitRe = ".*(pipewire|wireplumber|filter-chain|level-bridge|pcm-bridge|pi4audio|pi4-audio|wayvnc|labwc).*";
   audioUnits = c: builtins.filter (n: builtins.match audioUnitRe n != null)
@@ -59,6 +164,24 @@ let
   # configs/wireplumber/54-disable-other-alsa-cards.conf.
   hasCardBlock = c: builtins.any (p: lib.hasInfix "wireplumber-block-cards" p.name)
     c.services.pipewire.wireplumber.configPackages;
+
+  # US-172 GL tools option (architect 6f394d52, QE 9e6fb25b G1-G4). The
+  # same configuration with the option off, for the on/off comparisons.
+  glTools = [ "glmark2" "mesa-demos" "grim" ];
+  glOff = conf: (nixosConfigurations.${conf}.extendModules {
+    modules = [ { mugge.pi5.glDiagnostics.enable = false; } ];
+  }).config;
+  pkgNames = c: map (p: p.pname or (p.name or "")) c.environment.systemPackages;
+  hasAllGl = c: lib.all (n: builtins.elem n (pkgNames c)) glTools;
+  hasNoGl = c: !builtins.any (n: builtins.elem n glTools) (pkgNames c);
+  # G2: packages only.
+  unitsAndAccounts = c: map builtins.attrNames
+    [ c.systemd.services c.systemd.user.services c.users.users c.users.groups ];
+  # G4 (eval): the glmark2 entry builds the wayland-glesv2 flavour, which
+  # is the glmark2-es2-wayland binary. The 02 read checks the file.
+  glmark2Es2Wayland = c: let g = builtins.filter (p: (p.pname or "") == "glmark2") c.environment.systemPackages; in
+    builtins.length g == 1
+      && builtins.any (f: builtins.match "-Dflavors=(.*,)?wayland-glesv2(,.*)?" f != null) ((builtins.head g).mesonFlags or [ ]);
 
   # Real kernel attributes, not only our option (eval-only: no build).
   kernel = c: c.boot.kernelPackages.kernel;
@@ -167,6 +290,7 @@ let
   pi4 = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) ([
       { name = "board is pi4"; ok = c.mugge.board.name == "pi4"; }
+      { name = "no mugge.pi5 options (GL tools option is pi5 only, 6f394d52)"; ok = !(c.mugge ? pi5); }
       { name = "PREEMPT_RT kernel variant"; ok = c.mugge.board.kernel.variant == "rt"; }
       { name = "kernel 6.12.62 with PREEMPT_RT=y"; ok = isRtKernel c; }
       { name = "NVMe stripped (US-114)"; ok = !c.mugge.board.kernel.keepNvme && kconf c "BLK_DEV_NVME" == "n"; }
@@ -185,7 +309,7 @@ let
     { name = "board is pi5"; ok = c.mugge.board.name == "pi5"; }
     { name = "NVMe kept"; ok = c.mugge.board.kernel.keepNvme; }
     { name = "external bootloader hook"; ok = c.boot.loader.external.enable; }
-    { name = "hook runs pi5PruneGens (AC2a check target)"; ok = hookRunsPrune c; }
+    { name = "hook is exactly exec pi5PruneGens <fixed paths> \"$@\" (AC2a check target, SO1)"; ok = hookRunsPrune c; }
     { name = "no extlinux"; ok = !c.boot.loader.generic-extlinux-compatible.enable; }
     { name = "no grub"; ok = !c.boot.loader.grub.enable; }
     { name = "no NixOS DT overlays"; ok = c.hardware.deviceTree.overlays == [ ]; }
@@ -207,6 +331,9 @@ let
     { name = "no account with a password"; ok = withPassword c == { }; }
     { name = "firewall and nftables enabled"; ok = firewalled c; }
     { name = "disable-bt-pi5 in config.txt"; ok = lib.hasInfix "dtoverlay=disable-bt-pi5" (configTxt c); }
+    { name = "kernel class paths <= KERNEL_CLASS_MAX (US-172 R1)"; ok = kernelFits c (configTxt c); }
+    { name = "overlay class paths <= OVERLAY_CLASS_MAX (US-172 R1)"; ok = overlayFits c (configTxt c); }
+    { name = "config.txt ends with os_prefix= and exactly one newline (03f33254)"; ok = endsWithPrefix (configTxt c); }
     { name = "no root authorized_keys"; ok = rootKeys c == [ ] && c.users.users.root.openssh.authorizedKeys.keyFiles == [ ]; }
     { name = "PermitRootLogin no"; ok = (ssh c).PermitRootLogin == "no"; }
     { name = "no password authentication"; ok = !(ssh c).PasswordAuthentication; }
@@ -227,16 +354,33 @@ let
       { name = "no vc4-kms overlay"; ok = !hasVc4 c; }
       { name = "8080 not opened (no web UI)"; ok = !(tcpOpen c 8080); }
       { name = "TCP inbound exactly [22]"; ok = allTcpPorts c == [ 22 ] && allTcpRanges c == [ ]; }
+      # Architect 188a1b93: the option follows bootstrap.minimal.
+      { name = "GL tools off in the bootstrap: none of glmark2, mesa-demos, grim (188a1b93)";
+        ok = !c.mugge.pi5.glDiagnostics.enable && hasNoGl c; }
     ]);
 
+  # off: the same configuration with the GL tools option off.
   pi5Full = conf:
-    let c = cfg conf; in map (a: check conf a.name a.ok) (pi5Common conf c ++ [
+    let c = cfg conf; off = glOff conf; in map (a: check conf a.name a.ok) (pi5Common conf c ++ [
       { name = "PREEMPT_RT kernel variant"; ok = c.mugge.board.kernel.variant == "rt"; }
       { name = "kernel 6.12.62 with PREEMPT_RT=y"; ok = isRtKernel c; }
       { name = "NVMe-oF stripped (F-366)"; ok = nvmeFabricsStripped c; }
       { name = "local NVMe not stripped"; ok = kconf c "BLK_DEV_NVME" == null; }
       { name = "bootstrap.minimal unset"; ok = !c.mugge.bootstrap.minimal; }
-      { name = "vc4-kms overlay with noaudio"; ok = lib.hasInfix "dtoverlay=vc4-kms-v3d-pi5,noaudio" (configTxt c); }
+      { name = "vc4-kms overlay with noaudio"; ok = vc4Noaudio (configTxt c); }
+      { name = "dtparam=audio=off present"; ok = audioOff (configTxt c); }
+      { name = "dtparam=audio=off directly after the vc4 overlay (US-172)"; ok = audioOffAfterVc4 (configTxt c); }
+      { name = "GL tools option on by default outside the bootstrap (6f394d52, 188a1b93)"; ok = c.mugge.pi5.glDiagnostics.enable; }
+      { name = "GL tools on: glmark2, mesa-demos, grim in systemPackages (G1)"; ok = hasAllGl c; }
+      { name = "GL tools off: none of them in systemPackages (G1)"; ok = !off.mugge.pi5.glDiagnostics.enable && hasNoGl off; }
+      { name = "GL tools on/off: same services, user services, users, groups (G2)"; ok = unitsAndAccounts c == unitsAndAccounts off; }
+      { name = "GL tools on/off: same config.txt and kernel drv (G3)"; ok = configTxt c == configTxt off
+          && (kernel c).drvPath == (kernel off).drvPath; }
+      { name = "glmark2 builds glmark2-es2-wayland (G4, eval)"; ok = glmark2Es2Wayland c; }
+    ] ++ negativeChecks c ++ [
+      { name = "greetd skipped without a DRM card (F-367)"; ok = c.systemd.services.greetd.unitConfig.ConditionPathExistsGlob == "/dev/dri/card*"; }
+      { name = "greetd started by the vc4 DRM card (US-172 AC8)"; ok = greetdOnVc4 c; }
+      { name = "greetd started only by the udev rule (US-172 AC8)"; ok = c.systemd.services.greetd.wantedBy == [ ] && c.systemd.services.greetd.aliases == [ ]; }
       { name = "PipeWire enabled"; ok = c.services.pipewire.enable; }
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "WirePlumber disables other ALSA cards"; ok = hasCardBlock c; }
