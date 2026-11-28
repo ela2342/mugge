@@ -3157,6 +3157,35 @@ priority!"
     ADA8200 question settled). "ADAT Clock Validity on" is not a lock
     indicator; use the ADA8200 LED. NEW F-574 (pin the selector to
     Internal at boot).
+  - v366 PUSHED (CM): ed21c9f8ce249d877f7eeead35db7a9165e7048a. v367
+    bases on it and consumes PM addendum 176
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v367-add176-20261128.txt,
+    sha256
+    c6d4ada2276cdb517e81712a6dd0a4c03294cdeb1c9715b1666c463f48ab8559).
+    Built at MILESTONE: the USB-drop recovery done on the Pi.
+  - PI EVENT + RESULT: while the owner played on WS-A 1b, the
+    USBStreamer dropped off USB and re-enumerated at 21:20:14 CET (the
+    APC mini had dropped 4x from 21:09, USB error -71; a 6th time at
+    21:32:30, now un-enumerated). PW was SIGKILLed by our RTTIME guard
+    (confirmed 200000/200000 us, as designed) and could not restart on
+    the invalid clock ("can't get format", the systemd start limit);
+    GM stayed down. Architect (bd10b118, r2 e561996e): the USBStreamer
+    itself reset; only a replug / re-bind fixes it; TOP CAUSE = the Pi
+    5 USB power budget (the PSU negotiated 3 A without USB-PD;
+    usb_max_current_enable = 0, so ~600 mA total; no over-current trip
+    recorded). RECOVERY DONE (CHANGE c843fdb1; worker-5
+    runs/wsa-1b-recover/ SUMS 9ade9725): audio back, Mixxx linked via
+    GM, gate closed, gains 0, one USBStreamer node, coeffs = the AE's
+    reviewed set; signal-gen also restarted (idle, unlinked;
+    self-reported deviation). Evidence of the drop: runs/wsa-1b-hang/
+    SUMS ae1bd82a.
+  - ADVICE to the owner (D-100: advice, not rules): unplug the APC
+    mini or use a self-powered hub until F-575 is fixed (AE +
+    Architect); put the Pi + USBStreamer on a different outlet from
+    the amps (AE). AE recovery order after a USBStreamer drop
+    (recommended procedure): amps off -> unplug the APC mini -> replug
+    the USBStreamer -> the clock-valid read -> PW restart + the F2
+    meter procedure -> the reads -> the ADA8200 on -> amps on.
 
 ## Reserved IDs
 
@@ -3417,6 +3446,8 @@ Next free (v364; supersedes the line above; D-102 filed in this
 version): F-574, US-184, D-103, T66.
 Next free (v366; supersedes the line above; F-574 and D-103 filed in
 this version): F-575, US-184, D-104, T66.
+Next free (v367; supersedes the line above; F-575 filed in this
+version): F-576, US-184, D-104, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -4753,6 +4784,25 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-575** P1 BEFORE ANY GIG, gig-blocking candidate (AE + Architect;
+  owner hardware action): the Pi 5 USB POWER budget. The current PSU
+  negotiated 3 A without USB-PD; usb_max_current_enable = 0, so the
+  USB ports share ~600 mA; the APC mini and then the USBStreamer
+  dropped in normal use (F-373 evidence). Do NOT set
+  usb_max_current_enable = 1 with this supply (Architect: a USB drop
+  would become a Pi brownout). Fix: the official 27 W 5 A USB-PD PSU
+  (then the Architect sets the USB current limit), or the controllers
+  on a self-powered hub. Trigger question (ADA8200 switch / re-sync vs
+  a USB power glitch) open with the owner. Related: F-373, F-543,
+  F-574.
+- **F-373 UPDATE** (v367): real evidence in normal use (above).
+  Self-recovery watchdog design: the AE SIGNS OFF with conditions:
+  close the gate first; ONE USB re-bind + ONE PW restart, no loop; the
+  gate stays closed afterwards (the operator reopens); each attempt
+  logged (US-159 G16 consistent). The AE's proposed web-UI message
+  ("the USB audio device reset and was recovered; check the amps
+  before reopening") is OWNER DECISION PENDING (D-100).
 
 - **F-574** P1 (Architect; worker-10; WS-A gen 2 or backlog; held
   under D-103): PIN the USBStreamer clock selector to INTERNAL at
