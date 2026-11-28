@@ -121,10 +121,11 @@ class Installed(unittest.TestCase):
             ("[Config]", "StartInFullscreen"): "1",
             ("[Library]", "RescanOnStartup"): "0",
         })
-        for grp, k in keys:   # AE 60e81d98 P3
-            self.assertNotRegex(grp + k, r"(?i)vol|gain|master|headphone|eq|crossfader|autodj")
+        for grp, k in keys:   # AE 60e81d98 P3, Architect A3
+            self.assertNotRegex(grp + k, r"(?i)vol|gain|pregain|master|headphone|eq|crossfader|autodj")
 
     def test_seed_db(self):
+        # Architect A4: the seed's schema version == the packaged Mixxx's max revision (a Mixxx bump fails here)
         revs = [int(x.get("version")) for x in ET.parse(ENV("PRESEED_SCHEMA")).getroot().findall("revision")]
         c = sqlite3.connect("file:" + ENV("PRESEED_DB") + "?mode=ro", uri=True)
         self.assertEqual(c.execute("SELECT value FROM settings WHERE name='mixxx.schema.version'").fetchone(), (str(max(revs)),))

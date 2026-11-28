@@ -98,6 +98,9 @@ in
       requires = [ "mixxx-preseed.service" ];
       wants = [ "pipewire.service" "wireplumber.service" "pi4audio-graph-manager.service" ];
       after = [ "mixxx-preseed.service" "pipewire.service" "wireplumber.service" "pi4audio-graph-manager.service" ];
+      # Architect A2: a crash loop (GPU, JACK) ends in a failed unit, not endless restarts.
+      startLimitIntervalSec = 120;
+      startLimitBurst = 3;
       serviceConfig = {
         Type = "simple";
         ExecStartPre = "${waitConvolver}";
