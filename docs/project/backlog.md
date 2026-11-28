@@ -3488,6 +3488,37 @@ priority!"
     push after it; PR #92; F-584 before gigs; F-582; the
     profile-activation owner question; #90's CI = F-580. The amps-on
     state (header) applies. Others as in v375.
+  - v376 PUSHED (CM): 728dad8447d3a950b22bdbbcaad29312258829dc. v377
+    bases on it and consumes PM addendum 186
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v377-add186-20261129.txt,
+    sha256
+    64f3b101af83be680e5f6e05afe15febc995f21b59fc0d114363e6b2cb442f45).
+    Built at MILESTONE: the 1c-dev recovery Pi result + the F-587 /
+    F-579 ruling.
+  - F-587 RULING: the AE rates it GIG-RELEVANT ("the stack must
+    auto-recover after any PW restart, with Mixxx and the bridges
+    coupled to pipewire"). The Architect + AE agree (each in their own
+    message): F-587 ABSORBS F-579; F-587 = P1, GIG-BLOCKING; F-579
+    CLOSED as merged (a sub-item). Recovery ruling 33f4b6e8 (AE
+    co-release 913d4cb7); Architect addendum-1 381c8c0a (restart
+    order: 3 level-bridges -> 2 pcm-bridges -> Mixxx last, wait 60 s);
+    worker-5 amendment 2 (3b97979c) granted.
+  - PI RESULT (1c-dev recovery R0 / R1 / R2; worker-5, SUMS 5786cd3c):
+    PASSED; after restarting Mixxx + the 5 bridges everything runs,
+    Mixxx ERR delta 0: the start-order cause of F-587 CONFIRMED. R0:
+    links stuck in negotiating / init, the convolver suspended with an
+    empty Format. R1 in amendment 1's order (Mixxx first) also passed.
+    The Pi stays on 1db05lbm until the next reboot (default 9v245cbq);
+    grant released. QE: every read after the PW restart and the manual
+    restarts is DIAGNOSIS only, not acceptance evidence for RT1-RT4 or
+    any W / AC item; acceptance needs a fresh boot with no manual
+    step; the restart path gets its own test case later.
+  - OPEN TRACKING (v377; supersedes v376's line): the AE's pre-amps-on
+    reads before the owner plays; F-587 fix (Architect + worker-6 desk
+    diagnosis); F-583 re-test kit r2 (e45046ce) waits for the amps
+    off; ws/A-1c-filters push after it; PR #92; F-584 before gigs;
+    F-582; the profile-activation owner question; #90's CI = F-580.
+    The amps-on state (header) applies. Others as in v376.
 
 ## Reserved IDs
 
@@ -5102,6 +5133,19 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-587 UPDATE (v377; supersedes "P1, the D-103 path" in the entry
+  below):** P1, GIG-BLOCKING; ABSORBS F-579 (Architect + AE agree).
+  ONE fix: every PW client unit (the 5 bridges, signal-gen, Mixxx)
+  coupled to pipewire.service, plus GM linking only once the convolver
+  is configured. Start-order cause confirmed on the Pi (SUMS 5786cd3c,
+  diagnosis only). AE ACCEPTANCE, verbatim: "after an announced PW
+  restart with the amps off, everything is back by itself within 60 s,
+  with the gate closed, gains 0, the meters live and Mixxx ERR 0." QE:
+  acceptance needs a fresh boot with no manual step; the restart path
+  gets its own test case. PM note, not a ruling: the amps-on row 5 /
+  F2 bridge precondition looks covered by the same fix; the row text
+  changes only via the TW in safety.md.
 
 - **F-587** P1, the D-103 path (Architect + AE joint ruling on
   recovery; Architect + worker-6 desk diagnosis): on 1c-dev (1db05lbm,
@@ -18087,6 +18131,11 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-579 CLOSED (v377)** as merged into F-587 (Architect + AE agree):
+  its Mixxx / PW coupling is part of F-587's one fix (P1,
+  gig-blocking). The G16 rule stands: no auto-resume with the gate
+  open.
 
 - **F-588** P3 (worker-6 + Architect): Mixxx's [Library]
   RepairDatabaseOnNextRestart stays 1 after 2 starts on 1c-dev (K2.3
