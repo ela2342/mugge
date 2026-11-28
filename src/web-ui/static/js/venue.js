@@ -215,6 +215,7 @@
             "Venue: " + (currentVenue || "none");
         if (!window.confirm(msg)) return;
 
+        openRefusalShown = false;
         setStatus("gate-status", "Opening gate...", "c-warning");
         var openBtn = document.getElementById("gate-open-btn");
         if (openBtn) openBtn.disabled = true;
@@ -230,6 +231,12 @@
                     gateOpen = true;
                     updateGateUI();
                     setStatus("gate-status", "Gate opened", "c-safe");
+                } else if (OPEN_REFUSED[data.error]) {
+                    // F-439 W8 (UX 428b03d6, fff8391d): keyed on the exact
+                    // code; the button stays usable, no auto-retry.
+                    setStatus("gate-status", OPEN_REFUSED[data.error], "c-danger");
+                    openRefusalShown = true;
+                    if (openBtn) openBtn.disabled = false;
                 } else {
                     setStatus("gate-status", "Error: " + (data.detail || data.error || "unknown"), "c-danger");
                     if (openBtn) openBtn.disabled = false;
@@ -241,7 +248,28 @@
             });
     }
 
+    // F-439 W8a/W8b: Open Gate refused (409) during a mute sweep, or after a
+    // mute that was not verified.  Only these two codes, from this endpoint.
+    var OPEN_REFUSED = {
+        mute_in_progress: "Open Gate refused: a mute is still running. Wait " +
+            "until it finishes, then try again.",
+        mute_unverified: "Open Gate refused: the last mute could not be " +
+            "confirmed, so outputs may still be live. Press MUTE until it " +
+            "succeeds, then open the gate. If MUTE keeps failing, turn the " +
+            "amps and IEM/headphone feeds off."
+    };
+    var openRefusalShown = false;
+
+    // W8: the refusal text stays until the next Open Gate or a good MUTE.
+    document.addEventListener("pi-audio-mute", function (ev) {
+        if (openRefusalShown && ev.detail && ev.detail.ok === true) {
+            openRefusalShown = false;
+            setStatus("gate-status", "", "");
+        }
+    });
+
     function closeGate() {
+        openRefusalShown = false;  // replaced by the Close Gate outcome
         setStatus("gate-status", "Closing gate...", "c-warning");
         var closeBtn = document.getElementById("gate-close-btn");
         if (closeBtn) closeBtn.disabled = true;
@@ -270,7 +298,7 @@
     // F-439 W3 (UX 16265b4e): failure text keyed by the error code.  The
     // button stays usable, because the text says to press it again.
     var CLOSE_RETRY = " Press Close Gate or MUTE again. If it fails again, " +
-        "turn the amps off.";
+        "turn the amps and IEM/headphone feeds off.";
 
     function closeGateFailed(data) {
         var text;

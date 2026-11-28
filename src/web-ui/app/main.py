@@ -426,11 +426,11 @@ async def audio_unmute():
 async def audio_mute_status():
     """Current mute state from a fresh gate reading.
 
-    After a mute that was not verified the state is unknown, whatever GM
-    says (Arch 2aee0f77 R3).
+    During a mute sweep, and after a mute that was not verified, the state
+    is unknown, whatever GM says (Arch 2aee0f77 R3, 7baa0e59 D5).
     """
     gate = await gain_guard.read_gate_state()
-    if gain_guard.mute_unverified():
+    if gain_guard.mute_unverified() or gain_guard.mute_in_progress():
         gate = "unknown"
     return {"is_muted": gate == "closed", "gate": gate}
 

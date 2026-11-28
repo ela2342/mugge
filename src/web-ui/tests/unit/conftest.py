@@ -76,6 +76,6 @@ def client():
 def _clear_mute_latch():
     """A failed mute in one test must not leave the gate "unknown" for the next."""
     from app import gain_guard
-    gain_guard.clear_mute_unverified()
+    gain_guard._reset_for_tests()
     yield
-    gain_guard.clear_mute_unverified()
+    gain_guard._reset_for_tests()

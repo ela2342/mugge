@@ -51,9 +51,10 @@ async def ws_system(
                                     "venue_loaded": False, "state": "closed"}
                 data["gate"].setdefault(
                     "state", "open" if data["gate"].get("gate_open") else "closed")
-                if gain_guard.mute_unverified():
+                if gain_guard.mute_unverified() or gain_guard.mute_in_progress():
                     data["gate"].update(state="unknown", gate_open=False)
                 data["gate"]["mute_unverified"] = gain_guard.mute_unverified()
+                data["gate"]["mute_in_progress"] = gain_guard.mute_in_progress()
                 data["is_muted"] = data["gate"]["state"] == "closed"
                 data["thermal_limiter"] = _thermal_limiter_section(ws.app)
                 await ws.send_text(json.dumps(data))
@@ -93,11 +94,15 @@ def _gate_section(cdsp_col) -> dict:
     verified.  ``gate_open`` is True only for a fresh open reading.
     ``mute_unverified`` is the latch itself, so the banner can tell a
     failed mute from an unreachable GM (UX 16265b4e W2).
+    ``mute_in_progress``: a mute sweep is running (Arch 7baa0e59 D5; the
+    banner shows MUTING, UX 428b03d6 W7).  The latch is set for the whole
+    sweep, so the state is never "closed" before every gain reads 0.
     """
     state = cdsp_col.gate_state() if cdsp_col else "unknown"
     latched = gain_guard.mute_unverified()
-    if latched:
-        state = "unknown"  # a failed mute never reads MUTED (Arch R3)
+    in_progress = gain_guard.mute_in_progress()
+    if latched or in_progress:
+        state = "unknown"  # never MUTED before a verified mute (Arch R3, D5)
     gm_state = cdsp_col.get_gm_state() if cdsp_col else None
     if gm_state:
         return {
@@ -106,9 +111,11 @@ def _gate_section(cdsp_col) -> dict:
             "venue_loaded": gm_state.get("venue_loaded", False),
             "state": state,
             "mute_unverified": latched,
+            "mute_in_progress": in_progress,
         }
     return {"gate_open": False, "venue": None, "venue_loaded": False,
-            "state": state, "mute_unverified": latched}
+            "state": state, "mute_unverified": latched,
+            "mute_in_progress": in_progress}
 
 
 def _build_system_snapshot(app) -> dict:

@@ -24,7 +24,8 @@
     var MUTE_FAILED_TEXT = "Not activated: outputs could not be confirmed " +
         "muted, so the profile was NOT applied. The previous profile is still " +
         "active. Some outputs may already be silent, others may still be " +
-        "live. Press MUTE, then try again. If MUTE fails, turn the amps off.";
+        "live. Press MUTE, then try again. If MUTE fails, turn the amps and " +
+        "IEM/headphone feeds off.";
 
     // Valid values for form selects (must match backend validation).
     var VALID_TYPES = ["bandpass", "horn", "open-baffle", "ported", "sealed", "transmission-line"];

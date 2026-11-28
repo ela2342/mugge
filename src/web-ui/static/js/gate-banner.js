@@ -9,8 +9,15 @@
  * F-439 (UX 16265b4e W1/W2): "No audio output" only for a confirmed
  * closed gate.  After a failed mute (server latch ``gate.mute_unverified``,
  * or a "pi-audio-mute" event with ok false from the MUTE / Close Gate
- * buttons) the banner says MUTE FAILED until a mute succeeds or the gate
- * reads open.  Any other state it cannot confirm reads AUDIO STATE UNKNOWN.
+ * buttons) the banner says MUTE FAILED until a MUTE or Close Gate
+ * succeeds; opening the gate never clears it (UX fff8391d, AE M4).  Any
+ * other state it cannot confirm reads AUDIO STATE UNKNOWN.
+ *
+ * While a mute sweep runs (``gate.mute_in_progress``) the banner reads
+ * MUTING (UX 428b03d6 W7), ahead of every other text.  When the sweep
+ * ends the server's latch decides: MUTE FAILED or the closed text.  A
+ * client-side failure (e.g. its 10 s timeout) during that sweep is then
+ * superseded by the server's outcome, since the sweep it joined is done.
  */
 
 "use strict";
@@ -19,26 +26,33 @@
 
     var TEXT_CLOSED = "AUDIO GATE CLOSED — No audio output";
     var TEXT_MUTE_FAILED = "MUTE FAILED: outputs may still be live. " +
-        "Press MUTE again. If it fails again, turn the amps off.";
+        "Press MUTE again. If it fails again, turn the amps and " +
+        "IEM/headphone feeds off.";
     var TEXT_UNKNOWN = "AUDIO STATE UNKNOWN: outputs may be live. " +
-        "Press MUTE. If that fails, turn the amps off.";
+        "Press MUTE. If that fails, turn the amps and IEM/headphone feeds off.";
+    var TEXT_MUTING = "MUTING: setting all outputs to zero (normally a few " +
+        "seconds). Outputs may still be live. If you still hear the PA, " +
+        "monitors or in-ears, turn the amps and IEM/headphone feeds down " +
+        "or off now.";
 
     var banner = null;
     var gateState = "unknown";   // "open" | "closed" | "unknown"
     var serverLatched = false;   // gate.mute_unverified from /ws/system
     var clientMuteFailed = false; // last MUTE / Close Gate here failed
+    var inProgress = false;      // gate.mute_in_progress from /ws/system
 
     function updateBanner() {
         if (!banner) banner = document.getElementById("gate-banner");
         if (!banner) return;
         var failed = serverLatched || clientMuteFailed;
-        var hidden = gateState === "open" && !failed;
-        var text = failed ? TEXT_MUTE_FAILED :
+        var hidden = gateState === "open" && !failed && !inProgress;
+        var text = inProgress ? TEXT_MUTING :
+            failed ? TEXT_MUTE_FAILED :
             gateState === "closed" ? TEXT_CLOSED : TEXT_UNKNOWN;
         var textEl = banner.querySelector(".gate-banner-text");
         if (textEl) textEl.textContent = text;
         banner.setAttribute("data-banner-state",
-            failed ? "mute_failed" : gateState);
+            inProgress ? "muting" : failed ? "mute_failed" : gateState);
         banner.style.display = hidden ? "none" : "flex";
         document.body.classList.toggle("gate-banner-visible", !hidden);
     }
@@ -70,7 +84,10 @@
             gateState = gate.state === "open" || gate.state === "closed" ?
                 gate.state : "unknown";
             serverLatched = gate.mute_unverified === true;
-            if (gateState === "open" && !serverLatched) clientMuteFailed = false;
+            var nowInProgress = gate.mute_in_progress === true;
+            // The sweep ended: its outcome is the server latch (W7).
+            if (inProgress && !nowInProgress) clientMuteFailed = false;
+            inProgress = nowInProgress;
             updateBanner();
         }
     });

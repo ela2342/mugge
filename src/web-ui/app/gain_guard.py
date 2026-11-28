@@ -22,8 +22,17 @@ MUTE (``mute_all``, F-439 B1, Arch 2aee0f77 + AE e5933338): GM's close
 zeroes only its fixed 8 names, so after the close every ``gain_*`` on
 the convolver (pw-dump plus pw-cli enum-params, addendum e5d95d8b A1) is
 zeroed here and read back with one enum-params call (A2).  Only an
-all-zero read-back with a closed gate is a mute; anything else sets the ``mute_unverified``
-latch, and the status bar shows the gate as unknown, never MUTED.
+all-zero read-back with a closed gate is a mute; anything else leaves the
+``mute_unverified`` latch set, and the status bar shows the gate as
+unknown, never MUTED.
+
+In flight (worker-9 Q1, Arch 7baa0e59 + addendum e0ed61b9, AE 129f8924
+M1-M5): the sweep is ONE module-held task.  Its first step sets the latch
+and its last step sets it from the result, so a sweep that raises or is
+cancelled leaves it set.  Callers await it through ``asyncio.shield``: a
+client that gives up never stops the sweep halfway.  A MUTE during a
+sweep joins it (one zero-writer at a time).  While it runs the gate reads
+unknown, and Open Gate is refused (venue_routes, 409).
 """
 
 from __future__ import annotations
@@ -107,18 +116,28 @@ class MuteResult:
         return {"channels": list(self.channels), "zeroed": list(self.zeroed)}
 
 
-# Set by a mute_all that is not ok; cleared by an ok mute_all or an Open
-# Gate that GM confirms (Arch 2aee0f77 R3).
+# Set at the start of every sweep; cleared ONLY by a sweep that ends ok
+# (Arch 2aee0f77 R3 as amended by e0ed61b9; AE 129f8924 M1).
 _mute_unverified = False
+
+# The one running sweep.  A strong reference: asyncio keeps only weak ones,
+# and a task awaited only through shield() could be collected (Arch D2).
+_sweep_task: Optional[asyncio.Task] = None
 
 
 def mute_unverified() -> bool:
     return _mute_unverified
 
 
-def clear_mute_unverified() -> None:
-    global _mute_unverified
+def mute_in_progress() -> bool:
+    return _sweep_task is not None and not _sweep_task.done()
+
+
+def _reset_for_tests() -> None:
+    """Test isolation only; never called from a route (Arch e0ed61b9 1)."""
+    global _mute_unverified, _sweep_task
     _mute_unverified = False
+    _sweep_task = None
 
 
 async def _discover_gains() -> tuple[Optional[int], list[str], str]:
@@ -185,7 +204,10 @@ async def _mute_all() -> MuteResult:
         for name in names:
             if not (await guarded_set_mult(node_id, name, 0.0)).ok:
                 log.error("Mute: writing %s = 0 failed", name)
-        bad = _verify(names, await pw_helpers.read_gain_mults(node_id))
+        read_back = await pw_helpers.read_gain_mults(node_id)
+        log.info("Mute read-back: %s", "failed" if read_back is None else
+                 ", ".join(f"{n}={v!r}" for n, v in sorted(read_back.items())))
+        bad = _verify(names, read_back)
     zeroed = tuple(n for n in names if n not in bad)
     if bad:
         bad_text = "not confirmed at 0: " + ", ".join(
@@ -200,17 +222,45 @@ async def _mute_all() -> MuteResult:
                       "; ".join(d for d in (close_error, problem) if d))
 
 
+async def _sweep() -> MuteResult:
+    """The sweep task body.  The latch is set first and set from the result
+    last (Arch D1); an exception or a cancel leaves it set (AE M1)."""
+    global _mute_unverified
+    _mute_unverified = True
+    try:
+        result = await _mute_all()
+    except Exception as exc:  # noqa: BLE001 — not verified: latch stays set
+        log.exception("Mute sweep raised; latch stays set")
+        return MuteResult(False, MUTE_UNVERIFIED,
+                          detail=f"sweep: {type(exc).__name__}: {exc}")
+    _mute_unverified = not result.ok
+    if result.ok:
+        log.info("Muted: gate closed, %d gains at 0", len(result.zeroed))
+    else:
+        log.error("Mute not verified (%s): %s", result.error, result.detail)
+    return result
+
+
+def _sweep_done(task: asyncio.Task) -> None:
+    if task.cancelled():
+        log.error("Mute sweep cancelled; latch stays set")
+    elif task.exception() is not None:
+        log.error("Mute sweep failed: %r; latch stays set", task.exception())
+
+
 async def mute_all() -> MuteResult:
     """MUTE: close the gate, zero every gain_* and read them all back.
 
     Every step runs even if an earlier one failed.  The result is ok only
     if the gate closed and the read-back shows every gain_* at exactly 0.
     ``zeroed`` lists the gains confirmed at 0, ``channels`` the others.
+    A call during a running sweep joins it; the sweep runs to the end even
+    if the caller is cancelled (Arch D2/D3).
 
     MOCK_MODE (A5): the mock GM has no PipeWire, so only the gate is
     closed and the latch is left alone.
     """
-    global _mute_unverified
+    global _sweep_task
     from .venue_routes import MOCK_MODE
 
     if MOCK_MODE:
@@ -221,13 +271,12 @@ async def mute_all() -> MuteResult:
                               detail=f"close_gate: {type(exc).__name__}: {exc}")
         return MuteResult(True)
 
-    result = await _mute_all()
-    _mute_unverified = not result.ok
-    if result.ok:
-        log.info("Muted: gate closed, %d gains at 0", len(result.zeroed))
+    if mute_in_progress():
+        log.info("Mute: a sweep is running; joining it")
     else:
-        log.error("Mute not verified (%s): %s", result.error, result.detail)
-    return result
+        _sweep_task = asyncio.get_running_loop().create_task(_sweep())
+        _sweep_task.add_done_callback(_sweep_done)
+    return await asyncio.shield(_sweep_task)
 
 
 async def read_gate_state() -> str:

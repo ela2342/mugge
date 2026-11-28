@@ -30,8 +30,17 @@ Failed mute (UX 16265b4e W1-W4, W4 final 695b493d):
       or after a failed MUTE / Close Gate here; AUDIO STATE UNKNOWN when
       the state cannot be read.
     - MUTE failing (502 by code, or no answer): the button stays MUTE and
-      the banner text stays until an ok mute or an open gate.
+      the banner text stays until an ok MUTE or Close Gate; opening the
+      gate never clears it (UX fff8391d, AE M4).
     - Close Gate and profile activation failures: their texts by code.
+
+Mute in flight (UX 428b03d6 W7-W9 + fff8391d; Arch 7baa0e59 D5):
+    - while ``gate.mute_in_progress`` the banner reads MUTING, ahead of
+      MUTE FAILED and never "No audio output"; when the sweep ends the
+      server latch decides.
+    - Open Gate refused with 409 mute_in_progress / mute_unverified: the
+      W8a / W8b text in gate-status, never the Close Gate (W3) text.
+    - W9: every amps-off text names the IEM/headphone feeds.
 
 These pages check uncaught page errors, not console errors: Chromium logs
 every 4xx/5xx fetch as a console error, and those responses are the point.
@@ -67,10 +76,12 @@ GAIN_NODES = (
 PROBE_GAIN = "gain_left_hp"
 PROBE_MULT = 0.05
 
-# Rewrites gate.state / gate.gate_open / gate.mute_unverified in every
-# /ws/system frame.
+# Rewrites gate.state / gate.gate_open / gate.mute_unverified /
+# gate.mute_in_progress in every /ws/system frame, from
+# window.__gateOverride (a test may change it between frames).
 WS_GATE_OVERRIDE = """
-(state, latched) => {
+(state, latched, inProgress) => {
+    window.__gateOverride = {state, latched, inProgress};
     const desc = Object.getOwnPropertyDescriptor(WebSocket.prototype, "onmessage");
     Object.defineProperty(WebSocket.prototype, "onmessage", {
         configurable: true,
@@ -83,10 +94,12 @@ WS_GATE_OVERRIDE = """
             desc.set.call(this, function (ev) {
                 let data;
                 try { data = JSON.parse(ev.data); } catch (e) { return fn.call(this, ev); }
+                const o = window.__gateOverride;
                 if (data && data.gate) {
-                    data.gate.state = state;
-                    data.gate.gate_open = state === "open";
-                    data.gate.mute_unverified = latched;
+                    data.gate.state = o.state;
+                    data.gate.gate_open = o.state === "open";
+                    data.gate.mute_unverified = o.latched;
+                    data.gate.mute_in_progress = o.inProgress;
                 }
                 return fn.call(this, new MessageEvent("message",
                     { data: JSON.stringify(data) }));
@@ -141,13 +154,14 @@ def open_page(browser, mock_server):
     contexts = []
     page_errors = []
 
-    def _open(gate_state=None, measuring=False, latched=False):
+    def _open(gate_state=None, measuring=False, latched=False,
+              in_progress=False):
         context = browser.new_context()
         contexts.append(context)
         if gate_state is not None:
             context.add_init_script(
                 script=f"({WS_GATE_OVERRIDE})({json.dumps(gate_state)}, "
-                       f"{json.dumps(latched)});")
+                       f"{json.dumps(latched)}, {json.dumps(in_progress)});")
         if measuring:
             context.add_init_script(script=f"({WS_MEASURING_OVERRIDE})();")
         pg = context.new_page()
@@ -368,17 +382,29 @@ class TestGainApplyRefused:
 # ---------------------------------------------------------------------------
 
 BANNER_CLOSED = "AUDIO GATE CLOSED — No audio output"
+AMPS_OFF = "turn the amps and IEM/headphone feeds off"  # W9
 BANNER_MUTE_FAILED = ("MUTE FAILED: outputs may still be live. Press MUTE "
-                      "again. If it fails again, turn the amps off.")
+                      "again. If it fails again, " + AMPS_OFF + ".")
 BANNER_UNKNOWN = ("AUDIO STATE UNKNOWN: outputs may be live. Press MUTE. If "
-                  "that fails, turn the amps off.")
-CLOSE_RETRY = (" Press Close Gate or MUTE again. If it fails again, turn the "
-               "amps off.")
+                  "that fails, " + AMPS_OFF + ".")
+BANNER_MUTING = (  # W7
+    "MUTING: setting all outputs to zero (normally a few seconds). Outputs "
+    "may still be live. If you still hear the PA, monitors or in-ears, turn "
+    "the amps and IEM/headphone feeds down or off now.")
+CLOSE_RETRY = (" Press Close Gate or MUTE again. If it fails again, "
+               + AMPS_OFF + ".")
 ACTIVATE_MUTE_FAILED = (
     "Not activated: outputs could not be confirmed muted, so the profile was "
     "NOT applied. The previous profile is still active. Some outputs may "
     "already be silent, others may still be live. Press MUTE, then try "
-    "again. If MUTE fails, turn the amps off.")
+    "again. If MUTE fails, " + AMPS_OFF + ".")
+OPEN_REFUSED_IN_PROGRESS = (  # W8a
+    "Open Gate refused: a mute is still running. Wait until it finishes, "
+    "then try again.")
+OPEN_REFUSED_UNVERIFIED = (  # W8b
+    "Open Gate refused: the last mute could not be confirmed, so outputs may "
+    "still be live. Press MUTE until it succeeds, then open the gate. If MUTE "
+    "keeps failing, " + AMPS_OFF + ".")
 
 
 def _banner(pg):
@@ -436,7 +462,7 @@ def _fail_mute(pg, how):
 
 class TestPanicMuteFails:
     """W1: the button stays MUTE and the banner says MUTE FAILED until a
-    mute succeeds or the gate reads open."""
+    MUTE succeeds; a gate that reads open does not clear it (fff8391d)."""
 
     @pytest.mark.parametrize("how", ["close_gate_failed", "mute_unverified",
                                      "network"])
@@ -464,12 +490,15 @@ class TestPanicMuteFails:
         expect(_banner(pg)).not_to_have_text(BANNER_MUTE_FAILED,
                                              timeout=UI_TIMEOUT_MS)
 
-    def test_gate_open_clears_mute_failed(self, open_page):
+    def test_gate_open_does_not_clear_mute_failed(self, open_page):
+        """Inverted (UX fff8391d point 1): opening never clears MUTE FAILED."""
         pg = open_page("open")
         _fail_mute(pg, "close_gate_failed")
         _panic(pg).click()
-        # The next frame reads open with no latch: the banner goes away.
-        expect(pg.locator("#gate-banner")).to_be_hidden(timeout=UI_TIMEOUT_MS)
+        expect(_banner(pg)).to_have_text(BANNER_MUTE_FAILED, timeout=UI_TIMEOUT_MS)
+        pg.wait_for_timeout(2_500)  # frames that read open with no latch
+        expect(_banner(pg)).to_have_text(BANNER_MUTE_FAILED)
+        expect(pg.locator("#gate-banner")).to_be_visible()
 
 
 def _config_with_gate_open(pg):
@@ -533,3 +562,89 @@ class TestActivationMuteFails:
         status = pg.locator("#spk-detail-status")
         expect(status).to_have_text(ACTIVATE_MUTE_FAILED, timeout=UI_TIMEOUT_MS)
         expect(status).to_have_class(re.compile(r"\bc-danger\b"))
+
+
+# ---------------------------------------------------------------------------
+# Mute in flight (UX 428b03d6 W7/W8, fff8391d; Arch 7baa0e59 D5, e0ed61b9)
+# ---------------------------------------------------------------------------
+
+def _set_gate(pg, state, latched, in_progress):
+    pg.evaluate("o => { window.__gateOverride = o; }",
+                {"state": state, "latched": latched, "inProgress": in_progress})
+
+
+class TestMuteInFlightBanner:
+    """W7: MUTING while the sweep runs; then MUTE FAILED or the closed text."""
+
+    def test_in_progress_reads_muting(self, open_page):
+        # During a sweep the server sets the latch too (Arch D1): W7 wins.
+        pg = open_page("unknown", latched=True, in_progress=True)
+        banner = _banner(pg)
+        expect(banner).to_have_text(BANNER_MUTING, timeout=UI_TIMEOUT_MS)
+        expect(banner).not_to_contain_text("MUTE FAILED")
+        expect(banner).not_to_contain_text("No audio output")
+        expect(pg.locator("#gate-banner")).to_be_visible()
+        expect(pg.locator("#gate-banner")).to_have_attribute(
+            "data-banner-state", "muting")
+        expect(_panic(pg)).to_have_text("MUTE")
+
+    @pytest.mark.parametrize("ok", [True, False], ids=["ok", "failed"])
+    def test_sweep_end_follows_the_server(self, open_page, ok):
+        pg = open_page("unknown", latched=True, in_progress=True)
+        expect(_banner(pg)).to_have_text(BANNER_MUTING, timeout=UI_TIMEOUT_MS)
+        _set_gate(pg, "closed" if ok else "unknown", not ok, False)
+        expect(_banner(pg)).to_have_text(
+            BANNER_CLOSED if ok else BANNER_MUTE_FAILED, timeout=UI_TIMEOUT_MS)
+
+    def test_client_timeout_during_sweep_then_ok(self, open_page):
+        """The client's MUTE fails (e.g. its 10 s timeout) while the server
+        still sweeps: W7 shows, and the sweep's ok outcome then wins."""
+        pg = open_page("unknown", latched=True, in_progress=True)
+        _fail_mute(pg, "network")
+        _panic(pg).click()
+        pg.wait_for_timeout(1_500)
+        expect(_banner(pg)).to_have_text(BANNER_MUTING)
+        _set_gate(pg, "closed", False, False)
+        expect(_banner(pg)).to_have_text(BANNER_CLOSED, timeout=UI_TIMEOUT_MS)
+
+
+def _config_with_gate_closed(pg):
+    _route_json(pg, "**/api/v1/venue/current", 200, {
+        "venue": "test", "gate_open": False, "has_pending_gains": False})
+    pg.on("dialog", lambda d: d.accept())
+    pg.locator('.nav-tab[data-view="config"]').click()
+    expect(pg.locator("#gate-open-btn")).to_be_enabled(timeout=UI_TIMEOUT_MS)
+
+
+class TestOpenGateRefused:
+    """W8a/W8b: 409 by exact code, c-danger, button stays usable."""
+
+    @pytest.mark.parametrize("code,text", [
+        ("mute_in_progress", OPEN_REFUSED_IN_PROGRESS),
+        ("mute_unverified", OPEN_REFUSED_UNVERIFIED),
+    ])
+    def test_refusal_text(self, open_page, code, text):
+        pg = open_page("unknown", latched=True)
+        _config_with_gate_closed(pg)
+        _route_json(pg, "**/api/v1/venue/gate/open", 409,
+                    {"ok": False, "error": code, "detail": "x"})
+        pg.locator("#gate-open-btn").click()
+        status = pg.locator("#gate-status")
+        expect(status).to_have_text(text, timeout=UI_TIMEOUT_MS)
+        expect(status).to_have_class(re.compile(r"\bc-danger\b"))
+        expect(status).not_to_contain_text("Close Gate FAILED")  # never W3
+        expect(pg.locator("#gate-open-btn")).to_be_enabled()
+        expect(pg.locator("#gate-indicator")).to_have_text("CLOSED")
+
+    def test_refusal_cleared_by_an_ok_mute(self, open_page):
+        pg = open_page("unknown", latched=True)
+        _config_with_gate_closed(pg)
+        _route_json(pg, "**/api/v1/venue/gate/open", 409,
+                    {"ok": False, "error": "mute_unverified", "detail": "x"})
+        pg.locator("#gate-open-btn").click()
+        expect(pg.locator("#gate-status")).to_have_text(
+            OPEN_REFUSED_UNVERIFIED, timeout=UI_TIMEOUT_MS)
+        _route_json(pg, "**/api/v1/audio/mute", 200,
+                    {"ok": True, "gate_open": False, "zeroed": GAIN_NODES})
+        _panic(pg).click()
+        expect(pg.locator("#gate-status")).to_have_text("", timeout=UI_TIMEOUT_MS)
