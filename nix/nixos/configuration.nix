@@ -12,7 +12,7 @@
 # pi4audio-packages is passed via specialArgs from flake.nix — it contains
 # the Nix-built packages for our custom Rust services (graph-manager,
 # level-bridge, pcm-bridge, signal-gen).
-{ config, lib, pkgs, pi4audio-packages, pwUnstablePkg, audioPins, ... }:
+{ config, lib, pkgs, pi4audio-packages, pwUnstablePkg, ... }:
 
 {
   imports = [
@@ -92,8 +92,8 @@
     });
 
     # PipeWire 1.6.12 (US-128, F-554): source (audio-pins.nix) + recipe/patches
-    # from nixpkgs-pw (pwUnstablePkg, flake.nix mkPipewire), build deps from
-    # nixos-25.11, plus the US-112 convolver-reload patch. Bluetooth and
+    # from nixos-26.11 (pwUnstablePkg, flake.nix mkPipewire; the name is
+    # historical), plus the US-112 convolver-reload patch. Bluetooth and
     # libcamera off. The same builder gives the Rust services their libpipewire.
     pipewire = import ../pkgs/pipewire-system.nix {
       inherit (prev) lib;
@@ -101,13 +101,9 @@
       recipe = pwUnstablePkg;
     };
 
-    # WirePlumber 0.5.19 (F-554, audio-pins.nix): only the source moves. The
-    # 25.11 recipe and build deps stay (meson 1.9.1, glib 2.86, Lua 5.4.7; 0.5.19
-    # needs meson >= 0.59, glib >= 2.68, Lua 5.3-5.5, libpipewire >= 1.0.2);
-    # the meson flags are the same as nixpkgs-pw's 0.5.19 recipe. Built against
-    # the PipeWire above.
-    wireplumber = prev.wireplumber.overrideAttrs
-      (audioPins.pinSrc prev.fetchFromGitLab "wireplumber" audioPins.wireplumber);
+    # WS-B: WirePlumber 0.5.19 is nixos-26.11's own package (no override; the
+    # same version and hash as audio-pins.nix); it builds against the PipeWire
+    # above via final.pipewire.
   })];
 
   # Allow specific unfree packages (Reaper DAW)

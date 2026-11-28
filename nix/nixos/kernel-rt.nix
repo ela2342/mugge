@@ -1,8 +1,16 @@
 # kernel-rt.nix — PREEMPT_RT kernel for the Pi 4 Audio Workstation (Phase 5)
 #
-# Overrides the stock RPi 4 kernel (linuxPackages_rpi4) with
-# CONFIG_PREEMPT_RT=y via structuredExtraConfig, and pins the source
-# to RPi fork 6.12.62 which includes the V3D ABBA deadlock fix.
+# WS-B (nixos-26.11): nixpkgs 26.11 removed linux_rpi1..4 ("use
+# nixos-hardware"). The RT kernel is now built from nixos-hardware's
+# raspberry-pi/common/kernel.nix (RPi tag stable_20261103 = 6.18.60, the
+# kernel nixos-hardware provides; RPi's default branch is rpi-6.18.y),
+# with rpiVersion 4 (bcm2711_defconfig, 4K pages, as before) and OUR
+# PREEMPT_RT + strip config through its argsOverride. Team-lead ruling
+# 2026-11-28: the latest RPi kernel with PREEMPT_RT, no 6.12.62 pin.
+#
+# History: before WS-B this overrode nixpkgs' linuxPackages_rpi4 with
+# CONFIG_PREEMPT_RT=y and pinned RPi fork 6.12.62 (the V3D ABBA deadlock
+# fix, D-022, is in every RPi kernel since 2025-10-28, so also in 6.18).
 #
 # PREEMPT_RT was merged into mainline Linux 6.12-rc1 and is available
 # as a Kconfig choice in the RPi fork (rpi-6.12.y). No external RT
@@ -49,10 +57,13 @@
 #
 #         The bcm2711_defconfig base already provides most Pi 4 support.
 #         structuredExtraConfig overrides common-config via lib.mkForce.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, ... }@args:
 
 let
   board = config.mugge.board;
+  # The nixos-hardware flake input (sharedSpecialArgs). Only the "rt"
+  # variant needs it; the bootstrap config has no specialArgs.
+  nixosHardware = args.nixosHardware or (throw "kernel-rt.nix: the rt variant needs specialArgs.nixosHardware");
 
   # NVMe over Fabrics (TCP, FC, target) is stripped on every board.
   # NVME_TCP_TLS and NVME_TARGET_TCP_TLS select TLS, which conflicts with
@@ -73,26 +84,14 @@ let
     NVME_HWMON = lib.mkForce no;
   };
 
-  # Pin RPi kernel source to 6.12.62 from RPi-Distro packaging.
-  # This is the same commit used by nixpkgs' linux-rpi.nix and matches
-  # the Debian RPi OS kernel that has been validated on our Pi.
-  # The V3D fix (09fb2c6f4093) was merged to the RPi fork on 2025-10-28,
-  # well before this release.
-  rpiKernelSrc = pkgs.fetchFromGitHub {
-    owner = "raspberrypi";
-    repo = "linux";
-    rev = "a1073743767f9e7fdc7017ababd2a07ea0c97c1c";
-    hash = "sha256-jcSzPoCCnmZU1GDBUWAljIUjZRzbfdh2aQB9/GOc5mQ=";
-  };
-
   linuxPackages_rpi4_rt = pkgs.linuxPackagesFor (
-    pkgs.linuxKernel.kernels.linux_rpi4.override {
+    pkgs.callPackage "${nixosHardware}/raspberry-pi/common/kernel.nix" {
+      rpiVersion = 4;
       argsOverride = {
-        # Pin to 6.12.62 source (includes V3D fix, D-022)
-        version = "6.12.62-1+rpt1";
-        modDirVersion = "6.12.62";
-        src = rpiKernelSrc;
-
+        # nixos-hardware sets ignoreConfigErrors = true. For OUR build a
+        # Kconfig answer that does not stick (e.g. PREEMPT_RT dropped by a
+        # dependency) must FAIL the build, not pass silently (D-013).
+        ignoreConfigErrors = false;
         structuredExtraConfig = (with lib.kernel; {
 
           # =============================================================

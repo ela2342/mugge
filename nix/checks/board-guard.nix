@@ -191,7 +191,9 @@ let
 
   # Real kernel attributes, not only our option (eval-only: no build).
   kernel = c: c.boot.kernelPackages.kernel;
-  isRtKernel = c: (kernel c).modDirVersion == "6.12.62"
+  # WS-B: nixos-hardware raspberry-pi/common/kernel.nix (RPi stable_20261103).
+  rtKernelVersion = "6.18.60";
+  isRtKernel = c: (kernel c).modDirVersion == rtKernelVersion
     && ((kernel c).structuredExtraConfig.PREEMPT_RT.tristate or null) == "y";
 
   # Evaluated kernel config value: unwraps lib.mkForce and reads the
@@ -598,7 +600,7 @@ let
       { name = "no Mixxx autostart on the Pi 4 (US-183 is Pi 5 only)"; ok = !c.mugge.dj.autostart.enable && noMixxxAutostart c; }
       { name = "no mugge.pi5 options (GL tools option is pi5 only, 6f394d52)"; ok = !(c.mugge ? pi5); }
       { name = "PREEMPT_RT kernel variant"; ok = c.mugge.board.kernel.variant == "rt"; }
-      { name = "kernel 6.12.62 with PREEMPT_RT=y"; ok = isRtKernel c; }
+      { name = "kernel ${rtKernelVersion} with PREEMPT_RT=y (nixos-hardware RPi kernel, WS-B)"; ok = isRtKernel c; }
       { name = "NVMe stripped (US-114)"; ok = !c.mugge.board.kernel.keepNvme && kconf c "BLK_DEV_NVME" == "n"; }
       { name = "NVMe-oF stripped (F-366)"; ok = nvmeFabricsStripped c; }
       { name = "U-Boot/extlinux boot"; ok = c.boot.loader.generic-extlinux-compatible.enable; }
@@ -671,7 +673,7 @@ let
   pi5Full = conf:
     let c = cfg conf; off = glOff conf; in map (a: check conf a.name a.ok) (pi5Common conf c ++ [
       { name = "PREEMPT_RT kernel variant"; ok = c.mugge.board.kernel.variant == "rt"; }
-      { name = "kernel 6.12.62 with PREEMPT_RT=y"; ok = isRtKernel c; }
+      { name = "kernel ${rtKernelVersion} with PREEMPT_RT=y (nixos-hardware RPi kernel, WS-B)"; ok = isRtKernel c; }
       { name = "NVMe-oF stripped (F-366)"; ok = nvmeFabricsStripped c; }
       { name = "local NVMe not stripped"; ok = kconf c "BLK_DEV_NVME" == null; }
       { name = "bootstrap.minimal unset"; ok = !c.mugge.bootstrap.minimal; }
