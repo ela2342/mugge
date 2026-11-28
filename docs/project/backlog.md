@@ -3110,6 +3110,24 @@ priority!"
     F-570, D-098 443-only, the D-090 / D-093 / D-094 Mixxx keys, F-564
     automount (U1-U6), the D-102 per-speaker limiter, F-571 rename
     last. Others as in v363.
+  - v364 PUSHED (CM): 31db48ab2994e112be0a26cfe7ccdb143116bf9e. v365
+    bases on it and consumes PM addendum 174
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v365-add174-20261128.txt,
+    sha256
+    8b8abed3584652e99c863b8a267615cf9a8893a6366f50ba1338d43e315ab97f).
+    Built at MILESTONE: #91 merged.
+  - MERGED: #91 (worker-9 CI speed-up; D-089 point 4) -> main
+    bc961c669d70b617b8adab05d31e1459c63d48d3 (7/7 at d2e55264,
+    reconfirmed at 4806dd5a + 7a9ead5b; CI run 46183241696 green in
+    ~26 min, was ~43; workflow + docs only, so D-089-exempt from the
+    Pi check list; the required check stays ci-gate). D-089 point 4
+    DONE; worker-9's tasks (the CI speed-up, the F-439 on-Pi
+    read-back) DONE.
+  - OPEN TRACKING (v365; supersedes v364's line): open PRs: #90 (WS-A;
+    head ebecda8a = 1b; needs a main update before its review round)
+    and WS-B (not a PR yet). worker-10 acked limiter r4 (6edb243d) for
+    WS-A gen 2 after the 1b reads; W-2 (idle thermal) running. Others
+    as in v364.
 
 ## Reserved IDs
 
