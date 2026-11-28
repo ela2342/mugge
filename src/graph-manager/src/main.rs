@@ -430,21 +430,34 @@ fn run_pipewire(
     // F-127: reduced from 1s to 5s. F-549 R2: 5s -> 30s (GRAPH_INFO_INTERVAL).
     // The 5-s pw-dump starved PipeWire's driver wakeup (Architect root cause
     // 35f8285f); GM records the quantum it sets itself (record_force_quantum).
+    // The timer ticks every GRAPH_INFO_TICK (5 s) but polls only while the
+    // cache has no sample rate yet (start-up) and then every
+    // GRAPH_INFO_INTERVAL (30 s): see graph_info_poll_due().
     let _graph_info_timer = mainloop.loop_().add_timer({
         let graph_info_cache = graph_info_cache.clone();
         let graph = graph.clone();
+        let tick = std::cell::Cell::new(0u64);
         move |_expirations| {
-            update_graph_info_cache(&graph_info_cache, &graph);
+            let n = tick.get();
+            tick.set(n.wrapping_add(1));
+            let have_rate = graph_info_cache.borrow().sample_rate > 0;
+            if graph_info_poll_due(n, have_rate) {
+                update_graph_info_cache(&graph_info_cache, &graph);
+            }
         }
     });
     _graph_info_timer
         .update_timer(
-            Some(GRAPH_INFO_INTERVAL),
-            Some(GRAPH_INFO_INTERVAL),
+            Some(GRAPH_INFO_TICK),
+            Some(GRAPH_INFO_TICK),
         )
         .into_result()
         .expect("Failed to arm graph info timer");
-    info!("Graph info timer armed ({}s polling)", GRAPH_INFO_INTERVAL.as_secs());
+    info!(
+        "Graph info timer armed ({}s polling, {}s until the sample rate is known)",
+        GRAPH_INFO_INTERVAL.as_secs(),
+        GRAPH_INFO_TICK.as_secs()
+    );
 
     info!("PipeWire main loop starting");
     mainloop.run();
@@ -1169,6 +1182,25 @@ fn quantum_for_mode(mode: Mode) -> u32 {
 #[cfg(any(feature = "pipewire-backend", test))]
 const GRAPH_INFO_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// F-549 R2: the graph-info timer's tick. While the cache has no sample rate
+/// (start-up, PipeWire not settled) GM polls on every tick, as before R2;
+/// once it has one, only every GRAPH_INFO_INTERVAL.
+#[cfg(any(feature = "pipewire-backend", test))]
+const GRAPH_INFO_TICK: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Start-up fast polls are capped (12 ticks = the first minute), so a
+/// PipeWire that never reports a rate cannot bring back a 5-s pw-dump grid.
+#[cfg(any(feature = "pipewire-backend", test))]
+const GRAPH_INFO_STARTUP_TICKS: u64 = 12;
+
+/// Whether tick number `tick` (0 = the first, 5 s after start) runs the
+/// pw-metadata + pw-dump poll.
+#[cfg(any(feature = "pipewire-backend", test))]
+fn graph_info_poll_due(tick: u64, have_rate: bool) -> bool {
+    let every = (GRAPH_INFO_INTERVAL.as_secs() / GRAPH_INFO_TICK.as_secs()).max(1);
+    (!have_rate && tick < GRAPH_INFO_STARTUP_TICKS) || tick % every == 0
+}
+
 /// Update the cached PipeWire graph info (quantum, sample rate, xruns).
 ///
 /// Runs `pw-metadata -n settings` to read quantum/force-quantum/sample-rate,
@@ -1428,6 +1460,31 @@ mod tests {
     #[test]
     fn graph_info_poll_is_at_least_30s() {
         assert!(GRAPH_INFO_INTERVAL >= std::time::Duration::from_secs(30));
+    }
+
+    // Start-up: poll every tick until the cache has a sample rate (the RPC
+    // must report it early); afterwards only every 30 s (6 ticks of 5 s).
+    #[test]
+    fn graph_info_polls_every_tick_until_rate_known() {
+        for t in 0..GRAPH_INFO_STARTUP_TICKS {
+            assert!(graph_info_poll_due(t, false), "tick {}", t);
+        }
+    }
+
+    // No rate after the first minute: back to every 30 s, never a 5-s grid.
+    #[test]
+    fn graph_info_startup_fast_polls_are_capped() {
+        let due: Vec<u64> = (GRAPH_INFO_STARTUP_TICKS..30)
+            .filter(|&t| graph_info_poll_due(t, false))
+            .collect();
+        assert_eq!(due, vec![12, 18, 24]);
+    }
+
+    #[test]
+    fn graph_info_polls_every_30s_once_rate_known() {
+        let due: Vec<u64> = (0..20).filter(|&t| graph_info_poll_due(t, true)).collect();
+        assert_eq!(due, vec![0, 6, 12, 18]);
+        assert_eq!(GRAPH_INFO_TICK.as_secs() * 6, GRAPH_INFO_INTERVAL.as_secs());
     }
 
     #[test]

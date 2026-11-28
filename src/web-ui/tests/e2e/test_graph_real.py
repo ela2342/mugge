@@ -195,6 +195,24 @@ def _classifiable_nodes(topo: dict) -> list[dict]:
             if _classify_node(n) in _RENDERED_CLASSES]
 
 
+def _renderable_external_links(topo: dict) -> int:
+    """Count the external links graph.js can draw.
+
+    Both endpoints must be rendered nodes, AND the output side must not be
+    a hardware sink ("output" class): graph.js draws output nodes with input
+    ports only, so a sink-monitor tap (e.g. F-551's USBStreamer
+    monitor_AUXn -> pcm-bridge capture-usb, made by GM) has no port to
+    start from and is not drawn.
+    """
+    by_id = {n["id"]: n for n in _classifiable_nodes(topo)}
+    return sum(
+        1 for lk in topo.get("links", [])
+        if lk.get("output_node") in by_id
+        and lk.get("input_node") in by_id
+        and _classify_node(by_id[lk["output_node"]]) != "output"
+    )
+
+
 def _get_svg_node_count(page) -> int:
     return page.evaluate(
         "document.querySelectorAll('#gv-svg .gv-node').length")
@@ -365,12 +383,7 @@ class TestConvolverInternalExpansion:
         # rendered node.  Links to nodes classified as "other" or "skip"
         # are silently dropped (resolveOutputPort/resolveInputPort return
         # null).  Count only "renderable" external links.
-        rendered_ids = {n["id"] for n in _classifiable_nodes(topo)}
-        renderable_external = sum(
-            1 for lk in topo.get("links", [])
-            if lk.get("output_node") in rendered_ids
-            and lk.get("input_node") in rendered_ids
-        )
+        renderable_external = _renderable_external_links(topo)
 
         svg_total_links = _get_svg_link_count(demo_page)
 
@@ -405,12 +418,7 @@ class TestLinkCountCorrelation:
 
         # Only count external links where both endpoints are on rendered
         # nodes — graph.js drops links to "other"/"skip" nodes.
-        rendered_ids = {n["id"] for n in _classifiable_nodes(topo)}
-        renderable_external = sum(
-            1 for lk in topo.get("links", [])
-            if lk.get("output_node") in rendered_ids
-            and lk.get("input_node") in rendered_ids
-        )
+        renderable_external = _renderable_external_links(topo)
 
         # Count internal links from convolver expansion
         api_internal_links = 0
