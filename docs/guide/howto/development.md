@@ -581,16 +581,16 @@ CI runs these jobs:
 | docs | `docs/**`, `**/*.md`, `.claude/**` |
 
 - platform changed: every suite runs.
-- `checks`: webui, gm, bridges or other.
+- `checks`: webui, gm, bridges, rc or other.
 - `unit`: webui, gm, bridges, rc or other.
 - `bridges`: bridges.
-- `browser` and `e2e`: webui, gm, bridges or other. The local-demo stack and the E2E runner live in `scripts/` and `tests/`.
+- `browser` and `e2e`: webui, gm, bridges, rc or other. The local-demo stack and the E2E runner live in `scripts/` and `tests/`, and the web UI app bundles the room-correction code and runs it (filter-chain conf generation, measurement, filter deploy).
 - Docs-only PRs select no suite: only `nixos-eval` and `ci-gate` run.
 
 **Manual runs.** `workflow_dispatch` with `full: true` (the default) runs every suite whatever changed. `run_e2e: false` leaves E2E out.
 
-T3 (aarch64 SD card image build) has been removed from PR CI and will move to
-a separate tag-triggered release workflow.
+T3 (the SD image build) runs only in `release.yml`, for releases (tag `v*` or
+manual; owner 2026-11-28: T3 for releases only).
 
 Nix store caching uses `cachix/cachix-action@v17` with the `mugge` cache.
 

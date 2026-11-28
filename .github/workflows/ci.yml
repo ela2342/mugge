@@ -28,13 +28,18 @@
 #   docs     = docs/**, **/*.md, .claude/**   (docs-only: T0 only, as before)
 #
 #   platform changed -> every suite.
-#   checks:  platform | webui | gm | bridges | other
+#   checks:  platform | webui | gm | bridges | rc | other
 #   unit:    platform | webui | gm | bridges | rc | other
 #   bridges: platform | bridges
-#   browser, e2e: platform | webui | gm | bridges | other
-#     ("other" is in the browser/e2e rule because the local-demo stack and the
-#     E2E runner live in scripts/ and tests/: local-demo.sh, test-e2e.sh,
-#     tests/service-integration, tests/e2e-harness.)
+#   browser: platform | webui | gm | bridges | rc | other
+#   e2e:     platform | webui | gm | bridges | rc | other
+#     ("other" is in these rules because the local-demo stack and the E2E
+#     runner live in scripts/ and tests/: local-demo.sh, test-e2e.sh,
+#     tests/service-integration, tests/e2e-harness.  "rc" is in them because
+#     the web UI app bundles room-correction (nix/nixos/services/web-ui.nix)
+#     and its routes import room_correction.pw_config_generator at runtime;
+#     the measurement and filter-deploy path runs it in that stack:
+#     test_filter_deploy_e2e, F-383.)
 #
 # T3 (SD card image build) is not in PR CI: it runs in the tag-triggered
 # release workflow.
@@ -173,14 +178,13 @@ jobs:
 
           any() { for v in "$@"; do t "$v" && return 0; done; return 1; }
           suites=()
-          if any "$platform" "$WEBUI" "$GM" "$BRIDGES" "$OTHER"; then suites+=(checks); fi
+          if any "$platform" "$WEBUI" "$GM" "$BRIDGES" "$RC" "$OTHER"; then suites+=(checks); fi
           if any "$platform" "$WEBUI" "$GM" "$BRIDGES" "$RC" "$OTHER"; then suites+=(unit); fi
           if any "$platform" "$BRIDGES"; then suites+=(bridges); fi
-          if any "$platform" "$WEBUI" "$GM" "$BRIDGES" "$OTHER"; then
-            suites+=(browser)
-            if [ "$EVENT" != "workflow_dispatch" ] || [ "$RUN_E2E" != "false" ]; then
-              suites+=(e2e)
-            fi
+          if any "$platform" "$WEBUI" "$GM" "$BRIDGES" "$RC" "$OTHER"; then suites+=(browser); fi
+          if any "$platform" "$WEBUI" "$GM" "$BRIDGES" "$RC" "$OTHER" \
+             && { [ "$EVENT" != "workflow_dispatch" ] || [ "$RUN_E2E" != "false" ]; }; then
+            suites+=(e2e)
           fi
 
           json=$(printf '%s\n' "${suites[@]}" | jq -R . | jq -sc 'map(select(. != ""))')
