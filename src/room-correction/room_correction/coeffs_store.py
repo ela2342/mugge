@@ -343,6 +343,17 @@ def delays_from_profile(profile: dict) -> dict[str, float]:
     return out
 
 
+def identity_review_hook(profile: dict, identities: dict) -> None:
+    """F-348 r2 §3 C1: the identity-review refusal (only shipped / AE-reviewed
+    speaker identities) is OUT until the owner decides (D-100). A no-op that
+    accepts every identity.
+
+    TODO(D-100): if the owner decides for it, raise StoreError here for an
+    identity that is not shipped or AE-reviewed.
+    """
+    return None
+
+
 def records_for(files: dict[str, str], profile_name: str, profile: dict, identities: dict,
                 hw_dir: pathlib.Path, handed_limiter: dict | None = None) -> dict[str, bytes]:
     """F-348 C1: the generation's limiter.json RECOMPUTED by limiter_ceilings
@@ -350,6 +361,7 @@ def records_for(files: dict[str, str], profile_name: str, profile: dict, identit
     delays.json (C5). A handed-in record that differs is refused: the store
     never trusts it."""
     from limiter_ceilings import profile_record
+    identity_review_hook(profile, identities)
     rec = profile_record(profile_name, profile, identities, pathlib.Path(hw_dir),
                          {n: files[n] for n, *_ in SLOTS})
     if handed_limiter is not None and handed_limiter != rec:
