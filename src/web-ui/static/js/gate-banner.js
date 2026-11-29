@@ -22,8 +22,10 @@
  * F-609 (UX r1 0fa7ae34): a confirmed closed gate reads "MUTED". F-320 E
  * c2 (UX partC r2 (b)): when GM finds a gain above 0 while muted and sets
  * it back to 0, a notice under the banner says so until it is clicked.
- * It keys on GM's ``gate.rezero`` ({at_ms, channels}), never on text; a
- * new re-zero (a new at_ms) shows it again.
+ * It keys on GM's machine-readable fields (Arch OK), never on the
+ * close_reason text: ``gate.close_reason_code`` "rezero",
+ * ``close_reason_channels`` and ``close_reason_at_ms``. A new re-zero (a
+ * new at_ms) shows it again; opening the gate does not hide it.
  */
 
 "use strict";
@@ -63,13 +65,10 @@
             "). Click to dismiss.";
     }
 
-    function updateRezero(rz) {
-        var at = rz && rz.at_ms ? String(rz.at_ms) : null;
-        var show = at !== null && at !== dismissedAt();
-        if (!show) {
-            if (notice) notice.style.display = "none";
-            return;
-        }
+    function updateRezero(gate) {
+        if (gate.close_reason_code !== "rezero" || !gate.close_reason_at_ms) return;
+        var at = String(gate.close_reason_at_ms);
+        if (at === dismissedAt()) return;
         if (!notice) {
             notice = document.createElement("div");
             notice.className = "oc-rezero-notice";
@@ -85,7 +84,7 @@
         }
         if (notice.dataset.dismissed === at) return;
         notice.dataset.at = at;
-        notice.textContent = rezeroText(rz.channels);
+        notice.textContent = rezeroText(gate.close_reason_channels);
         notice.style.display = "";
     }
 
@@ -139,7 +138,7 @@
             if (inProgress && !nowInProgress && !data.stale) clientMuteFailed = false;
             inProgress = nowInProgress;
             updateBanner();
-            if (!data.stale && "rezero" in gate) updateRezero(gate.rezero);
+            if (!data.stale) updateRezero(gate);
         }
     });
 
