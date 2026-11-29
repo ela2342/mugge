@@ -69,8 +69,10 @@ def _set_mode_api(base_url, mode):
             )
         urllib.request.urlopen(req, timeout=10)
     except urllib.error.HTTPError as e:
+        # F-613 (QE 226f018a): GM always runs on the real stack, so a
+        # 502 is a real failure, never a skip.
         if e.code == 502:
-            pytest.skip("GM not connected -- cannot switch mode")
+            pytest.fail("GM not connected (502) -- cannot switch mode", pytrace=False)
         raise
 
 
