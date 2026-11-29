@@ -64,13 +64,21 @@ alternative (rows 14 and 21).
 
 Until the list is closed, these rules apply on the Pi 5:
 
-- **F2 rule:** after any PipeWire restart, restart pcm-bridge and
-  level-bridge and confirm live meters before any amp goes on.
+- **F2 rule (after a PipeWire restart):** since F-587, pcm-bridge,
+  level-bridge, signal-gen and Mixxx restart together with PipeWire
+  (BindsTo/PartOf pipewire.service), and the gate comes back closed with
+  every gain at 0. Before any amp goes on, the meters are confirmed
+  live, the gate reads closed, and signal-gen reads idle (no tone
+  resumes by itself). If a meter is not live within 60 s, restart that
+  bridge by hand. A bridge that loses its PipeWire connection while
+  PipeWire keeps running is NOT recovered automatically (F-592); the
+  meters then show nothing, and that is not proof of silence.
 - **Unannounced PipeWire kill:** `RLIMIT_RTTIME` is 200 ms soft and hard
   (F-358), so a runaway RT loop gets PipeWire SIGKILLed with no SIGXCPU
   warning first. An unannounced PipeWire SIGKILL or restart is a
-  USBStreamer interruption (Section 1). Follow the F2 procedure (restart
-  pcm-bridge and level-bridge, confirm live meters) before amps on.
+  USBStreamer interruption (Section 1). Follow the F2 rule above (the bridges
+  restart with PipeWire; confirm live meters, gate closed, signal-gen idle)
+  before amps on.
 - **F-373 rule (USB glitch = silent output):** if the USBStreamer drops
   off the USB bus and comes back (a cable bump, a replug, a hub or power
   glitch), PipeWire does not reopen it. The output stays silent, the sink

@@ -273,8 +273,15 @@ After the reboot, check:
   report it (`docs/operations/safety.md`).
 - PipeWire runs at SCHED_FIFO 88: `ps -L -o tid,cls,rtprio,comm -p $(pgrep -x pipewire)`
   shows `FF 88` for `data-loop.0`.
-- After any PipeWire restart, restart pcm-bridge and level-bridge and
-  confirm live meters (open amps-on precondition F2, see safety.md).
+- **F2 (after a PipeWire restart):** since F-587, pcm-bridge, level-bridge,
+  signal-gen and Mixxx restart together with PipeWire (BindsTo/PartOf
+  pipewire.service), and the gate comes back closed with every gain at 0. Before
+  any amp goes on, the meters are confirmed live, the gate reads closed, and
+  signal-gen reads idle (no tone resumes by itself). If a meter is not live
+  within 60 s, restart that bridge by hand. A bridge that loses its PipeWire
+  connection while PipeWire keeps running is NOT recovered automatically
+  (F-592); the meters then show nothing, and that is not proof of silence.
+  (amps-on precondition F2, see safety.md.)
 
 ### 8.4 Boot chain and FAT generations
 
