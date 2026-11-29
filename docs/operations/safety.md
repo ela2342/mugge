@@ -672,8 +672,11 @@ The MUTE button (always visible in the status bar) runs one mute sweep
 (`gain_guard.mute_all`): it closes the D-063 audio gate, finds every `gain_*`
 node on the convolver (`pw-dump` and `pw-cli enum-params` together, so N-way
 profiles are covered, not only GraphManager's fixed 8 names), writes 0 to each
-one, and reads them all back. Only if every `gain_*` reads back exactly 0 with
-the gate closed does the mute count as done. The Audio Gate section's Close
+one, and reads them all back. When the button already reads MUTED, a press
+does not run the sweep: it only switches to the Config tab's Audio Gate
+section (see the F-320 E known risk in Pi 5 Platform Status). Only if every
+`gain_*` reads back exactly 0 with the gate closed does the mute count as
+done. The Audio Gate section's Close
 Gate (`POST /api/v1/venue/gate/close`) and the mute before a profile
 activation (D-043) run the same sweep. MUTE takes no snapshot and needs no
 confirmation. There is no UNMUTE: `POST /api/v1/audio/unmute` returns 410 and
