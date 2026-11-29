@@ -145,6 +145,11 @@ sleep 2
 
 start_stack
 
+# F-614 (QE e2988620): this runner guarantees the stack, so the tests'
+# "stack not reachable" guard (tests/conftest.py require_stack) FAILS
+# instead of skipping.
+export PI4AUDIO_REQUIRE_STACK=1
+
 # ---- 3. Run service-integration tests (no browser) ----
 
 log "Running service-integration tests..."
