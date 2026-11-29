@@ -117,7 +117,11 @@ in
       type = lib.types.package;
       readOnly = true;
       default = if cfg.mixxx.nativePipewire
-        then pkgs.callPackage ../pkgs/mixxx-main.nix { pipewire = config.services.pipewire.package; }
+        # SCRATCH (scratch/mixxx-upstream-pi): the upstream-exact Mixxx
+        # (fae4009a + the upstream PR's two patches only) instead of mixxx-main.
+        then pkgs.callPackage ../pkgs/mixxx-upstream-exact.nix {
+          mixxx-main = pkgs.callPackage ../pkgs/mixxx-main.nix { pipewire = config.services.pipewire.package; };
+        }
         else pkgs.mixxx;
       defaultText = lib.literalExpression "mixxx-main (native) or pkgs.mixxx";
       description = "The Mixxx this system runs (also the one in the system path, applications.nix).";
@@ -180,7 +184,9 @@ in
         # pipewire 1 alone selects it. --log-level warning stays (Mixxx's
         # default journal level, util/logging.h; mixxx.log is unaffected).
         ExecStart = if native
-          then "${mixxx}/bin/mixxx --full-screen --locale C --log-level warning"
+          # SCRATCH: the upstream-exact build keeps upstream's --developer gate
+          # on the PipeWire backend, so --developer is needed again here.
+          then "${mixxx}/bin/mixxx --full-screen --locale C --developer --log-level warning"
           else "${pwJack} ${mixxx}/bin/mixxx --full-screen";
         Restart = "on-failure";
         RestartSec = 5;

@@ -1,0 +1,157 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b2495e3..f5763ae 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3823,6 +3823,12 @@ if(PIPEWIRE)
+       src/soundio/pipewireenumerator.cpp
+       src/soundio/sounddevicepipewire.cpp
+   )
++  if(BUILD_TESTING)
++    target_sources(
++      mixxx-test
++      PRIVATE src/test/pipewireforcedproperties_test.cpp
++    )
++  endif()
+ endif()
+ 
+ # PortMidi
+diff --git a/src/soundio/pipewireenumerator.cpp b/src/soundio/pipewireenumerator.cpp
+index a4cb837..4391826 100644
+--- a/src/soundio/pipewireenumerator.cpp
++++ b/src/soundio/pipewireenumerator.cpp
+@@ -21,6 +21,7 @@
+ #include "moc_pipewireenumerator.cpp"
+ #include "preferences/configobject.h"
+ #include "preferences/dialog/dlgprefsound.h"
++#include "soundio/pipewireforcedproperties.h"
+ #include "soundio/sounddevice.h"
+ #include "soundio/sounddevicepipewire.h"
+ #include "soundio/soundmanager.h"
+@@ -800,7 +801,10 @@ void PipewireEnumerator::callback(const spa_io_position* pos) {
+         m_bufferSize = configBufferSize;
+     }
+ 
+-    if (forceChanged || latencyParamsChanged) {
++    if (mixxx::needsPipewireForcedPropertiesUpdate(forceChanged,
++                latencyParamsChanged,
++                m_forceQuantum,
++                m_forceSamplerate)) {
+         std::string rate = m_forceSamplerate ? std::to_string(m_samplerate) : "";
+         std::string quantum = m_forceQuantum ? std::to_string(m_bufferSize) : "";
+ 
+diff --git a/src/soundio/pipewireforcedproperties.h b/src/soundio/pipewireforcedproperties.h
+new file mode 100644
+index 0000000..0682f64
+--- /dev/null
++++ b/src/soundio/pipewireforcedproperties.h
+@@ -0,0 +1,23 @@
++#pragma once
++
++namespace mixxx {
++
++/// Returns whether the PipeWire audio callback has to update the filter's
++/// node.force-rate / node.force-quantum properties.
++///
++/// Updating them needs the PipeWire thread loop lock, which must not be taken
++/// from the real-time callback unless it is really needed: it can deadlock
++/// against the thread loop. Without a forced rate or quantum the properties
++/// stay empty, so a changed sample rate or buffer size alone does not need an
++/// update.
++///
++/// This lives in its own header, without PipeWire or Qt includes, so that it
++/// can be unit tested on its own.
++constexpr bool needsPipewireForcedPropertiesUpdate(bool forceChanged,
++        bool latencyParamsChanged,
++        bool forceQuantum,
++        bool forceSamplerate) {
++    return forceChanged || (latencyParamsChanged && (forceQuantum || forceSamplerate));
++}
++
++} // namespace mixxx
+diff --git a/src/test/pipewireforcedproperties_test.cpp b/src/test/pipewireforcedproperties_test.cpp
+new file mode 100644
+index 0000000..a0e1d13
+--- /dev/null
++++ b/src/test/pipewireforcedproperties_test.cpp
+@@ -0,0 +1,81 @@
++#include "soundio/pipewireforcedproperties.h"
++
++#include <gtest/gtest.h>
++
++namespace {
++
++// The audio callback must only take the PipeWire thread loop lock (to update
++// node.force-rate / node.force-quantum) if a rate or quantum is forced, or if
++// forcing was just switched on or off.
++
++TEST(PipewireForcedPropertiesTest, NoUpdateWithoutForcing) {
++    // The graph changed the buffer size (e.g. quantum 256 instead of the
++    // initial 1024), nothing is forced: no update, no lock.
++    EXPECT_FALSE(mixxx::needsPipewireForcedPropertiesUpdate(false, true, false, false));
++    EXPECT_FALSE(mixxx::needsPipewireForcedPropertiesUpdate(false, false, false, false));
++}
++
++TEST(PipewireForcedPropertiesTest, UpdateWhenForcedValueChanges) {
++    EXPECT_TRUE(mixxx::needsPipewireForcedPropertiesUpdate(false, true, true, false));
++    EXPECT_TRUE(mixxx::needsPipewireForcedPropertiesUpdate(false, true, false, true));
++    EXPECT_TRUE(mixxx::needsPipewireForcedPropertiesUpdate(false, true, true, true));
++}
++
++TEST(PipewireForcedPropertiesTest, NoUpdateWhileForcedValueIsUnchanged) {
++    EXPECT_FALSE(mixxx::needsPipewireForcedPropertiesUpdate(false, false, true, false));
++    EXPECT_FALSE(mixxx::needsPipewireForcedPropertiesUpdate(false, false, false, true));
++}
++
++TEST(PipewireForcedPropertiesTest, UpdateWhenForcingIsToggled) {
++    // Switching forcing off must clear the properties again.
++    EXPECT_TRUE(mixxx::needsPipewireForcedPropertiesUpdate(true, false, false, false));
++    EXPECT_TRUE(mixxx::needsPipewireForcedPropertiesUpdate(true, false, true, false));
++    EXPECT_TRUE(mixxx::needsPipewireForcedPropertiesUpdate(true, true, false, true));
++}
++
++TEST(PipewireForcedPropertiesTest, AllCombinations) {
++    // Every combination, as an explicit table, so that a later change of the
++    // condition cannot silently change a case.
++    struct Case {
++        bool forceChanged;
++        bool latencyParamsChanged;
++        bool forceQuantum;
++        bool forceSamplerate;
++        bool expected;
++    };
++    // clang-format off
++    constexpr Case kCases[] = {
++            // forceChanged, latencyParamsChanged, forceQuantum, forceSamplerate, expected
++            {false, false, false, false, false},
++            {false, false, false, true, false},
++            {false, false, true, false, false},
++            {false, false, true, true, false},
++            {false, true, false, false, false},
++            {false, true, false, true, true},
++            {false, true, true, false, true},
++            {false, true, true, true, true},
++            {true, false, false, false, true},
++            {true, false, false, true, true},
++            {true, false, true, false, true},
++            {true, false, true, true, true},
++            {true, true, false, false, true},
++            {true, true, false, true, true},
++            {true, true, true, false, true},
++            {true, true, true, true, true},
++    };
++    // clang-format on
++    for (const auto& c : kCases) {
++        SCOPED_TRACE(testing::Message()
++                << "forceChanged=" << c.forceChanged
++                << " latencyParamsChanged=" << c.latencyParamsChanged
++                << " forceQuantum=" << c.forceQuantum
++                << " forceSamplerate=" << c.forceSamplerate);
++        EXPECT_EQ(c.expected,
++                mixxx::needsPipewireForcedPropertiesUpdate(c.forceChanged,
++                        c.latencyParamsChanged,
++                        c.forceQuantum,
++                        c.forceSamplerate));
++    }
++}
++
++} // namespace
