@@ -41,9 +41,6 @@
     var LIMIT_FIELD_TIP = "Empty = computed from the speaker's power data. A " +
         "value here is your limiter for this speaker; it wins over the data and " +
         "is capped at the amp limit.";
-    var NO_RESTART_TEXT = "Stored {name} as {gen}. The filters are unchanged, so " +
-        "no restart is needed; the new limiter settings apply at the next Open " +
-        "Gate. The gate is closed.";
 
     // Valid values for form selects (must match backend validation).
     var VALID_TYPES = ["bandpass", "horn", "open-baffle", "ported", "sealed", "transmission-line"];
@@ -1332,20 +1329,12 @@
                 if (activateBtn) activateBtn.disabled = false;
                 if (resp.body.activated) {
                     var disp = resp.body.display_name || name;
-                    var text;
-                    if (resp.body.restart_required === false) {
-                        // D-123 (Architect): same filters, only the limiter
-                        // record changed: no restart prompt.
-                        text = NO_RESTART_TEXT.replace("{name}", disp)
-                            .replace("{gen}", resp.body.generation);
-                    } else {
-                        // F-348: a new filter generation; it takes effect at the
-                        // audio-engine restart (the existing Filters "Amps off? +
-                        // restart" prompt). UX F1 (#99): amber until then.
-                        text = "Stored " + disp + " as " + resp.body.generation +
-                            ". It takes effect after the audio engine restart (see " +
-                            "Filters below). The gate is closed.";
-                    }
+                    // F-348: a new filter generation; it takes effect at the
+                    // audio-engine restart (the existing Filters "Amps off? +
+                    // restart" prompt). UX F1 (#99): amber until then.
+                    var text = "Stored " + disp + " as " + resp.body.generation +
+                        ". It takes effect after the audio engine restart (see " +
+                        "Filters below). The gate is closed.";
                     setDetailStatus(text, "c-warning");
                     // D-123 (UX r4 §3): one amber line per no-data speaker.
                     var st = $("spk-detail-status");
@@ -1354,10 +1343,8 @@
                             resp.body.limiter_notices, "activate-limiter-notice", ["no_power_data"]));
                     }
                     document.dispatchEvent(new CustomEvent("pi-audio-gains-changed"));
-                    if (resp.body.restart_required !== false) {
-                        document.dispatchEvent(new CustomEvent("pi-audio-filters-changed",
-                            { detail: { generation: resp.body.generation } }));
-                    }
+                    document.dispatchEvent(new CustomEvent("pi-audio-filters-changed",
+                        { detail: { generation: resp.body.generation } }));
                     done(text);
                 } else if (resp.body.error === "mute_failed") {
                     // F-439 W4 (UX 695b493d): nothing was applied.

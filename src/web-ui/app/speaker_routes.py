@@ -1175,17 +1175,6 @@ async def _activate_profile_impl(
             "verification": published.get("verification", []),
         }
 
-    # D-123 (Architect): a new generation with the SAME filters as the loaded
-    # one (e.g. only a limiter value changed) needs no audio-engine restart;
-    # the next Open Gate applies its limiter.json. Any FIR change restarts.
-    try:
-        from . import filter_routes as fr
-        restart_required = not await asyncio.to_thread(
-            fr._store().adopt_if_same_filters, published["generation"])
-    except Exception as exc:
-        log.warning("same-filters check failed, restart required: %s", exc)
-        restart_required = True
-
     # 6. Compute target gains for ramp-up
     target_gains = _compute_target_gains(profile)
 
@@ -1201,8 +1190,8 @@ async def _activate_profile_impl(
         "profile": name,
         "display_name": profile.get("name", name),
         "generation": published["generation"],
-        "restart_required": restart_required,
-        "reload_warning": published.get("reload_warning", "") if restart_required else "",
+        "restart_required": True,
+        "reload_warning": published.get("reload_warning", ""),
         "gate": "closed",
         "safety_flow": "muted" if not is_mock else "skipped",
         "warnings": validation.get("warnings", []),
@@ -1211,10 +1200,7 @@ async def _activate_profile_impl(
         "instructions": (
             "All channels are muted (audio gate closed). The new filters take "
             "effect when the audio engine restarts; then use OPEN GATE in the "
-            "Audio Gate section to play again." if restart_required else
-            "All channels are muted (audio gate closed). The filters are "
-            "unchanged, so no restart is needed; the new limiter settings "
-            "apply at the next OPEN GATE."
+            "Audio Gate section to play again."
         ),
     }
 

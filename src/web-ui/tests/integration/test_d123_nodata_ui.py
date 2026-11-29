@@ -131,7 +131,9 @@ def test_set_limiter_above_the_cap_is_capped_visibly(page):
     assert seen[0]["speakers"]["sat_left"]["limiter_ceiling_override_dbfs"] == cap
 
 
-def test_set_limiter_on_the_active_profile_publishes_without_restart(page):
+def test_set_limiter_on_the_active_profile_publishes_with_the_restart_prompt(page):
+    """team-lead: Set limiter on the active profile publishes like Activate,
+    with the existing "Amps off? + restart" prompt (no restart-skip)."""
     seen, activations = [], []
     _route_active(page, S218)
     _route_put(page, seen)
@@ -140,8 +142,8 @@ def test_set_limiter_on_the_active_profile_publishes_without_restart(page):
         activations.append(1)
         route.fulfill(status=200, content_type="application/json", body=json.dumps({
             "activated": True, "profile": S218, "display_name": "PA S218",
-            "generation": "g8", "restart_required": False, "gate": "closed",
-            "reload_warning": "", "limiter_notices": []}))
+            "generation": "g8", "restart_required": True, "gate": "closed",
+            "reload_warning": "Amps off?", "limiter_notices": []}))
     page.route("**/api/v1/speakers/profiles/*/activate", activate)
     _open_config(page)
     box = _box(page)
@@ -149,12 +151,11 @@ def test_set_limiter_on_the_active_profile_publishes_without_restart(page):
     box.locator('[data-testid="spk-limiter-input"]').fill("-30")
     box.locator('[data-testid="spk-limiter-set"]').click()
     expect(page.locator('[data-testid="spk-limiter-saved"]')).to_have_text(
-        "Stored PA S218 as g8. The filters are unchanged, so no restart is needed; "
-        "the new limiter settings apply at the next Open Gate. The gate is closed.",
-        timeout=UI_TIMEOUT_MS)
+        "Stored PA S218 as g8. It takes effect after the audio engine restart (see "
+        "Filters below). The gate is closed.", timeout=UI_TIMEOUT_MS)
     assert len(seen) == 1 and len(activations) == 1
-    # No "Amps off? + restart" prompt: the filters did not change.
-    expect(page.locator("#fir-reload-section")).to_have_class(re.compile(r"\bhidden\b"))
+    expect(page.locator("#fir-reload-section")).not_to_have_class(
+        re.compile(r"\bhidden\b"), timeout=UI_TIMEOUT_MS)
 
 
 def test_user_set_line_with_change(page):
