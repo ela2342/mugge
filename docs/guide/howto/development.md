@@ -559,27 +559,38 @@ commits.
 
 ### 7.2 CI Jobs
 
-CI runs four jobs:
+CI runs these jobs:
 
 | Job | Runner | What it does | When |
 |-----|--------|-------------|------|
-| **`changes`** | `ubuntu-latest` | Detects whether code paths changed (`dorny/paths-filter@v3`). Outputs `code: true/false`. | Always |
-| **`nixos-eval`** (T0) | `ubuntu-latest` | NixOS configuration validation (`nix eval`). Uses QEMU user-mode for aarch64. | Always |
-| **`test-and-build`** (T1+T2) | `ubuntu-24.04-arm` | Unit tests, Rust tests, browser integration tests (T1), E2E tests (T2). | Only when code paths changed |
-| **`ci-gate`** | `ubuntu-latest` | Checks upstream job results. Passes when `nixos-eval` succeeded and `test-and-build` either succeeded or was cleanly skipped. | Always |
+| **`changes`** | `ubuntu-latest` | Classifies the changed paths (`dorny/paths-filter@v3`) and selects the suites to run. Outputs `suites`, a JSON list. | Always |
+| **`nixos-eval`** (T0) | `ubuntu-latest` | NixOS configuration validation (`nix eval`, pure, no import-from-derivation). | Always |
+| **`suite (<name>)`** (T1/T2) | `ubuntu-24.04-arm` | One runner per selected suite, all in parallel: `checks` (the 5 nix checks), `unit` (`test-all`), `bridges` (`test-pcm-bridge`, `test-signal-gen`, `test-level-bridge`), `browser` (`test-integration-browser`) and `e2e` (`test-e2e`, T2). | For the suites the path rules select |
+| **`ci-gate`** | `ubuntu-latest` | Passes when `changes` and `nixos-eval` succeeded and every selected suite succeeded. The suites may be skipped only when none was selected (docs-only). | Always |
 
-**Code paths** that trigger `test-and-build`: `src/**`, `nix/**`, `configs/**`,
-`scripts/**`, `flake.nix`, `flake.lock`, `.github/**`, `tests/**`.
+**Path classes and rules.** A suite runs only if a class it depends on changed:
 
-**Docs-only PRs** (changes only in `docs/**`, `*.md`, `.claude/**`, etc.) skip
-`test-and-build` entirely. Only `nixos-eval` and `ci-gate` run, saving ARM
-runner time.
+| Class | Paths |
+|-------|-------|
+| platform | `nix/**`, `flake.nix`, `flake.lock`, `configs/**`, `.github/**`, and **every changed path that matches no other class** |
+| webui | `src/web-ui/**` |
+| gm | `src/graph-manager/**` |
+| bridges | `src/{audio-common,level-bridge,pcm-bridge,signal-gen}/**`, `src/Cargo.toml`, `src/Cargo.lock` |
+| rc | `src/room-correction/**`, `scripts/room-correction/**` |
+| other | `scripts/**`, `tests/**` (minus rc) |
+| docs | `docs/**`, `**/*.md`, `.claude/**` |
 
-T1 steps: `test-all`, `test-pcm-bridge`, `test-signal-gen`, `test-level-bridge`,
-`test-integration-browser`. T2 step: `test-e2e` (full local-demo stack).
+- platform changed: every suite runs.
+- `checks`: webui, gm, bridges, rc or other.
+- `unit`: webui, gm, bridges, rc or other.
+- `bridges`: bridges.
+- `browser` and `e2e`: webui, gm, bridges, rc or other. The local-demo stack and the E2E runner live in `scripts/` and `tests/`, and the web UI app bundles the room-correction code and runs it (filter-chain conf generation, measurement, filter deploy).
+- Docs-only PRs select no suite: only `nixos-eval` and `ci-gate` run.
 
-T3 (aarch64 SD card image build) has been removed from PR CI and will move to
-a separate tag-triggered release workflow.
+**Manual runs.** `workflow_dispatch` with `full: true` (the default) runs every suite whatever changed. `run_e2e: false` leaves E2E out.
+
+T3 (the SD image build) runs only in `release.yml`, for releases (tag `v*` or
+manual; owner 2026-11-28: T3 for releases only).
 
 Nix store caching uses `cachix/cachix-action@v17` with the `mugge` cache.
 
@@ -590,7 +601,7 @@ Nix store caching uses `cachix/cachix-action@v17` with the `mugge` cache.
 - **Failed step:** Expand the failed step to see pytest or cargo test output.
   The test name and assertion message are usually sufficient to identify the
   failure.
-- **Docs-only PRs:** `test-and-build` will show as "skipped" — this is
+- **Docs-only PRs:** the `suite` job will show as "skipped" — this is
   expected. Check `ci-gate` for the final pass/fail verdict.
 
 ### 7.4 Branch Protection
@@ -598,8 +609,8 @@ Nix store caching uses `cachix/cachix-action@v17` with the `mugge` cache.
 Branch protection on `main` requires the `ci-gate` status check to pass before
 a PR can be merged. Force-push to `main` is disabled.
 
-`ci-gate` is the sole required check because `test-and-build` may be
-legitimately skipped for docs-only PRs. The `ci-gate` job verifies that all
+`ci-gate` is the sole required check because the `suite` jobs may be
+legitimately skipped by the path rules. The `ci-gate` job verifies that all
 upstream jobs either succeeded or were intentionally skipped.
 
 Workers create feature branches for their work (naming convention:

@@ -217,7 +217,9 @@ class Installed(unittest.TestCase):
         e = ENV("MIXXX_EXECSTART")
         if self.native:
             # Port names are translated path names: --locale C keeps "Main"/"Headphones" (Architect A3).
-            self.assertRegex(e, r"^\S+/bin/mixxx --full-screen --locale C$")
+            # --developer: isPipewireSelected() needs it (soundmanager.h); without it Mixxx runs PortAudio/JACK.
+            # --log-level warning: back to Mixxx's default journal level (developer mode would make it Debug).
+            self.assertRegex(e, r"^\S+/bin/mixxx --full-screen --locale C --developer --log-level warning$")
             self.assertNotIn("pw-jack", e)
             env = json.loads(ENV("MIXXX_ENV"))
             self.assertEqual((env.get("LANG"), env.get("LC_ALL")), ("C.UTF-8", "C.UTF-8"))
