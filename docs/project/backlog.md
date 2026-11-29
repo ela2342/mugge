@@ -42,6 +42,15 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- FIRST PRIORITY 2026-11-29 (v397, team-lead): F-622, the PA speakers'
+  power + impedance data: without it the PA mains limiter sits at
+  -33.85 dBFS under F-348 (about 16 dB below the amp cap). WORKING
+  MODE (owner): "Try to avoid asking me blocking questions ... let me
+  decide when I am available." Defaults are built and listed for the
+  owner; small low-risk changes skip multi-advisor kits ("A full PR
+  with the whole circus for a port change???"); "Get your shit
+  together and make progress." PRs in flight: #95 (WS-A part 3), #97
+  (the platform PR, incl. #98 443-only), #99 (F-348).
 - PI STATE 2026-11-29 (v394): D-110 DONE: the DEFAULT is main 35719367
   (toplevel 7b61698i, gen 10): the patched native Mixxx with a fresh
   library, the limiters (#93) and F-587; READY at 11:41Z on boot
@@ -4694,6 +4703,119 @@ priority!"
     re-zero notice, the US-184 design, the workflow model (incl. the
     human check and the venue-profile refusal); F-602 upstream
     (worker-6). The amps-on state (header) applies. Others as in v395.
+  - v396 PUSHED (CM): d83aae38466ce1ba26e66859c652b304db7d91a7. v397
+    bases on it and consumes PM addendum 206
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v397-add206-20261129.txt,
+    sha256
+    371208561c464b9e4be6156f17d13fe656dd9356aaa36bbeddef8ed13c8fd06f;
+    the full records of this batch are there). Built at MILESTONE:
+    owner decision D-121, the owner's working-mode instruction +
+    feedback, and the team-lead first priority F-622.
+  - D-121 (owner, verbatim): "Hide until PW upgrade" (F-611 option
+    (d)): the "limiter acting" state 5 and the gain-reduction bars
+    LEFT OUT, no "at limit" estimate; all other states with a data
+    source BUILT (worker-10 e77b9378 + the UX a / b / c fixes). The
+    revisit after PW 1.6.12 is ANSWERED NEGATIVE (the Architect,
+    40ec60f1: filter-graph.c never exposes notify / control-output
+    ports in Props in 1.6.2 or 1.6.12): the readout needs another
+    route, not the bump.
+  - OWNER INSTRUCTION (verbatim): "Try to avoid asking me blocking
+    questions. I might be away for hours. Choose sensible defaults,
+    make progress, let me decide when I am available." OWNER FEEDBACK
+    (verbatim): "You fell back to that ultra slow way of working? A
+    full PR with the whole circus for a port change??? I was gone for
+    four hours and that's your progress?" and "Get your shit together
+    and make progress." TEAM-LEAD RULES: small low-risk changes (port
+    / firewall, dep bumps, docs, test-only) get no multi-advisor kit
+    reviews (one worker writes the Pi check, the CM sanity-reads, it
+    runs; no kit versions for nits; at merge only the touched domains
+    answer substantively, others a one-line OK); fold into workstream
+    PRs (#97 + #98 = ONE platform PR; no new tiny PRs); no idle
+    waiting on CI; parallel starts on disjoint file sets.
+  - "BUILT WITH DEFAULTS, FOR OWNER REVIEW" (each "DEFAULT
+    (team-lead), the owner may change"; for the next owner note): (1)
+    F-609 the single mute / gate control = UX r1 0fa7ae34 ("MUTE /
+    MUTED · Apply venue levels…", status bar only); (2) the re-zero
+    safety notice (UX r2 sketch 1923c49a) built with it; (3) the F-348
+    C2 cap = option B (the amp-chain cap, 7c45f87e), NO mandatory AE
+    review of custom speakers (the hook stays); (4) the venue /
+    profile mismatch: NO refusal (today's behaviour; the hook stays);
+    (5) US-184 = UX r1 89151e3f in Config > Audio Gate; (6) the Pi 4
+    configs go 443-only via network.nix (the Architect: no objection);
+    (7) under F-348 a venue profile's DELAY stays unapplied (as
+    today), with a warning when a profile carries one; (8) after
+    Activate, the existing F-581 Deploy "Amps off?" + restart prompt
+    is reused; (9) F-348b zeroes and checks EVERY discovered gain_*
+    (OPTION, not built: refuse non-two-way profiles); (10) the
+    AMP-LIMITED PA mains ceilings drop by up to 3 dB under cap B
+    (s218, horn-sub, onken: -14.8 -> -17.8 dBFS; OPTION: the
+    per-speaker cap A); (11) the PA mains (and lavoce subs) run at the
+    FAIL-SAFE -33.85 dBFS until their power data is in (F-622). BUILT
+    FIX: the shipped dayton-ultimax identity gets an explicit
+    d031_exception field (the shipped profile activates from the UI;
+    covers F-585). OPTION, NOT BUILT: the AE's byte-identical form of
+    the D-031 exception, with the AE's stated risk, verbatim: "Any
+    speaker data file that contains the exception field skips the
+    subwoofer protection filter check, including a copy made for a
+    different box. The exception is only valid for this driver in a
+    sealed 120-litre box; in a ported box or a smaller box, a missing
+    protection filter can overdrive the cone. The amps-on content
+    review of each new filter set (row 22) still checks the filters
+    themselves." STILL OWNER-ONLY: physical steps, outward filing
+    under the owner's name, amps-on gain / gate.
+  - D-119 CORRECTION (team-lead; supersedes v392's "the CM files from
+    ela2342"): the OWNER files the Mixxx upstream issue + PR (an
+    outward action under the owner's name; Mixxx's AGENTS.md needs a
+    human to file, push and answer reviews); steps: worker-6 freezes
+    the kit (r8b: disclosure at the start AND the end + the commit
+    trailer, per AGENTS.md literally; team-lead reversed the "once at
+    the top" default) -> team-lead's fresh-context review -> the 7
+    team reviews -> handover to the owner. The final run 46260775399
+    at 2365a3c0 green (5 gtests, all pre-commit hooks).
+  - PRs AND WORK: #95 (WS-A part 3, A-H + docs D1-D3 2fc3ac40 /
+    56073877 + the O_EXCL nit 6a3fe81a): 7/7 APPROVE at 12400917 (AE
+    54f50067, SecSpec fb50a7b1, UX 88fb9c64 + F1 withdrawn da9bdbad,
+    AD a476ccdf, TW 0e5452e5, Architect 07614864, QE 858fa867); its
+    final CI at f1c9bc4d FAILED (the destructive F-320 E GM-restart
+    test; suspect 6a3fe81a), worker-10 fixes it, the C2 Pi check (kit
+    QE fd20b0b5, AE K1-K4 e1d9292f; the owner: "amps are off, go ahead
+    and test") is held. #97 = THE PLATFORM PR (F-554: worker-9 ports
+    WS-B's reviewed audio-pins.nix pin, 1b7dba0c + d4c8fd31, PW / WP
+    only; ddd680c9 reference only; + #98 D-098 443-only folded in,
+    e37dcc49): its CI FAILED on the mixxx-preseed libsecret build (the
+    F-603 class), worker-9 fixes it; then WS-B (NixOS 26.11, RT kernel
+    6.18.60) RESUMED, stacked on it. #99 (F-348, ws/A-F348-activate
+    stacked on f1c9bc4d; brief r2 406d8e82 + the AE's 2 clarifications
+    + C2 default B + add-2 9fad423c, add-1 VOID): 6/7 at 46e6f3b9 (UX
+    0e535389, SecSpec 1bd62212, AE 30a45aae, Architect 921e7228, QE
+    07ada67a, AD 68160e43; TW pending). F-614 (worker-6,
+    test/F-614-skips stacked on f1c9bc4d; the QE's rulings e2988620: A
+    require_stack() FAIL in CI, D / E / F FAIL, the 22 marker skips
+    stay, a NEW skip budget in the test-e2e runner). The F-554
+    assignment duplicate is recorded (the PM miss; memory
+    pm-check-branches-before-assigning).
+  - NEW ITEMS: F-615 (close-reason line in red), F-616 (the venue
+    delay shown but never applied), F-617 (2way-80hz-sealed: no power
+    data), F-618 (workshop-xrk10f-fullrange: unknown filter type),
+    F-619 (meh-3way-template on the 2-way conf), F-620
+    (workshop-c3d-elf-3way, D-029), F-621 (the dead ~/.config scan in
+    deploy.py), F-622 (FIRST priority: the PA speaker data). Not new:
+    2way-80hz-ported = F-239; the AD's N-way note = F-348b scope; the
+    Graph-tab delay node = F-597 (4); venue-setup step 31 "DJ mode:
+    1024" = F-589 (9). The AE: the three PA profiles' refusal was
+    unintended; their mains ceiling now uses the same role K_isp
+    (-17.8) and they activate. Pending: AD N3 on #99 (a UI element =
+    owner option / default). F-554 / D-121: the LV2 desk check
+    negative. Mac disk 11.6 GiB free.
+  - OPEN TRACKING (v397; supersedes v396's line): F-622 FIRST
+    (datasheet gathering + the owner's speaker answer); #95 (the CI
+    fix, C2), #97 (CI fix, Pi check), #99 (TW, C1-C3, the AE P1 Pi
+    check); F-614; WS-B; the Mixxx upstream handover; the owner note
+    with the defaults list; the cold power-on series; US-183 (form
+    e142eb9a). OWNER DECISIONS PENDING / DEFAULTS FOR REVIEW: see the
+    list above; the workflow model b671a1f4 and the US-184 design
+    remain the owner's. The amps-on state (header) applies. Others as
+    in v396.
 
 ## Reserved IDs
 
@@ -4995,6 +5117,8 @@ Next free (v393; supersedes the line above; F-613 filed in this
 version): F-614, US-185, D-121, T66.
 Next free (v394; supersedes the line above; F-614 filed in this
 version): F-615, US-185, D-121, T66.
+Next free (v397; supersedes the line above; F-615 to F-622 and D-121
+filed in this version): F-623, US-185, D-122, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -6331,6 +6455,20 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-622** P1, FIRST PRIORITY (team-lead; the AE filed it P2 in
+  3e23df06f8a431042982dba86ff332fd45c92a4e6394c6e303ea8227c8b57a88;
+  data, not code; AE review): add POWER and IMPEDANCE data to the PA
+  identities (lavoce, s218, horn-sub, onken MAINS; lavoce SUBS) from
+  their datasheets. Without it the PA mains limiter sits at the
+  fail-safe -33.85 dBFS under F-348 (the lowest shipped identity on
+  the role's amp chain, the CHN-50P heat level), about 16 dB below the
+  amp cap: the PA is quieter, not refused, and the owner's "playable
+  PA" goal is defeated. Team-lead asked the OWNER which PA speakers
+  they use and their ratings; meanwhile a free worker gathers
+  datasheet data for the named drivers (sources cited) for AE review.
+  Dup check: F-617 is 2way-80hz-sealed only. Related: F-348, F-617,
+  D-109.
 
 - **F-584 + F-587 CLOSED (v395):** on the QE's daa530f2 (the AE
   aligned), D-110 boot c5b0208c: F-584 (no --developer on the default
@@ -19669,6 +19807,44 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-615** P3 (UX; a later follow-up, team-lead): the gate
+  close-reason line shown in RED instead of amber. Related: F-609,
+  F-611.
+
+- **F-616** P3 (AE finding, row-23 class; with or after F-348; UX
+  wording if a label): the web UI DISPLAYS the venue delay_ms
+  (venue_routes.py:177) although it is NEVER APPLIED (Architect
+  012893fc). Harmless today (all venues 0). Fix: show the APPLIED
+  delays from the loaded generation's delays.json, or label the venue
+  value "not applied". Dup check: row 23 / F-567 cover the gain
+  display only.
+
+- **F-617** P3 (AE; pre-existing data gap): 2way-80hz-sealed is
+  REFUSED at publish: no speaker in it has power data, so no limiter
+  ceilings. Fix: add the power data (datasheets, AE-checked) or mark
+  the profile not shippable. Related: F-622, F-239.
+
+- **F-618** P3 (pre-existing; was the un-numbered "#55 backlog (b)"
+  note of 2026-10-25): workshop-xrk10f-fullrange is REFUSED at
+  publish: filter_type 'fullrange' is unknown to the generator. Fix:
+  support a fullrange (no-crossover) type, or drop / mark the profile.
+  Related: F-262, F-390.
+
+- **F-619** P3 (Architect + AE; pre-existing): meh-3way-template, a
+  3-WAY profile, is REFUSED on the 2-way conf. Fix: an N-way conf for
+  3-way profiles, or mark the template not activatable on the 2-way
+  rig. Dup check: F-348b is GM's fixed 8 names, not this. Related:
+  F-348b, b671a1f4 (Rig).
+
+- **F-620** P3 (AE; pre-existing): workshop-c3d-elf-3way is REFUSED
+  under D-029 (the per-speaker-identity boost budget) at mid_left.
+  Fix: the AE checks the profile's boost budget / data. Related:
+  D-029, D-009.
+
+- **F-621** P3 (Architect N2 on #99): remove the dead legacy ~/.config
+  scan in deploy.py (no behaviour change). Dup check: F-578 retires
+  deploy.sh, not this. Related: F-348, F-581.
 
 - **F-605** P3 (Architect + AE): PW 1.6.2 does not expose LV2 output
   controls (out_latency, grlm) in Props, so the limiter latency
