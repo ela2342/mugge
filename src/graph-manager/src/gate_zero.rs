@@ -47,6 +47,41 @@ pub fn nonzero(levels: &[GainLevel]) -> Vec<String> {
         .collect()
 }
 
+/// The operator's name for a gain builtin (UX: "<channel>").
+pub fn channel_label(name: &str) -> &str {
+    match name {
+        "gain_left_hp" => "Left",
+        "gain_right_hp" => "Right",
+        "gain_sub1_lp" => "Sub 1",
+        "gain_sub2_lp" => "Sub 2",
+        "gain_hp_l" => "Headphone L",
+        "gain_hp_r" => "Headphone R",
+        "gain_iem_l" => "IEM L",
+        "gain_iem_r" => "IEM R",
+        other => other,
+    }
+}
+
+/// c2 log detail: every non-zero control with its value.
+pub fn nonzero_detail(levels: &[GainLevel]) -> String {
+    let mut out = Vec::new();
+    for l in levels.iter().filter(|l| GAIN_PARAM_NAMES.contains(&l.name.as_str())) {
+        for (ctl, v) in [("Mult", l.mult), ("Add", l.add)] {
+            if let Some(v) = v.filter(|v| *v != 0.0) {
+                out.push(format!("{}:{} = {}", l.name, ctl, v));
+            }
+        }
+    }
+    out.join(", ")
+}
+
+/// c2 close reason (AE, UX r2 b++): shown in the existing gate state line.
+pub fn closed_gate_reason(levels: &[GainLevel]) -> String {
+    let bad = nonzero(levels);
+    let names: Vec<&str> = bad.iter().map(|n| channel_label(n)).collect();
+    format!("a gain was above 0 while muted; set back to 0 ({})", names.join(", "))
+}
+
 /// c2: act only when the gate was closed when the read started AND is
 /// still closed, and some gain is not 0. An open gate is never touched.
 pub fn closed_gate_gain_found(
@@ -393,6 +428,16 @@ mod tests {
         assert!(!closed_gate_gain_found(true, false, &levels(0.0203, 0.0)));
         // Open at read start, closed since: the values are the open gate's.
         assert!(!closed_gate_gain_found(false, true, &levels(0.0203, 0.0)));
+    }
+
+    #[test]
+    fn c2_reason_and_log_detail_name_the_channel() {
+        let mut lv = levels(0.0, 0.0);
+        lv[2].mult = Some(0.18);
+        lv[7].add = Some(0.01);
+        assert_eq!(closed_gate_reason(&lv),
+                   "a gain was above 0 while muted; set back to 0 (Sub 1, IEM R)");
+        assert_eq!(nonzero_detail(&lv), "gain_sub1_lp:Mult = 0.18, gain_iem_r:Add = 0.01");
     }
 
     #[test]

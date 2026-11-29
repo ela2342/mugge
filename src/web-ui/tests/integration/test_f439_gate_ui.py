@@ -100,6 +100,7 @@ WS_GATE_OVERRIDE = """
                     data.gate.gate_open = o.state === "open";
                     data.gate.mute_unverified = o.latched;
                     data.gate.mute_in_progress = o.inProgress;
+                    data.gate.close_reason = window.__closeReason || null;
                 }
                 return fn.call(this, new MessageEvent("message",
                     { data: JSON.stringify(data) }));
@@ -401,6 +402,9 @@ ACTIVATE_MUTE_FAILED = (
 OPEN_REFUSED_IN_PROGRESS = (  # W8a
     "Open Gate refused: a mute is still running. Wait until it finishes, "
     "then try again.")
+OPEN_REFUSED_GATE_STATE_UNKNOWN = (  # F-320 E, UX r1 74edd8a7
+    "Not opened: the system is still checking that every output is at 0 "
+    "(normally a few seconds after a start). Try again in a moment.")
 OPEN_REFUSED_UNVERIFIED = (  # W8b
     "Open Gate refused: the last mute could not be confirmed, so outputs may "
     "still be live. Press MUTE until it succeeds, then open the gate. If MUTE "
@@ -649,12 +653,29 @@ class TestOwnActionHold:
         expect(ind).to_have_text("CLOSED", timeout=1_500 + 2_000)
 
 
+class TestCloseReason:
+    """F-320 E c2 (AE): GM's close reason shows in the gate state line."""
+
+    def test_close_reason_in_the_state_line(self, open_page):
+        pg = open_page("closed")
+        _config_with_gate_closed(pg)
+        expect(pg.locator("#gate-status")).not_to_contain_text("Gate closed:")
+        pg.evaluate("r => { window.__closeReason = r; }",
+                    "a gain was above 0 while muted; set back to 0 (Left)")
+        status = pg.locator("#gate-status")
+        expect(status).to_have_text(
+            "Gate closed: a gain was above 0 while muted; set back to 0 (Left)",
+            timeout=UI_TIMEOUT_MS)
+        expect(status).to_have_class(re.compile(r"\bc-warning\b"))
+
+
 class TestOpenGateRefused:
     """W8a/W8b: 409 by exact code, c-danger, button stays usable."""
 
     @pytest.mark.parametrize("code,text", [
         ("mute_in_progress", OPEN_REFUSED_IN_PROGRESS),
         ("mute_unverified", OPEN_REFUSED_UNVERIFIED),
+        ("gate_state_unknown", OPEN_REFUSED_GATE_STATE_UNKNOWN),
     ])
     def test_refusal_text(self, open_page, code, text):
         pg = open_page("unknown", latched=True)

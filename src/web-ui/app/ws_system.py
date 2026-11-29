@@ -133,6 +133,8 @@ def _gate_section(cdsp_col) -> dict:
             "state": state,
             "mute_unverified": latched,
             "mute_in_progress": in_progress,
+            # F-320 E c2 (AE): why GM last closed the gate on its own.
+            "close_reason": gm_state.get("close_reason"),
         }
     return {"gate_open": False, "venue": None, "venue_loaded": False,
             "state": state, "mute_unverified": latched,

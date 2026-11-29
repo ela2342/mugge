@@ -258,6 +258,8 @@ fn run_pipewire(
     // UX r2 b8717e63 indicators: the last limiter guard result (the 30-s
     // check and every open_gate); None until the first check.
     let limiter_check: Rc<RefCell<Option<Result<(), String>>>> = Rc::new(RefCell::new(None));
+    // F-320 E c2 (AE): the reason GM last closed the gate on its own.
+    let close_reason: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
     // US-140: Settlement epoch counters (deterministic reconciler settlement).
     // Both live on the PW main loop thread — Cell<u64> is sufficient (no sync needed).
@@ -361,6 +363,7 @@ fn run_pipewire(
         let coeffs = coeffs.clone();
         let gate_zero = gate_zero.clone();
         let limiter_check = limiter_check.clone();
+        let close_reason = close_reason.clone();
         move |_expirations| {
             // Drain all pending commands.
             while let Ok(cmd) = cmd_rx.try_recv() {
@@ -395,6 +398,7 @@ fn run_pipewire(
                     &coeffs,
                     &gate_zero,
                     &limiter_check,
+                    &close_reason,
                 );
             }
         }
@@ -452,6 +456,7 @@ fn run_pipewire(
         let limiter_record = limiter_record.clone();
         let coeffs = coeffs.clone();
         let limiter_check = limiter_check.clone();
+        let close_reason = close_reason.clone();
         move |_expirations| {
             run_gain_integrity_check(
                 &gain_integrity_state,
@@ -462,6 +467,7 @@ fn run_pipewire(
                 &gate_open,
                 &gate_zero,
                 (&limiter_record, &coeffs, &limiter_check),
+                &close_reason,
             );
         }
     });
@@ -597,6 +603,7 @@ fn dispatch_rpc_command(
     coeffs: &Option<(std::path::PathBuf, std::path::PathBuf)>,
     gate_zero: &std::rc::Rc<std::cell::RefCell<gate_zero::GateZero>>,
     limiter_check: &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
+    close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
 ) {
     use rpc::{DeviceStatus, GraphEvent, LinkSnapshot, RpcResult};
 
@@ -691,6 +698,7 @@ fn dispatch_rpc_command(
             snap.gate_open = is_gate_open;
             snap.gate_state = gate_state_str(&gate_zero.borrow(), is_gate_open).to_string();
             snap.limiter = limiter_guard::status_json(limiter_record, &limiter_check.borrow());
+            snap.close_reason = close_reason.borrow().clone();
             snap.venue_loaded = venue.is_some();
             snap.persisted_venue = venue;
             snap.quantum = if gi_cache.force_quantum > 0 {
@@ -893,6 +901,7 @@ fn dispatch_rpc_command(
             drop(g);
 
             *gate_open.borrow_mut() = true;
+            *close_reason.borrow_mut() = None;
 
             let venue_name = active_venue.borrow().clone().unwrap_or_default();
             info!(
@@ -1086,7 +1095,9 @@ const GATE_ZERO_TICK_MS: u64 = 1000;
 
 /// F-320 E: open_gate's refusal while the gate state is unknown.
 #[cfg(feature = "pipewire-backend")]
-const GATE_UNKNOWN_REFUSAL: &str = "gate state unknown: GraphManager has not yet \
+/// It starts with a stable code (`gate_state_unknown`) the web UI keys its
+/// UX text on (UX r1 74edd8a7); the rest is the fallback text.
+const GATE_UNKNOWN_REFUSAL: &str = "gate_state_unknown: GraphManager has not yet \
 read all gains back at 0 (after its start or a closed-gate gain); try again in a few seconds";
 
 /// "open", "closed" or "unknown" for get_state / get_gate (F-320 E).
@@ -1187,6 +1198,7 @@ fn run_gain_integrity_check(
         &Option<(std::path::PathBuf, std::path::PathBuf)>,
         &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
     ),
+    close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
 ) {
     // F-320 E c2: the gate state when the read starts.
     let closed_at_read_start = !*gate_open.borrow();
@@ -1217,10 +1229,16 @@ fn run_gain_integrity_check(
     if gate_zero.borrow().confirmed() {
         if let Ok(Some(levels)) = gate_zero::parse_pw_dump_levels(json_str) {
             if gate_zero::closed_gate_gain_found(closed_at_read_start, !*gate_open.borrow(), &levels) {
-                log::error!(
-                    "closed-gate gain found: {} not 0 with the gate closed; writing 0 on all 8",
-                    gate_zero::nonzero(&levels).join(", "),
+                // UX r2 (b+): a warning on every re-zero, with each value.
+                log::warn!(
+                    "closed-gate gain found: {} with the gate closed; writing 0 on all 8",
+                    gate_zero::nonzero_detail(&levels),
                 );
+                // AE (b++): the close reason, shown in the existing gate
+                // state line until the next open.
+                let reason = gate_zero::closed_gate_reason(&levels);
+                *close_reason.borrow_mut() = Some(reason.clone());
+                let _ = event_tx.send(rpc::GraphEvent::GateClosed { reason });
                 let g = graph.borrow();
                 if !zero_all_gains(reg_handle, &g) {
                     log::error!("closed-gate gain found: a zero write failed; retrying on the next tick");
@@ -1426,6 +1444,7 @@ fn build_state_snapshot(
         gate_open: false,
         // Set by GetState from the gate-zero state (F-320 E).
         gate_state: "unknown".to_string(),
+        close_reason: None,
         venue_loaded: false,
         persisted_venue: None,
         quantum: 0,

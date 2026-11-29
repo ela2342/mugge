@@ -276,8 +276,13 @@
     }
 
     // F-439 W8a/W8b: Open Gate refused (409) during a mute sweep, or after a
-    // mute that was not verified.  Only these two codes, from this endpoint.
+    // mute that was not verified (and F-320 E: GM still confirming every
+    // gain at 0).  Only these codes, from this endpoint.
     var OPEN_REFUSED = {
+        // F-320 E (UX r1 74edd8a7): GM is confirming every gain at 0.
+        gate_state_unknown: "Not opened: the system is still checking that " +
+            "every output is at 0 (normally a few seconds after a start). " +
+            "Try again in a moment.",
         mute_in_progress: "Open Gate refused: a mute is still running. Wait " +
             "until it finishes, then try again.",
         mute_unverified: "Open Gate refused: the last mute could not be " +
@@ -286,6 +291,7 @@
             "amps and IEM/headphone feeds off."
     };
     var openRefusalShown = false;
+    var lastCloseReason = null;
 
     // W8: the refusal text stays until the next Open Gate or a good MUTE.
     document.addEventListener("pi-audio-mute", function (ev) {
@@ -428,6 +434,14 @@
                     if (gateOpen && gate.venue) currentVenue = gate.venue;
                 }
                 updateGateUI();
+            }
+            // F-320 E c2 (AE): GM closed (kept closed) the gate on its own
+            // after a closed-gate gain; its reason shows in the state line
+            // until the next open.
+            var cr = gate.close_reason || null;
+            if (cr !== lastCloseReason) {
+                lastCloseReason = cr;
+                if (cr) setStatus("gate-status", "Gate closed: " + cr, "c-warning");
             }
             // Gate events (if ever forwarded) also give a close reason.
             var type = gate.type || gate.event;

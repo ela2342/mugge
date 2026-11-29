@@ -93,6 +93,10 @@ pub struct StateResponse {
     /// all 8 gains back at 0 since its start, or after a closed-gate gain
     /// was found).
     pub gate_state: String,
+    /// F-320 E c2 (AE): why GM last closed the gate on its own, e.g. "a
+    /// gain was above 0 while muted; set back to 0 (Left)"; cleared when
+    /// the gate opens. null when there is none.
+    pub close_reason: Option<String>,
     pub venue_loaded: bool,
     pub persisted_venue: Option<String>,
     pub quantum: u32,
@@ -157,6 +161,10 @@ pub struct StateSnapshot {
     /// all 8 gains back at 0 since its start, or after a closed-gate gain
     /// was found).
     pub gate_state: String,
+    /// F-320 E c2 (AE): why GM last closed the gate on its own, e.g. "a
+    /// gain was above 0 while muted; set back to 0 (Left)"; cleared when
+    /// the gate opens. null when there is none.
+    pub close_reason: Option<String>,
     pub venue_loaded: bool,
     pub persisted_venue: Option<String>,
     pub quantum: u32,
@@ -180,6 +188,7 @@ impl StateSnapshot {
             devices,
             gate_open: false,
             gate_state: "unknown".to_string(),
+            close_reason: None,
             venue_loaded: false,
             persisted_venue: None,
             quantum: 0,
@@ -681,6 +690,7 @@ fn handle_get_state(
             devices: snap.devices,
             gate_open: snap.gate_open,
             gate_state: snap.gate_state,
+            close_reason: snap.close_reason,
             venue_loaded: snap.venue_loaded,
             persisted_venue: snap.persisted_venue,
             quantum: snap.quantum,
@@ -703,6 +713,7 @@ fn handle_get_state(
                 devices: snap.devices,
                 gate_open: snap.gate_open,
                 gate_state: snap.gate_state,
+                close_reason: snap.close_reason,
                 venue_loaded: snap.venue_loaded,
                 persisted_venue: snap.persisted_venue,
                 quantum: snap.quantum,
@@ -728,6 +739,7 @@ fn handle_get_state(
                 devices: snap.devices,
                 gate_open: snap.gate_open,
                 gate_state: snap.gate_state,
+                close_reason: snap.close_reason,
                 venue_loaded: snap.venue_loaded,
                 persisted_venue: snap.persisted_venue,
                 quantum: snap.quantum,

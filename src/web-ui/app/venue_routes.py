@@ -230,6 +230,14 @@ async def gate_open():
         # UX r2 b8717e63 states 2/3: a limiter refusal in the UX words.
         from . import limiter_indicators
         reason = str(exc).split("failed: ", 1)[-1]
+        # F-320 E: GM's stable code while it confirms every gain at 0; the
+        # browser shows the UX text for the code (UX r1 74edd8a7).
+        if reason.split(":", 1)[0] == "gate_state_unknown":
+            log.warning("Open Gate refused: %s", reason)
+            return JSONResponse(
+                status_code=409,
+                content={"ok": False, "error": "gate_state_unknown", "detail": reason},
+            )
         limiter = limiter_indicators.refusal_message(reason)
         if limiter is not None:
             log.warning("Open Gate refused by the limiter guard: %s", reason)
