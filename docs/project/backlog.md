@@ -4651,6 +4651,49 @@ priority!"
   - OPEN TRACKING (v395; supersedes v394's line): as v394 minus F-584
     / F-587 (CLOSED). The amps-on state (header) applies. Others as in
     v394.
+  - v395 PUSHED (CM): b52beda6972bb66ac035292d055b4ea43d0c7d7a. v396
+    bases on it and consumes PM addendum 205
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v396-add205-20261129.txt,
+    sha256
+    90c7442557afdfd4b2d6b19c1facbc2619eede8fcf8d2a8416ffc70686f3acae).
+    Built at MILESTONE: PR #96 merged.
+  - PR #96 (the D-110 docs: CLAUDE.md "Pi 5 State", nixos-upgrade
+    Section 8.5 / 8.8, safety.md F-584 closed) MERGED by head sha
+    ca42e701 as main aa362dff51cd241b89ded39a7212cf2036f78550: 7/7 at
+    52377326 plus three reviewer-requested fixes without re-review
+    (2c7b866e, d68e6cdf, ca42e701; speed mode); ci-gate green (run
+    46259800245, docs-only); the merge record on the PR. worker-10
+    merges main into part 3 (#95) at the next convenient point. Rows
+    24 and 5 are still NOT on main (they ride with part 3; the row-24
+    condition for home amps-on stands).
+  - F-587 POST-READS (extra evidence; OBSERVE 6ff292fe, run SUMS
+    c693a2f95f15afb21669a9ef4266b156467bf083f3544c24e5dc06baafb5c475):
+    R-a meters live (pos advancing, -120 dB); R-b signal-gen playing
+    false; R-c exactly ONE pi4audio-convolver node (id 52): Props[0] =
+    audioconvert props, Props[1] = the 130 chain controls (16/16 gains
+    0, limiters present). The double gains read = a PRINT ARTEFACT
+    (the Architect confirmed); kits judge on the Props entry that
+    carries the keys. WS-A PART 3 open as DRAFT PR #95 (CI on Linux;
+    item C = the F-320 E fix in); not a review request yet.
+  - PROCESS NOTES (no F-IDs): the TW edited their RELEASED D-110 lab
+    note r1 (2fb2349d) in place twice (now f43d041e); r2
+    df0bcf4f8c7f2d2fa2ad03f255faca2267d7490d123aa4adbcd97baaa03b57c8
+    supersedes it: cite r2 only (self-reported). The second
+    released-file change today, after worker-5's RUN-LOG line; the
+    never-overwrite-released-files rule applies to all roles.
+  - OWNER OPTION (team-lead, via the UX; not in part 3): the "re-zero
+    safety notice" (part-3 C r2 1923c49a section b): a persistent,
+    click-to-dismiss "A gain was found above 0 while muted and was set
+    back to 0 (<channel>)" (the AE asked for it as a safety event); to
+    the OWNER in the next mock-up pass with the single control (F-609,
+    0fa7ae34). OWNER DECISION PENDING.
+  - OPEN TRACKING (v396; supersedes v395's line): WS-A part 3 (#95
+    draft; merge main aa362dff in); the F-348 fix (worker-10 after
+    part 3); the cold power-on series; US-183 (a boot with form
+    e142eb9a); F-614; OWNER DECISIONS PENDING: the D-118 mock-up + the
+    re-zero notice, the US-184 design, the workflow model (incl. the
+    human check and the venue-profile refusal); F-602 upstream
+    (worker-6). The amps-on state (header) applies. Others as in v395.
 
 ## Reserved IDs
 
