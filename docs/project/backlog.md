@@ -42,6 +42,12 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- PI STATE 2026-11-29 morning (v386; supersedes the v385 Pi-state line
+  below): the DEFAULT stays 1b (lxfvf6k4, Mixxx 2.5). The patched
+  native Mixxx (9jhxl5ym, head 26f53b02) passed TB5: 5 of 5 CLEAN (5
+  warm tryboots, 0 cold); "warm-boot clean" only; gig-ready needs the
+  owner-gated cold series. OWNER DECISIONS pending: the morning
+  summary (Mixxx default first).
 - PI STATE 2026-11-29 (v385; supersedes the v384 Pi-state line below):
   the Pi DEFAULT is 1b (lxfvf6k4: Mixxx 2.5 via pw-jack, q256, 443,
   the F-549 dropout fix); DEFAULT-1B PASS (worker-5, SHA256SUMS
@@ -3966,6 +3972,110 @@ priority!"
     AC7 re-read; W-2; F-593 cables; F-594; F-582; the AC13 restatement
     at q256 (PO). The amps-on state (header) applies. Others as in
     v384.
+  - v385 PUSHED (CM): 6f9b60c0f8af16df75ccfbea760455242718d99f. v386
+    bases on it and consumes PM addendum 195
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v386-add195-20261129.txt,
+    sha256
+    826cac25a39599799f1eda8e0d43f55fe4f932e244dd4892b181f91967ac1023).
+    Built at MILESTONE: TB5 (a Pi result).
+  - 1b DEFAULT DETAIL (worker-5 runs/default-1b, SUMS 4e389945): boot
+    d5c5d2c4; config.txt 7c357e3a (was 5c33fffd = #88; before that
+    fb110be3 = main); 443 + 8080 200 (nft redirect present); Mixxx
+    2.5.3 UI loaded full screen (V3D, LateNight) on the current fresh
+    DB with the owner's library; JACK links correct; 0 Mixxx ->
+    USBStreamer; one USBStreamer, the sole driver; q256; gate closed;
+    16/16 = 0; no failed units; 74.9 C; uvicorn 9.5 % idle; 0 re-sync
+    lines; pcm-bridge-capture ERR 244 flat. g/ keeps all 7 dirs;
+    g/MAP.txt not edited (lxfvf6k4 is not a profile generation;
+    F-594). Rollback to #88 = the 90-rollback step.
+  - LIBRARY CORRECTION (Architect 8e949498, a SOURCE reading, not
+    tried on the Pi): Mixxx main's schema 40 is min_compatible 3, so
+    Mixxx 2.5 can probably open the owner's main library; the earlier
+    "2.5 cannot read it" (the reason for the rename in v384) was
+    WRONG; the rename was unneeded but harmless (5e62787a untouched).
+    OWNER OPTION: rename it back on 1b to get the main library (with
+    the cues / analysis) in 2.5. "Can probably" stays until 2.5 has
+    opened a schema-40 file on the Pi (team-lead).
+  - TB5 (team-lead choice (a), risk accepted;
+    CM-CHG-.89-MIXXX-F595-TB5, 37aff9bf; worker-5
+    runs/mixxx-f595-tb5/): patched native Mixxx 9jhxl5ym (head
+    26f53b02: F-595 P1 / P2 + F-584; patch set approved by the
+    Architect 459ba8b5, AE co-released) = 5 of 5 CLEAN (5 warm
+    tryboots, 0 cold); boots 3c85ac45, c62931db, 9edb698a, 133489da,
+    59ee3507. Classifier bug found and fixed (kit r3a 4c995fcd;
+    two-way fixture proof 3eb311dd; boot 1 re-classed from the same
+    raw file, the old line kept); the QE's one-line confirmation
+    PENDING. End state S2 (685dd8b3): live DB == the fresh 2.5 library
+    56a5e477; .main-schema40 == 5e62787a; test copy
+    mixxxdb.sqlite.test-copy-main (eac7a306); the lswt gcroot removed
+    (no GC); tryboot.txt removed; config.txt 7c357e3a (1b); the reboot
+    into 1b + final reads in progress. AD: warm only; gig-ready needs
+    the cold series (owner-gated). For the AE: the USBStreamer driver
+    ERR 1 (start-up, flat) on 4 of 5 boots. PROCESS DEVIATION: boots
+    3-5 ran before the QE's verdict-script check arrived and boot 5
+    was armed despite the CM's hold (messages most likely queued
+    behind the loop); nothing unsafe (gate closed, amps off, raw data
+    kept, within the 5-boot grant) -> F-599.
+  - #93 (WS-A part 2): head aee907b9a1c7c3fdeeeb5bddf09745133b782da7
+    (final docs merge, tree 1b53bc5c, docs-only vs 1e13a1a4); 7/7
+    APPROVE at 55c0bf14 (TW 58a12b3b, UX 61f4d6d9, SecSpec 827f395b,
+    QE 5123cb78, AD f830e7c0, Architect ebcd5efe, AE bc2e0362, no
+    veto), reconfirmed at 1e13a1a4; requester confirmations all in
+    (PO, AE, Architect, SecSpec, UX). r16b
+    (cd1ecbbbbd44f5d951c5288566986f41b1a85d9dd85f2fa435d7a912b1ff0f23)
+    LANDED via TW commit 6 dbf6aaab (+ 920a5cbe AC13 header, +
+    3952e516 US-183.md): the AC13 q256 story-text item closes with the
+    merge. The Architect's AC13 q256 addendum 07d6973d RELEASED by the
+    AE + QE (QE: the 45b96ff6 per-sample quantum read applies on top;
+    the S2 P2 classes lapse). REMAINING GATE: CI green by name at
+    aee907b9 + the Pi check (the F-587 acceptance + the limiter
+    readback). Merge gate detail: TW docs part 2; QE C1
+    (limiter-offline, board-guard 0 FAIL, GM cargo incl.
+    limiter_guard, e2e TestGateOpenShowsVenueGains + the formerly
+    skipped gate test, test_filter_deploy_e2e); QE C2 a recorded run
+    of test_filter_chain_config.py at the final head; QE C3 / AE C1
+    the Pi (F-587 restart acceptance, limiter readback == record,
+    equal latency on all 4, guard negatives, signal-gen idle, the AE's
+    P1-P9).
+  - #93 FOLLOW-UPS: F-590 extended (the limiter guard's pw-dump at
+    open_gate, Architect F1); Architect F2 = the profile-activation
+    owner decision, recorded as a FACT only (D-100): it writes a
+    second filter config without the limiters; the issue predates #93;
+    the owner should know before pressing it; Architect F3 (Mixxx
+    stays stopped after a PW crash) stays under F-587; AE F1 (venue ->
+    profile refusal not built) and AE F2 (a validated set opens the
+    gate automatically; "my filter-content review stays the human
+    check") = OWNER DECISION PENDING under the workflow model: (a)
+    keep auto, (b) require an AE look before the first amps-on session
+    with new filters; AD N1: "Amps off?" is a confirmation, not an
+    interlock (with F-581); F-598 (gig-ops doc, AD N2 + N3). UX U2
+    (raw GM refusal strings) rides with the owner's limiter-indicator
+    choice. F-596 scope: path containment + rejecting "/" and a
+    leading dot only; every existing name works; the SecSpec's
+    stricter ^[a-z0-9][a-z0-9._-]{0,63}$ is an OWNER OPTION, not
+    implemented.
+  - WS-A PART 3 (worker-10, ws/A-part3 at aee907b9; assignment
+    live/project-manager/pm-assign-worker10-wsa3-r1-20261129.md,
+    83f4d3d1d0624f32ea8833b421ad90868e6cef8741b01bc7cf02bd4c3e42ec45):
+    F-590 94b6aeb6 (the Architect accepts the drain-thread variant);
+    F-596 4dca8a05 (a fix commit pending: no new name restriction);
+    F-597 dde1445a (the UX check pending). Out of scope: owner
+    decisions.
+  - MORNING SUMMARY: r1 100a555d and r2 5160f034 VOID; r3
+    live/project-manager/owner-morning-summary-20261129-r3.md
+    (b83dae194a9860efb738d611cc05ba757cc46dff716e4d82bb266c465c87a072)
+    current; r4 (the TB5 result, the #93 facts, the human-check
+    option, the profile-name option, the TB5 deviation) follows with
+    the final 1b reads. US-183 status line for the TW: "IN PROGRESS
+    (PM, 2026-11-29): #88 merged (5d4f0c94); the Pi boots 1b by
+    default (Mixxx 2.5, q256); open: AC7 (AC1-AC7 together on one
+    default boot; AC6 re-read on that boot), W-2 (the CPU sample), and
+    the Mixxx default (native patched vs 2.5, owner decision)."
+  - OPEN TRACKING (v386; supersedes v385's line): the owner's morning
+    decisions; the QE's TB5 confirmation; the final 1b reads; #93 CI +
+    the Pi check; WS-A part 3; the cold series for F-595
+    (owner-gated); F-599 (CM + QE); F-593 cables; F-594; F-582. The
+    amps-on state (header) applies. Others as in v385.
 
 ## Reserved IDs
 
@@ -4253,6 +4363,8 @@ Next free (v382; supersedes the line above; F-593 filed in this
 version): F-594, US-184, D-110, T66.
 Next free (v383; supersedes the line above; F-594 and F-595 filed in
 this version): F-596, US-184, D-110, T66.
+Next free (v386; supersedes the line above; F-596 to F-600 filed in
+this version): F-601, US-184, D-110, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -18104,6 +18216,25 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P2
 
+- **F-598** P2, before gigs (TW docs; AD N2 + N3 on #93): a gig-ops
+  document: (N2) the limiter guard fails closed, so at a gig a name
+  change or a damaged store means NO PA; name the symptom and the
+  rollback step; (N3) the limiter ceilings are computed for the boot
+  venue; a louder venue chosen later stays capped (errs toward
+  quieter). Dup check: no gig-ops / runbook item. Related: D-109,
+  F-581, F-594, US-183.
+
+- **F-599** P2, process (CM + QE): a hold or a new condition cannot
+  reach a worker during a long multi-step run (a boot loop, a build
+  chain); messages queue until the tool call ends (L-040). Seen in TB5
+  (boots 3-5 ran before the QE's check; boot 5 armed despite the CM's
+  hold; nothing unsafe) and twice before (the nix runs on bcc353ed
+  "finished before the hold", 2026-10-25; worker-2's local merge
+  10f9b8bf "before the PM HOLD arrived", F-439). Proposal for the CM +
+  QE to settle (not a PM rule): multi-step Pi runs check a CM
+  hold-marker file between steps (the F-481 end-marker pattern in
+  reverse). Related: F-481, L-040.
+
 - **F-594** P2, small (Architect): prune-gens.nix should keep an
   explicit "pinned rollback" list. Today rollback generation H
   (89p0njyd) survives only by the accident of not being the "newest
@@ -18663,6 +18794,27 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-596** P3 LOW (SecSpec 827f395b): POST /filters/generate joins
+  the profile name into filesystem paths. FIX (WS-A part 3,
+  worker-10): a path-containment check + rejecting "/" and a leading
+  dot; every existing name still works; one helper, also for the #55
+  measurement-session profile_name item (same class as F-372 / F-398).
+  OWNER OPTION, not implemented: the SecSpec's stricter
+  ^[a-z0-9][a-z0-9._-]{0,63}$.
+
+- **F-597** P3 (UX 61f4d6d9; the next WS-A part): (1) the Graph tab
+  drops the speaker exit lines; draw the limiter nodes (WS-A part 3,
+  dde1445a); (2) U1: the checkbox text "amps and IEM/headphone feeds"
+  (wording; later); (3) U4: the new E2E pins "-INF dB"; update it with
+  F-567. Related: F-555, F-567, D-109.
+
+- **F-600** P3 LOW (SecSpec; robustness only, no traversal; next WS-A
+  PR; found by worker-10 during F-596): speaker_routes.py (_SAFE_NAME,
+  l.52 / 91 / 117 at aee907b9) and hardware_routes validate names with
+  re.match + "$", so a name ending in "\n" passes (an odd filename /
+  log line). Fix: .fullmatch (or \Z). Dup check: no backlog hit.
+  Related: F-596.
 
 - **F-589** P3, the next WS-A PR (one bundle; TW for the docs points):
   follow-ups from the #92 round: (1) SecSpec LOW nit: the IRQ-prio
