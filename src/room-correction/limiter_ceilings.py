@@ -238,6 +238,10 @@ BOOT_PROFILE = "2way-200hz-markaudio-ultimax"
 BOOT_FIR_DIR = "configs/coeffs/markaudio-ultimax-200hz"
 CONF = "configs/pipewire/30-filter-chain-convolver.conf"
 RECORD = "configs/pipewire/limiter-record.json"
+# A byte-identical copy inside the GM crate for its unit tests: the GM Nix
+# derivation's source is src/graph-manager only, so the tests cannot read
+# configs/. Written and checked with the shipped record (--write/--check).
+GM_RECORD_COPY = "src/graph-manager/tests/fixtures/limiter-record.json"
 
 
 def boot_result(root: Path, fir_dir: Path | None = None) -> dict:
@@ -289,11 +293,15 @@ def main(argv=None) -> int:
     rec_p = Path(a.record) if a.record else root / RECORD
     new_conf = splice(conf_p.read_text(), render_conf_block(res))
     new_rec = json.dumps(record(res, BOOT_PROFILE), indent=1, sort_keys=True) + "\n"
+    outputs = [(conf_p, new_conf), (rec_p, new_rec)]
+    if not a.record:
+        outputs.append((root / GM_RECORD_COPY, new_rec))
     if a.write:
-        conf_p.write_text(new_conf)
-        rec_p.write_text(new_rec)
+        for p, new in outputs:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(new)
         return 0
-    stale = [str(p) for p, new in ((conf_p, new_conf), (rec_p, new_rec))
+    stale = [str(p) for p, new in outputs
              if not p.exists() or p.read_text() != new]
     for s in stale:
         print("STALE:", s)

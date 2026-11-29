@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn status_json_carries_record_facts_and_the_last_check() {
-        let shipped = include_str!("../../../configs/pipewire/limiter-record.json");
+        let shipped = include_str!("../tests/fixtures/limiter-record.json");
         let rec = Some(LimiterRecord::parse(shipped));
         let v = status_json(&rec, &None);
         assert_eq!(v["record"], "ok");
@@ -398,11 +398,16 @@ mod tests {
         assert_eq!(status_json(&Some(LimiterRecord::parse(&fs)), &None)["failsafe"], true);
     }
 
+    /// tests/fixtures/limiter-record.json is a byte-identical copy of the
+    /// shipped configs/pipewire/limiter-record.json (the GM Nix source has
+    /// no configs/): limiter_ceilings.py --write writes both, and its
+    /// --check (test_shipped_conf_and_record_are_current) fails if they differ.
+    ///
     /// F-607: the SHIPPED record pins enabled, extsc, scp (all 3 instances)
     /// and slink (the stereo mains), so a bypassed limiter is refused.
     #[test]
     fn shipped_record_pins_enabled_extsc_scp_slink() {
-        let r = LimiterRecord::parse(include_str!("../../../configs/pipewire/limiter-record.json"))
+        let r = LimiterRecord::parse(include_str!("../tests/fixtures/limiter-record.json"))
             .unwrap();
         for inst in ["limiter_mains", "limiter_sub1", "limiter_sub2"] {
             let c = &r.instances[inst];

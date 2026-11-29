@@ -424,6 +424,9 @@
             mkdir src
             cp -r ${./src/room-correction} src/room-correction
             cp -r ${./configs} configs
+            # limiter_ceilings --check also covers GM's test copy of the record.
+            mkdir -p src/graph-manager/tests
+            cp -r ${./src/graph-manager/tests/fixtures} src/graph-manager/tests/fixtures
             chmod -R u+w src configs
             cp ${./src/camilladsp-test/test_config.yml} src/room-correction/test_camilladsp.yml
             test -d configs/venues && test -d configs/speakers || { echo "configs/ missing in sandbox"; exit 1; }
