@@ -71,9 +71,15 @@ in
     systemd.user.services = lib.mapAttrs' (name: inst:
       lib.nameValuePair "pcm-bridge-${name}" (lib.mkIf inst.enable {
         description = "PCM Bridge audio stream: ${name}";
+        # F-587 (Architect r2 e64f7bfb): tied to pipewire.service. BindsTo
+        # stops it when PW stops or dies, PartOf carries an explicit PW
+        # restart, WantedBy=pipewire.service starts it whenever PW starts
+        # (also PW's own restart after a crash). Before, a PW restart left
+        # the process running but disconnected (F-579).
         after = [ "pipewire.service" ];
-        wants = [ "pipewire.service" ];
-        wantedBy = [ "default.target" ];
+        bindsTo = [ "pipewire.service" ];
+        partOf = [ "pipewire.service" ];
+        wantedBy = [ "default.target" "pipewire.service" ];
 
         serviceConfig = {
           Type = "simple";

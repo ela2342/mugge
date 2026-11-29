@@ -101,11 +101,17 @@ in
     systemd.user.services = lib.mapAttrs' (name: inst:
       lib.nameValuePair "level-bridge-${name}" (lib.mkIf inst.enable {
         description = "Level Bridge metering: ${name} (D-049)";
+        # F-587 (Architect r2 e64f7bfb): tied to pipewire.service. BindsTo
+        # stops it when PW stops or dies, PartOf carries an explicit PW
+        # restart, WantedBy=pipewire.service starts it whenever PW starts
+        # (also PW's own restart after a crash). Before, a PW restart left
+        # the process running but disconnected (F-579).
         after = [ "pipewire.service" ]
           ++ lib.optionals inst.managed [ "pi4audio-graph-manager.service" ];
-        wants = [ "pipewire.service" ]
-          ++ lib.optionals inst.managed [ "pi4audio-graph-manager.service" ];
-        wantedBy = [ "default.target" ];
+        wants = lib.optionals inst.managed [ "pi4audio-graph-manager.service" ];
+        bindsTo = [ "pipewire.service" ];
+        partOf = [ "pipewire.service" ];
+        wantedBy = [ "default.target" "pipewire.service" ];
 
         serviceConfig = {
           Type = "simple";

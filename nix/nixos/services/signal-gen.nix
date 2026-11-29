@@ -42,10 +42,16 @@ in
 
     systemd.user.services.pi4audio-signal-gen = {
       description = "RT Signal Generator for Pi Audio Workstation (D-037, D-040)";
+      # F-587 (Architect r2 e64f7bfb): tied to pipewire.service. BindsTo
+      # stops it when PW stops or dies, PartOf carries an explicit PW
+      # restart, WantedBy=pipewire.service starts it whenever PW starts
+      # (also PW's own restart after a crash). Before, a PW restart left
+      # the process running but disconnected (F-579).
       after = [ "pipewire.service" "wireplumber.service" "pi4audio-graph-manager.service" ];
-      requires = [ "pipewire.service" ];
+      bindsTo = [ "pipewire.service" ];
+      partOf = [ "pipewire.service" ];
       wants = [ "wireplumber.service" "pi4audio-graph-manager.service" ];
-      wantedBy = [ "default.target" ];
+      wantedBy = [ "default.target" "pipewire.service" ];
 
       serviceConfig = {
         Type = "simple";
