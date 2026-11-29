@@ -154,7 +154,12 @@ class TestGateControls:
 
     def test_gate_open_close_via_api_reflected_in_browser(
             self, config_page, local_demo_url):
-        """Gate state changes via API are reflected in the browser UI."""
+        """Gate state changes via API are reflected in the browser UI.
+
+        A REAL check (no skip): the Config tab's indicator follows the gate
+        state on /ws/system, so a change made elsewhere (here: the API) shows
+        within seconds (the QE #93 C1 item; it skipped before because
+        venue.js only reacted to gate events that never arrive)."""
         _wait_for_ws_data(config_page)
 
         # Select and open gate via API
@@ -162,12 +167,11 @@ class TestGateControls:
             _api_post(local_demo_url, "/api/v1/venue/select",
                       {"venue": VENUE_NAME})
             _api_post(local_demo_url, "/api/v1/venue/gate/open")
-        except Exception:
-            pytest.skip("Could not open gate via API")
+        except Exception as exc:
+            pytest.fail(f"Open Gate via the API failed: {exc}")
 
-        # Gate indicator updates via WS event (gate_opened) which may
-        # take several seconds to propagate in local-demo. Poll instead
-        # of using a flat timeout.
+        # The indicator follows gate.state on /ws/system (GM polled about
+        # every 0.5 s, pushed on change). Poll instead of a flat timeout.
         try:
             config_page.wait_for_function(
                 """() => {
@@ -183,9 +187,8 @@ class TestGateControls:
                 _api_post(local_demo_url, "/api/v1/venue/gate/close")
             except Exception:
                 pass
-            pytest.skip(
-                "Gate indicator did not update to OPEN — "
-                "local-demo may not propagate gate events via WebSocket")
+            pytest.fail("the Config tab's gate indicator did not show OPEN "
+                        "within 10 s of an API-made Open Gate")
 
         # Close gate via API
         try:
@@ -202,9 +205,8 @@ class TestGateControls:
                 timeout=10_000,
             )
         except Exception:
-            pytest.skip(
-                "Gate indicator did not update to CLOSED — "
-                "local-demo may not propagate gate events via WebSocket")
+            pytest.fail("the Config tab's gate indicator did not show CLOSED "
+                        "within 10 s of an API-made Close Gate")
 
 
 def _api_get(base_url, path, timeout=10):

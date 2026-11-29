@@ -635,7 +635,12 @@ class TestOpenGateRefused:
         expect(status).to_have_class(re.compile(r"\bc-danger\b"))
         expect(status).not_to_contain_text("Close Gate FAILED")  # never W3
         expect(pg.locator("#gate-open-btn")).to_be_enabled()
-        expect(pg.locator("#gate-indicator")).to_have_text("CLOSED")
+        # UX ruling (#93): the server reports gate.state "unknown" here (the
+        # mute latch), so the Config indicator says UNKNOWN in red, as the
+        # gate banner does; the Open/Close buttons are unchanged.
+        ind = pg.locator("#gate-indicator")
+        expect(ind).to_have_text("UNKNOWN", timeout=UI_TIMEOUT_MS)
+        expect(ind).to_have_class(re.compile(r"\bc-danger\b"))
 
     def test_refusal_cleared_by_an_ok_mute(self, open_page):
         pg = open_page("unknown", latched=True)
