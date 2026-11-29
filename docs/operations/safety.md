@@ -23,9 +23,9 @@ boot runs the patched Mixxx main without `--developer`. It no longer logs
 from the real-time audio thread on underflows. Xrun counts from any Mixxx
 session that ran with `--developer`, including every session before #94,
 may be inflated by that logging.
-This start without `--developer` is shown on 5 warm test boots, 5 Mixxx
-restarts and the D-110 deploy boot (a plain reboot); cold boots (power-on)
-are not yet tested (QE).
+This start without `--developer` is shown on 5 warm test boots and the
+D-110 deploy boot (a plain reboot); cold boots (power-on) are not yet
+tested (QE).
 
 **No amps, headphones or IEM, and no signal-gen measurement use,** until
 every Pi 5 row of the AMPS-ON PRECONDITION LIST (Pi 5) below holds. The
