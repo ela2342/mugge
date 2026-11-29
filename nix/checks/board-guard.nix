@@ -419,6 +419,12 @@ let
         !(e ? PI4AUDIO_PW_CONF_DIR) && !(e ? PI4AUDIO_SPA_CONFIG) && !(e ? PI4AUDIO_COEFFS_DIR); }
   ];
 
+  # F-587 (Arch r2): the convolver output is not passive; the speaker path
+  # must run without a meter bridge pulling on it.
+  f587Checks = [
+    { name = "convolver output not passive (F-587)"; ok = !(lib.hasInfix "node.passive" convCode); }
+  ];
+
   f551Checks = c: [
     { name = "WP linking off: exact feature list in 56-mugge-no-wp-linking (F-551)"; ok = wpNoLinkCode == wpNoLinkExpected; }
     { name = "56-mugge-no-wp-linking.conf deployed (F-551)"; ok = wpDeploys c "56-mugge-no-wp-linking.conf"; }
@@ -535,7 +541,7 @@ let
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "no ALSA card-block rule (Pi 4 follow-up)"; ok = !hasCardBlock c; }
       { name = "no mugge cache entry (F-535: Pi 5 only)"; ok = noMugge c; }
-    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ venues c);
+    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ f587Checks ++ venues c);
 
   pi5Common = conf: c: [
     { name = "board is pi5"; ok = c.mugge.board.name == "pi5"; }
@@ -625,7 +631,7 @@ let
       { name = "web UI PCM channels == both pcm-bridge instances (F-548)"; ok = pcmChannelsMatch c; }
       { name = "web UI passkey origins cover 443 and 8080 (F-548)"; ok =
           ((webUnit c).environment.PI4AUDIO_RP_ORIGIN or "") == "https://mugge.local,https://mugge.local:8080"; }
-    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ venues c);
+    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ f587Checks ++ venues c);
 
   installer = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) [

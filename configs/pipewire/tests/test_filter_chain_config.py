@@ -83,8 +83,10 @@ class TestProductionFilterChainConfig(unittest.TestCase):
         self.assertGreaterEqual(count, 2,
                                 "Both capture and playback need node.autoconnect")
 
-    def test_playback_passive(self):
-        self.assertIn("node.passive", self.config)
+    def test_playback_not_passive(self):
+        """F-587: the convolver output must run without a meter pulling on it."""
+        import re
+        self.assertIsNone(re.search(r"^\s*node\.passive\s*=", self.config, re.M))
 
     def test_no_suspend_on_idle(self):
         count = self.config.count("session.suspend-timeout-seconds")

@@ -74,7 +74,7 @@ class TestParseSpaConfig:
         args = parsed["context.modules"][0]["args"]
         play = args["playback.props"]
         assert play["node.name"] == "pi4audio-convolver-out"
-        assert play["node.passive"] is True
+        assert "node.passive" not in play  # F-587: the output is not passive
 
 
 # ── Topology extraction ────────────────────────────────────────
