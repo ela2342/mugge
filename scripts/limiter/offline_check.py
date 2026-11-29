@@ -32,6 +32,9 @@ RATE = 48000
 SECONDS = 2.0
 TOL_DB = 0.01
 # instance -> (channels, test tone Hz, the venue channel key for its gain)
+# The speaker nodes each instance limits (silent slots: owner rule #99).
+NODES = {"limiter_mains": ("left_hp", "right_hp"), "limiter_sub1": ("sub1_lp",),
+         "limiter_sub2": ("sub2_lp",)}
 SIGNALS = {"limiter_mains": (2, 1000.0, "1_sat_l"),
            "limiter_sub1": (1, 50.0, "3_sub1_lp"),
            "limiter_sub2": (1, 50.0, "3_sub1_lp")}
@@ -73,6 +76,8 @@ def main(record_path, venue_path, work):
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     failures = []
+    silent = {e["node"] for e in rec.get("slots", {}).values()
+              if e.get("limit") in ("no-data", "no-speaker")}
     for inst, (channels, freq, vkey) in SIGNALS.items():
         r = dict(rec["instances"][inst])
         plugin = r.pop("plugin")
@@ -84,7 +89,12 @@ def main(record_path, venue_path, work):
             print(f"{'PASS' if ok else 'FAIL'} {inst} {tag} +6 dBFS: out {db(peak):.2f} dBFS <= th {db(th):.2f}")
             if not ok:
                 failures.append(f"{inst} {tag}")
-        # 2. venue gain, 0 dBFS in: no reduction.
+        # 2. venue gain, 0 dBFS in: no reduction. Not for a SILENT slot (no
+        # speaker / no power data, owner rule #99): its clamp is 0 and its
+        # limiter at the LSP minimum, so it is meant to pass nothing.
+        if set(NODES[inst]) <= silent:
+            print(f"SKIP {inst} venue: silent slot ({', '.join(NODES[inst])}: clamp 0)")
+            continue
         g = 10 ** (float(venue["channels"][vkey]["gain_db"]) / 20)
         x = tone(freq, 1.0 * g)
         peak = run(inst, r, plugin, x, channels, work, "venue")
