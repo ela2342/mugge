@@ -42,7 +42,10 @@ graph state against the desired link topology for the active operating mode.
   lifecycle (D-043). WP's linking scripts are disabled.
 - **Process supervision.** systemd manages restarts (`Restart=on-failure`)
   for infrastructure services (GM itself, level-bridge x3, web-UI). GM is
-  an observer of node health, not a supervisor (lifecycle.rs).
+  an observer of node health, not a supervisor (lifecycle.rs). If GM cannot
+  bind its RPC port (4002) even after its retry, it exits with code 75
+  (EX_TEMPFAIL), so systemd restarts it instead of leaving a GM that looks
+  alive but answers no RPC (#99).
 - **Audio processing.** PipeWire's filter-chain convolver handles all DSP
   (D-040). GM manages the links around the convolver, not the convolver
   itself.

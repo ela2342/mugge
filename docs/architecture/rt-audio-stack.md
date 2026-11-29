@@ -409,9 +409,10 @@ the filter topology, coefficient files, and routing.
 
 **Config file (on the Pi 5):** the shipped `configs/pipewire/30-filter-chain-convolver.conf`, installed by
 NixOS into `/etc/pipewire/pipewire.conf.d/` (`nix/nixos/audio/pipewire.nix`). It is the only filter-chain conf
-that a filter deploy uses (F-581). Activating a speaker profile in the web UI can still write a
-`~/.config/pipewire/pipewire.conf.d/30-filter-chain-convolver.conf` with the venue gains as defaults; see
-safety.md, F-348 rule.
+that a filter deploy uses (F-581). Activating a speaker profile in the web UI does not write a PipeWire conf
+either (F-348, #99): it publishes a generation to the coefficient store `/var/lib/mugge/coeffs` (the filters
+plus the generation's `limiter.json` and `delays.json`), which takes effect at the next PipeWire restart, with
+the gate closed. room_correction's `deploy_pw_config` is removed.
 
 The convolver creates two PipeWire nodes:
 - **pi4audio-convolver** (`Audio/Sink`): Capture node — receives audio from
@@ -480,7 +481,10 @@ change across PipeWire restarts (e.g., 43 → 38). Look up the current ID by
 Signal path per channel, as coded in `configs/pipewire/30-filter-chain-convolver.conf`:
 
 - Speaker channels (left, right, sub 1, sub 2):
-  `conv_* -> gain_* -> limiter -> clamp_* -> output`. The per-speaker limiter
+  `conv_* -> delay_* -> gain_* -> limiter -> clamp_* -> output`. The `delay_*`
+  nodes (F-348, #99) boot at 0 s with Feedback and Feedforward pinned 0 (max
+  50 ms); GraphManager writes the loaded generation's `delays.json` at Open
+  Gate. The per-speaker limiter
   (D-109) is the last stage that changes the level. The backstop `clamp_*` sits
   at the limiter ceiling + 0.5 dB and should never act. (The earlier ±1.0 clamp
   before the gain is gone.)
