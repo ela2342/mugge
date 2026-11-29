@@ -220,9 +220,12 @@ The wizard shows "Measure only: install disabled until F-348 fix and
 US-174d" and installs nothing.
 
 22. When filter generation completes, the wizard enters the deploy phase.
-    It copies the generated WAV files to `/etc/pi4audio/coeffs/`, updates
-    the PipeWire filter-chain configuration to reference the new files, and
-    triggers a configuration reload.
+    It closes the audio gate, validates the run, and publishes the WAV
+    files as a new generation under `/var/lib/mugge/coeffs/` (F-581). It
+    does not write any PipeWire configuration. The new filters take effect
+    only after **Apply**: the web UI asks "Amps off?", and on your
+    confirmation it closes the gate and restarts PipeWire; the gate stays
+    closed. Until then the web UI shows "Filters changed, restart needed".
 
     The deploy does NOT restart PipeWire. It updates the convolver
     coefficients in place. There is no USBStreamer transient risk during

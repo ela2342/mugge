@@ -90,7 +90,7 @@ Workers MUST consult you before proceeding with implementation when touching:
 - `configs/pipewire/*.conf` — any PipeWire filter-chain config (gain defaults,
   convolver config, node names)
 - `configs/pipewire/30-filter-chain-convolver.conf` — THE safety-critical file
-- `/etc/pi4audio/coeffs/` or any FIR coefficient WAV files
+- `/var/lib/mugge/coeffs/` (F-581), `/etc/pi4audio/coeffs/` or any FIR coefficient WAV files
 - `src/signal-gen/src/safety.rs` — hard amplitude cap
 - `src/graph-manager/src/watchdog.rs` — safety mute mechanism
 - `src/graph-manager/src/gain_integrity.rs` — gain limit enforcement

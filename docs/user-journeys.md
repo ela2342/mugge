@@ -1129,7 +1129,8 @@ are in Journey 9.
    ```
    Two nodes should appear: `pi4audio-convolver` (capture) and
    `pi4audio-convolver-out` (playback). If missing: check PipeWire config at
-   `~/.config/pipewire/pipewire.conf.d/30-filter-chain-convolver.conf`.
+   `/etc/pipewire/pipewire.conf.d/30-filter-chain-convolver.conf` (the shipped conf on the Pi 5) and, if a profile
+   was activated, `~/.config/pipewire/pipewire.conf.d/30-filter-chain-convolver.conf`.
 
 #### Xruns / Audio Glitches
 

@@ -155,7 +155,7 @@ protocol (DEPLOY tier). Workers execute deployment under a CM-granted session
 | Artifact | Repo source | Pi destination |
 |----------|-------------|----------------|
 | PW filter-chain config | `nix/pipewire/` | `/etc/pipewire/pipewire.conf.d/` or `~/.config/pipewire/pipewire.conf.d/` |
-| FIR coefficient WAVs | `coeffs/` | `/etc/pi4audio/coeffs/` |
+| FIR coefficient WAVs | `coeffs/` | `/var/lib/mugge/coeffs/current/` (Pi 5, F-581; `/etc/pi4audio/coeffs/` legacy) |
 | GraphManager service | `services/graph-manager/` | systemd user service |
 | Signal-gen service | `services/signal-gen/` | systemd user service |
 | Level-bridge service | `services/level-bridge/` | systemd user service |

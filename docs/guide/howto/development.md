@@ -375,7 +375,7 @@ The script runs 10 sections:
 1. Validate prerequisites (clean git, Pi reachable, source files exist)
 2. Deploy user-level configs (PipeWire, WirePlumber, labwc, systemd user units)
 3. Deploy system-level configs via sudo (udev rules, systemd overrides)
-4. Deploy FIR coefficient files to `/etc/pi4audio/coeffs/`
+4. Deploy FIR coefficient files to `/etc/pi4audio/coeffs/` (Pi 4 / `deploy.sh` only; on the Pi 5 NixOS seeds and the web UI publishes them under `/var/lib/mugge/coeffs/`, F-581)
 5. Reload systemd (system + user)
 6. Deploy scripts to `~/bin/` (test, stability, launch scripts)
 6b. Deploy Rust binaries to `~/bin/` (with `.bak` rollback + version check)

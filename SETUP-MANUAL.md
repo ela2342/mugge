@@ -687,7 +687,8 @@ scp configs/pipewire/10-audio-settings.conf \
     configs/pipewire/30-filter-chain-convolver.conf \
     ela@mugge:~/.config/pipewire/pipewire.conf.d/
 
-# Copy FIR coefficient WAV files (including Dirac identity for monitoring channels)
+# Copy FIR coefficient WAV files (including Dirac identity for monitoring channels).
+# Pi 4 only: on the Pi 5 NixOS seeds /var/lib/mugge/coeffs/ and the web UI publishes new sets (F-581).
 sudo mkdir -p /etc/pi4audio/coeffs
 sudo cp coeffs/combined_*.wav /etc/pi4audio/coeffs/
 sudo cp coeffs/dirac.wav /etc/pi4audio/coeffs/
@@ -727,7 +728,7 @@ Each channel has two stages:
 1. **Convolver** (`builtin/convolver`): 16,384-tap FIR filter. Speaker channels
    use combined crossover + room correction coefficients. Monitoring channels use
    Dirac (identity) for transparent passthrough. Coefficient WAV files at
-   `/etc/pi4audio/coeffs/`.
+   `/var/lib/mugge/coeffs/current/` on the Pi 5 (F-581; `/etc/pi4audio/coeffs/` on the Pi 4).
 2. **Gain node** (`builtin/linear`): Flat attenuation via `y = x * Mult`.
    Workaround for PW 1.4.9 silently ignoring `config.gain` on convolvers.
 
@@ -811,7 +812,7 @@ channels:
 All 8 channels must be present. `gain_db` is capped at 0 dB (D-009) and converted
 to a linear Mult value via `10^(gain_db/20)`. Values below -120 dB are treated as
 muted (Mult = 0.0). `delay_ms` must be between 0 and 50 ms. `coefficients` is the
-filename of a WAV file in `/etc/pi4audio/coeffs/`.
+filename of a WAV file in the coefficient set (`/var/lib/mugge/coeffs/current/` on the Pi 5, F-581).
 
 **Included profiles:**
 

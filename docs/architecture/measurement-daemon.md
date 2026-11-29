@@ -244,7 +244,7 @@ API compatibility but is never written to; a non-default value logs a
 warning. The base must be a dir owned by the service uid and not group- or
 world-writable, and must not equal, lie under, or contain the PipeWire config
 or coeffs dirs (`PI4AUDIO_PW_CONF_DIR`, `PI4AUDIO_COEFFS_DIR`,
-`~/.config/pipewire`, `/etc/pi4audio/coeffs`, `/etc/pipewire`,
+`~/.config/pipewire`, `/etc/pi4audio/coeffs`, `/var/lib/mugge/coeffs` (F-581), `/etc/pipewire`,
 `/usr/share/pipewire`). Otherwise building the `SessionConfig` fails with
 `ValueError` before any measurement file is written. Run dirs are not yet
 cleaned up.
