@@ -42,6 +42,12 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- SCOPE 2026-11-29 (v399; D-122; supersedes the v397 "FIRST PRIORITY
+  F-622" line below): the owner: "forget about any speakers except the
+  ones connected right now." Profile and speaker-data work covers ONLY
+  the connected setup, venue home-lab-chn50p-ultimax-knobs-up. F-622
+  PARKED. Pi: "PA is off"; the warm series runs, then the combined #95
+  + #99 boot.
 - FIRST PRIORITY 2026-11-29 (v397, team-lead): F-622, the PA speakers'
   power + impedance data: without it the PA mains limiter sits at
   -33.85 dBFS under F-348 (about 16 dB below the amp cap). WORKING
@@ -4844,6 +4850,37 @@ priority!"
   - OPEN TRACKING (v398; supersedes v397's line): as v397, plus the
     row 21 gap (closes with #99) and the combined #95 / #99 Pi boot.
     The amps-on state (header) applies. Others as in v397.
+  - v398 PUSHED (CM): 4266cbe4a24ce647576e1110882494d0e5d778f9. v399
+    bases on it and consumes PM addendum 208
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v399-add208-20261129.txt,
+    sha256
+    2aaa20b9401aa8823a0dddf4653beb9abc52c497d185923527620cf96d613ad9).
+    Built at MILESTONE: owner decision D-122.
+  - D-122 (owner, verbatim via team-lead / the CM): "forget about any
+    speakers except the ones connected right now." Profile and
+    speaker-data work covers ONLY the connected setup: venue
+    home-lab-chn50p-ultimax-knobs-up. F-622 PARKED (supersedes "P1,
+    FIRST PRIORITY"), back to the backlog with worker-6's partial data
+    file de9846b3 as its reference; its 3 owner data questions are
+    moot for now. worker-5 reads (read-only) which identities and amps
+    that venue uses. PM READING (to confirm with team-lead): F-617,
+    F-618, F-619 and F-620 (profiles not in the connected setup) are
+    parked too; the PA-profile facts (the -33.85 fail-safe, the -17.8
+    cap B on the PA mains) stay recorded as facts, not work.
+  - #99 HEAD 676b5c4c: the AE's fail-safe, the AD's N1 option 2 and
+    the Architect's N1 (the reference conf) in; profile table r3
+    4ecbd69d; U8 ANSWERED: DEPLOY stays OFF until US-174d (the TW adds
+    a commit); the Pi build 46299507437 and CI 46299519715 running.
+    The TW's 0f35d2fe on docs/f348 (an AE wording change in
+    rt-audio-stack.md) does not touch row 21. PI: the owner: "PA is
+    off"; the gate-close CHANGE granted to worker-5 (amendment 2 of
+    the warm grant, 22108530); the hold LIFTED; the exact-upstream
+    Mixxx warm series next, then the combined #95 + #99 boot.
+  - OPEN TRACKING (v399; supersedes v398's line): the warm series; the
+    combined #95 + #99 boot; #95 / #99 merges back to back; #97 (the
+    platform PR) + WS-B; F-614 (CI); the Mixxx upstream handover; the
+    owner note with the defaults list. F-622 parked (D-122). The
+    amps-on state (header) applies. Others as in v398.
 
 ## Reserved IDs
 
@@ -5147,6 +5184,8 @@ Next free (v394; supersedes the line above; F-614 filed in this
 version): F-615, US-185, D-121, T66.
 Next free (v397; supersedes the line above; F-615 to F-622 and D-121
 filed in this version): F-623, US-185, D-122, T66.
+Next free (v399; supersedes the line above; D-122 filed in this
+version): F-623, US-185, D-123, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -6483,6 +6522,12 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-622 PARKED (v399; D-122; supersedes "P1, FIRST PRIORITY" in the
+  F-622 entry below):** the owner: "forget about any speakers except
+  the ones connected right now." Back to the backlog (P3), reference:
+  worker-6's partial data file de9846b3. The connected setup
+  (home-lab-chn50p-ultimax-knobs-up) is the only profile in scope.
 
 - **F-622** P1, FIRST PRIORITY (team-lead; the AE filed it P2 in
   3e23df06f8a431042982dba86ff332fd45c92a4e6394c6e303ea8227c8b57a88;
