@@ -331,12 +331,16 @@ reports only the static filter-generation checks from 4e.
     | L PEAK 2 | red | a peak got past the limiter; the backstop clip caught it (count shown). The speaker got at most about 0.5 dB over its rating. It stays until you click the chip | "A peak got past the Left limiter. The backstop caught it (2 times). Click to clear." |
     | L ✕ | red | the limiter is missing: that speaker has no protection, so the gate won't open | "Gate not opened: the Left limiter is missing, so Left is not protected." (mains: "Gate not opened: the mains limiter (Left and Right) is missing, so Left and Right are not protected.") |
     | L ≠ | red | the limiter setting doesn't match the speaker profile or the loaded filters; the gate won't open until the setup is regenerated | "Gate not opened: the Left limiter setting doesn't match the speaker profile." (or "... the loaded filters.") |
-    | L ↓ (all four) | amber | fail-safe: a speaker or hardware value was missing, so every speaker is limited to the most fragile one's level. Safe, but quieter | "Safe but quieter: every speaker is limited to the level of the most fragile one until the data is fixed." |
+    | L off | amber | no power data for that speaker and no limiter value set: the output stays silent (D-124) | "No power data for <speaker>: silent until you set its limiter or enter its power data." |
+    | L ✎ | amber | the limiter value was set by you, not from speaker data; never shown as ready or safe | "Limiter set by you: <value> dBFS. Your value, not checked against this speaker." |
     | L | grey | normal | "Limiter ready." |
     | L ? | grey | the limiter state can't be read (never shown as ready) | "Limiter state can't be read." |
 
     - Red only means that protection has failed or is missing. Amber means
-      protected but quieter. Nothing blinks.
+      the limit does not come from speaker data: silent until set (L off), or
+      set by you (L ✎). Nothing blinks.
+    - A slot with no speaker in the profile (sub 2 today) stays silent;
+      GraphManager warns "No speaker on <node>: this output stays silent."
     - Only a PEAK chip is clickable, and a click only acknowledges it.
     - When the gate is refused for another reason (a mute running, not
       confirmed, or the watchdog), the chips don't change; the reason shows
