@@ -867,8 +867,9 @@
             nativeBuildInputs = [ pkgs.pkg-config pkgs.llvmPackages.libclang ];
             # F-554 (WS-B d4c8fd31, worker-10's finding): GM, level-bridge,
             # pcm-bridge and signal-gen build against the PipeWire the Pi runs
-            # (1.6.12), not the plain pkgs.pipewire, which pulled pipewire-1.4.9
-            # into the toplevel closure next to the 1.6.x daemon.
+            # (1.6.12), not the plain pkgs.pipewire (on 25.11 that pulled
+            # pipewire-1.4.9 into the toplevel next to the 1.6.x daemon; on 26.11
+            # it would be an unpatched 1.6.11).
             buildInputs = [ (import ./nix/pkgs/pipewire-system.nix {
               inherit (pkgs) lib;
               base = pkgs.pipewire;

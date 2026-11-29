@@ -1,5 +1,5 @@
-# F-554: the PipeWire the Pi runs, built from nixos-25.11's build deps with
-# the 1.6.12 source and recipe of `recipe` (flake.nix mkPipewire: nixpkgs-pw's
+# F-554: the PipeWire the Pi runs, built from the base nixpkgs' build deps (nixos-26.11 on WS-B) with
+# the 1.6.12 source and recipe of `recipe` (flake.nix mkPipewire: the base's
 # recipe under the audio-pins.nix source pin), plus the US-112 convolver-
 # reload patch. One definition for the NixOS overlay (configuration.nix) and
 # for the Rust services that link libpipewire (flake.nix rustPwArgs, WS-B
@@ -12,8 +12,8 @@
 }).overrideAttrs (oldAttrs: {
   version = recipe.version;
   src = recipe.src;
-  # Replace mesonFlags entirely — nixos-25.11 passes -Dsystemd=enabled
-  # which doesn't exist in PW 1.6 (renamed to -Dlibsystemd=enabled).
+  # Replace mesonFlags entirely with the recipe's (the 1.6 option names, e.g.
+  # -Dlibsystemd), plus libcamera off.
   mesonFlags = recipe.mesonFlags ++ [
     (lib.mesonEnable "libcamera" false)
   ];
