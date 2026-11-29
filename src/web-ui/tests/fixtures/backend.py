@@ -121,6 +121,14 @@ def apply_backend_skips(config, items):
     # Skip all tests if the local-demo stack is not reachable
     if not is_reachable(LOCAL_DEMO_URL):
         if not wait_for_stack(LOCAL_DEMO_URL, STACK_TIMEOUT):
+            # F-614 (QE e2988620): the real-stack runner (scripts/test-e2e.sh)
+            # sets PI4AUDIO_REQUIRE_STACK=1 and guarantees the stack, so a
+            # dead stack stops the run red instead of skipping every test.
+            if os.environ.get("PI4AUDIO_REQUIRE_STACK") == "1":
+                pytest.exit(
+                    f"local-demo stack not reachable at {LOCAL_DEMO_URL} "
+                    "(PI4AUDIO_REQUIRE_STACK=1: the runner requires the stack)",
+                    returncode=1)
             skip = pytest.mark.skip(
                 reason=f"local-demo stack not reachable at {LOCAL_DEMO_URL}"
             )
