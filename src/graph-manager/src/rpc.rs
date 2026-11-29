@@ -1546,6 +1546,25 @@ fn bind_with_retry(addr: &str, retry_for: std::time::Duration, every: std::time:
     }
 }
 
+/// GM's exit code when the RPC port cannot be bound (after the retry).
+pub const RPC_BIND_EXIT_CODE: i32 = 75; // EX_TEMPFAIL: systemd restarts it
+
+/// Bind with retry; on failure log, call `exit(RPC_BIND_EXIT_CODE)` and
+/// return None (`exit` is injectable for the tests; GM passes
+/// `std::process::exit`, which does not return).
+fn bind_or_exit(addr: &str, retry_for: std::time::Duration, every: std::time::Duration,
+                exit: impl FnOnce(i32)) -> Option<TcpListener> {
+    match bind_with_retry(addr, retry_for, every) {
+        Ok(l) => Some(l),
+        Err(e) => {
+            error!("RPC server failed to bind {}: {}; exiting {} so it is restarted",
+                   addr, e, RPC_BIND_EXIT_CODE);
+            exit(RPC_BIND_EXIT_CODE);
+            None
+        }
+    }
+}
+
 fn run_rpc_server(
     addr: &str,
     initial_mode: &str,
@@ -1554,12 +1573,12 @@ fn run_rpc_server(
     shutdown: Arc<AtomicBool>,
     port_file: Option<&str>,
 ) {
-    let listener = match bind_with_retry(addr, BIND_RETRY_FOR, BIND_RETRY_EVERY) {
-        Ok(l) => l,
-        Err(e) => {
-            error!("RPC server failed to bind {}: {}", addr, e);
-            return;
-        }
+    // Team-lead (F-320 E): a GM without its RPC port looks alive but the
+    // web UI and MUTE cannot reach it (fail-open). After the retry, EXIT
+    // non-zero so systemd restarts it (Restart=on-failure).
+    let listener = match bind_or_exit(addr, BIND_RETRY_FOR, BIND_RETRY_EVERY, |code| std::process::exit(code)) {
+        Some(l) => l,
+        None => return,
     };
 
     let actual_addr = listener.local_addr().expect("failed to get local_addr");
@@ -2712,6 +2731,24 @@ mod tests {
         let e = bind_with_retry(&addr, std::time::Duration::from_millis(100),
                                 std::time::Duration::from_millis(20)).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::AddrInUse);
+    }
+
+    #[test]
+    fn bind_failure_exits_non_zero() {
+        let held = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = held.local_addr().unwrap().to_string();
+        let mut code = None;
+        let l = bind_or_exit(&addr, std::time::Duration::from_millis(60),
+                             std::time::Duration::from_millis(20), |c| code = Some(c));
+        assert!(l.is_none());
+        assert_eq!(code, Some(RPC_BIND_EXIT_CODE));
+        assert_ne!(RPC_BIND_EXIT_CODE, 0);
+        // A free port: no exit.
+        drop(held);
+        let mut called = false;
+        assert!(bind_or_exit(&addr, std::time::Duration::from_millis(60),
+                             std::time::Duration::from_millis(20), |_| called = true).is_some());
+        assert!(!called);
     }
 
     #[test]
