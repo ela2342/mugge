@@ -7,8 +7,9 @@
 # The patches replace mixxx-main's own patch list (our deployed patch also
 # removes the --developer gate, which is not part of the upstream PR).
 # CMake configure + build prove the CMake hook (target_sources(mixxx-test)
-# inside if(PIPEWIRE), after mixxx-test exists) and that the new helper is
-# public; the check phase runs the 4 new gtest cases.
+# inside if(PIPEWIRE), after mixxx-test exists); the check phase runs the 5
+# new gtest cases (4 named cases + an exhaustive 16-row expected table) for
+# the header-only helper src/soundio/pipewireforcedproperties.h.
 { mixxx-main }:
 
 mixxx-main.overrideAttrs (old: {
@@ -23,8 +24,8 @@ mixxx-main.overrideAttrs (old: {
     runHook preCheck
     set -o pipefail
     export HOME=$TMPDIR QT_QPA_PLATFORM=offscreen
-    ./mixxx-test --gtest_filter='PipewireEnumeratorTest.*' 2>&1 | tee $TMPDIR/gtest.log
-    grep -q '\[  PASSED  \] 4 tests' $TMPDIR/gtest.log
+    ./mixxx-test --gtest_filter='PipewireForcedPropertiesTest.*' 2>&1 | tee $TMPDIR/gtest.log
+    grep -q '\[  PASSED  \] 5 tests' $TMPDIR/gtest.log
     runHook postCheck
   '';
   postInstall = (old.postInstall or "") + ''

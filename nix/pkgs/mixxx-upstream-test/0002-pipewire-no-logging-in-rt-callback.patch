@@ -1,8 +1,8 @@
 diff --git a/src/soundio/pipewireenumerator.cpp b/src/soundio/pipewireenumerator.cpp
-index 96fd8bb..0c56dc8 100644
+index 4391826..b10f166 100644
 --- a/src/soundio/pipewireenumerator.cpp
 +++ b/src/soundio/pipewireenumerator.cpp
-@@ -815,26 +815,15 @@ void PipewireEnumerator::callback(const spa_io_position* pos) {
+@@ -816,26 +816,15 @@ void PipewireEnumerator::callback(const spa_io_position* pos) {
          spa_dict properties = SPA_DICT_INIT(propItems, std::size(propItems));
  
          pw_thread_loop_lock(m_pPwThreadLoop);
