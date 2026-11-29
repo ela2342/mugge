@@ -42,6 +42,17 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- PROCESS (v401; D-125, owner): "From here on, the process for feature
+  development, after writing and reviews, is local test, then commit
+  to a PR. One PR for a bunch of changes, let's call them a sprint.
+  Full CI and testing only before the merge." SPRINT A = PR #95
+  (ws/A-part3: part 3 + F-348 + F-614 + D-124 / D-123 to come); SPRINT
+  B = PR #97 (the platform: F-554 pin + WS-B 26.11 + 443-only). One Pi
+  test and one review round per sprint, before its merge. LIMITERS
+  (D-124, owner): "Deriving ANY usage of 33.85 EXCEPT FOR THE PRECISE
+  COMBINATION OF AMP AND SPEAKER IS BULLSHIT!"; "The only safe value
+  for an unknown speaker is negative infinity.": a no-data slot is
+  SILENT until the owner sets it.
 - PI STATE 2026-11-29 evening (v400): the gate CLOSED at 19:12:24Z
   (16/16 = 0); the connected setup is venue
   home-lab-chn50p-ultimax-knobs-up / profile
@@ -4936,6 +4947,72 @@ priority!"
     F-614; the Mixxx upstream handover; the owner note with the
     defaults list. The amps-on state (header) applies. Others as in
     v399.
+  - v400 PUSHED (CM): dde2838bbb940744c16e20f3f84c5f715bd43e21. v401
+    bases on it and consumes PM addendum 210
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v401-add210-20261129.txt,
+    sha256
+    1a0ce296a556dde6c01be2dc6f3a878f7b871a7440ad79d11ed7f2044e644445;
+    the full records are there). Built at MILESTONE: owner decisions
+    D-124 and D-125 (+ the D-123 corrections).
+  - D-123 CORRECTED (owner, verbatim): ""limiter held at the safe
+    floor" is BS. I want to be able to set the limiter myself there."
+    The owner sets a PER-SLOT limiter, bounded by the amp-chain cap,
+    with a user-set chip. The AE's risk texts (89e1021f, the
+    one-sentence line, r2 b11a86ee) VOIDED (the owner rejected them as
+    unknowable without data). D-123 now only adds the UI on top of
+    #99's mechanism (worker-6, rebased): the UX texts = addendum
+    ade8f7c7: warning "No power data for <speaker>: this speaker stays
+    silent until you set its limiter or enter its power data."; chip
+    amber "L off" (r1-r4, f7cb366c and 3ffe40e8 superseded). The
+    Architect: NO "Amps off + PW restart" when the new generation's
+    speaker WAVs are byte-identical to the loaded ones (the next Open
+    Gate applies the new limiter record); the restart stays mandatory
+    whenever any FIR changes.
+  - D-124 (owner, verbatim): "Deriving ANY usage of 33.85 EXCEPT FOR
+    THE PRECISE COMBINATION OF AMP AND SPEAKER IS BULLSHIT!" RULE: a
+    limiter value is ONLY EVER derived from that EXACT speaker + amp
+    pair: never borrowed, never "lowest shipped", never a shared boot
+    value. AMENDMENT (verbatim): "The only safe value for an unknown
+    speaker is negative infinity." A NO-DATA slot (incl. a slot with
+    no speaker identity of its own) is SILENT: worker-10 builds a HARD
+    ZERO (GM writes gain Mult / Add 0 at open_gate and reads it back;
+    the clamp 0; the checks expect 0; Open Gate opens the other
+    channels); setting a value (capped at the amp limit) or entering
+    power data unmutes it. Per-slot boot values from the record: mains
+    CHN-50P / PA4504 -33.85; subs Ultimax / PA4504 -14.87. SUPERSEDES
+    the AE's fail-safe borrow 3e23df06, the "#99 keeps the floor until
+    D-123" line and the old PA fail-safe fact. SUB 2: a "same-kind"
+    value is a borrowed value; unless the profile gives sub 2 its own
+    UMII18-22 identity it is a silent no-data slot (silent today
+    anyway: zero FIR, gain -120). worker-10 fixes it in ONE commit (+
+    a grep for other shared ceilings); review a one-line AE /
+    Architect fact check.
+  - D-125 (owner, verbatim): "From here on, the process for feature
+    development, after writing and reviews, is local test, then commit
+    to a PR. One PR for a bunch of changes, let's call them a sprint.
+    Full CI and testing only before the merge." SPRINT A = PR #95
+    (ws/A-part3 at 26b337715098e98416aa6b2f4ac1fd459b1d77ca: #95
+    560790bf + F-348 39a704e8 (#99 CLOSED into it) + docs/f348
+    9d79ad2b + F-614 fe3a3192; to come: worker-10's D-124 commit,
+    worker-6's D-123). SPRINT B = PR #97 (chore/F-554-ws-b-port at
+    50dc92f970435fde9ec9ae703029671ff0f411b2: #97 b8e09dfe + WS-B
+    93a77010; tree = 93a77010). One Pi test per sprint right before
+    its merge; #95's separate C2 and the combined #95 + #99 boot
+    (grant 37cea33c) DROPPED; Rule 13 = one review round per sprint at
+    the end. Cancelled CI: 46299857043, 46300033253, 46300620631,
+    46300913085, 46300968602 (WS-B 46299670783 allowed to finish). The
+    Mixxx warm series continues (boot 1 CLEAN; for the upstream
+    report).
+  - OTHER RECORDS: #99 head 39a704e8 (docs-only over e113ad7b) and its
+    Pi build at e113ad7b green (46299665757, toplevel db14z8f1...) are
+    now inside Sprint A. F-624 filed (ci.yml auto-fires on every
+    sprint push).
+  - OPEN TRACKING (v401; supersedes v400's line): Sprint A (D-124
+    commit, D-123, then the pre-merge Pi test + review round); Sprint
+    B (CI, Pi test, review round); the warm series; F-580 (the
+    Architect); F-624; the Mixxx upstream handover; the owner note
+    with the defaults list. The amps-on state (header) applies. Others
+    as in v400.
 
 ## Reserved IDs
 
@@ -5243,6 +5320,8 @@ Next free (v399; supersedes the line above; D-122 filed in this
 version): F-623, US-185, D-123, T66.
 Next free (v400; supersedes the line above; F-623 and D-123 filed in
 this version): F-624, US-185, D-124, T66.
+Next free (v401; supersedes the line above; F-624, D-124 and D-125
+filed in this version): F-625, US-185, D-126, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -19341,6 +19420,13 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
     the AE's.
 
 ## P2
+
+- **F-624** P2 (a quick CI change; any worker): every push to a sprint
+  PR AUTO-FIRES ci.yml (pull_request synchronize), and the CM cancels
+  those runs by hand. Fix: ci.yml skips DRAFT PRs (run on
+  ready_for_review, a manual dispatch or the pre-merge run), so sprint
+  pushes cost no CI (D-125). Dup check: no backlog item. Related:
+  D-125, D-089.
 
 - **F-614** P2 (QE owner; the F-613 follow-up): 42 CONDITIONAL skips
   in 21 files (tests/e2e, tests/service-integration at 35719367). Each
