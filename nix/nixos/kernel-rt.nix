@@ -1,8 +1,16 @@
 # kernel-rt.nix — PREEMPT_RT kernel for the Pi 4 Audio Workstation (Phase 5)
 #
-# Overrides the stock RPi 4 kernel (linuxPackages_rpi4) with
-# CONFIG_PREEMPT_RT=y via structuredExtraConfig, and pins the source
-# to RPi fork 6.12.62 which includes the V3D ABBA deadlock fix.
+# WS-B (nixos-26.11): nixpkgs 26.11 removed linux_rpi1..4 ("use
+# nixos-hardware"). The RT kernel is now built from nixos-hardware's
+# raspberry-pi/common/kernel.nix (RPi tag stable_20261103 = 6.18.60, the
+# kernel nixos-hardware provides; RPi's default branch is rpi-6.18.y),
+# with rpiVersion 4 (bcm2711_defconfig, 4K pages, as before) and OUR
+# PREEMPT_RT + strip config through its argsOverride. Team-lead ruling
+# 2026-11-28: the latest RPi kernel with PREEMPT_RT, no 6.12.62 pin.
+#
+# History: before WS-B this overrode nixpkgs' linuxPackages_rpi4 with
+# CONFIG_PREEMPT_RT=y and pinned RPi fork 6.12.62 (the V3D ABBA deadlock
+# fix, D-022, is in every RPi kernel since 2025-10-28, so also in 6.18).
 #
 # PREEMPT_RT was merged into mainline Linux 6.12-rc1 and is available
 # as a Kconfig choice in the RPi fork (rpi-6.12.y). No external RT
@@ -49,10 +57,13 @@
 #
 #         The bcm2711_defconfig base already provides most Pi 4 support.
 #         structuredExtraConfig overrides common-config via lib.mkForce.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, ... }@args:
 
 let
   board = config.mugge.board;
+  # The nixos-hardware flake input (sharedSpecialArgs). Only the "rt"
+  # variant needs it; the bootstrap config has no specialArgs.
+  nixosHardware = args.nixosHardware or (throw "kernel-rt.nix: the rt variant needs specialArgs.nixosHardware");
 
   # NVMe over Fabrics (TCP, FC, target) is stripped on every board.
   # NVME_TCP_TLS and NVME_TARGET_TCP_TLS select TLS, which conflicts with
@@ -73,35 +84,46 @@ let
     NVME_HWMON = lib.mkForce no;
   };
 
-  # Pin RPi kernel source to 6.12.62 from RPi-Distro packaging.
-  # This is the same commit used by nixpkgs' linux-rpi.nix and matches
-  # the Debian RPi OS kernel that has been validated on our Pi.
-  # The V3D fix (09fb2c6f4093) was merged to the RPi fork on 2025-10-28,
-  # well before this release.
-  rpiKernelSrc = pkgs.fetchFromGitHub {
-    owner = "raspberrypi";
-    repo = "linux";
-    rev = "a1073743767f9e7fdc7017ababd2a07ea0c97c1c";
-    hash = "sha256-jcSzPoCCnmZU1GDBUWAljIUjZRzbfdh2aQB9/GOc5mQ=";
-  };
-
-  linuxPackages_rpi4_rt = pkgs.linuxPackagesFor (
-    pkgs.linuxKernel.kernels.linux_rpi4.override {
+  # nixos-hardware sets ignoreConfigErrors = true, and it has to stay: with
+  # it false, the WS-B CI kernel run 46178799163 failed on 150+ "unused
+  # option" errors from nixpkgs' common config, which the RPi defconfig does
+  # not offer. So the RT guarantee is checked explicitly instead: postConfigure
+  # FAILS the build unless the final .config has CONFIG_PREEMPT_RT=y (D-013).
+  rpi4RtKernel = (pkgs.callPackage "${nixosHardware}/raspberry-pi/common/kernel.nix" {
+      rpiVersion = 4;
       argsOverride = {
-        # Pin to 6.12.62 source (includes V3D fix, D-022)
-        version = "6.12.62-1+rpt1";
-        modDirVersion = "6.12.62";
-        src = rpiKernelSrc;
-
+        # nixos-hardware's patch list, plus the upstream tools fix for the
+        # glibc-2.44 aarch64 headers ("unknown type name '__u128'" in
+        # tools/bpf/resolve_btfids; CI kernel run 46180109318). nixos-hardware
+        # adds it only `if pkgs.kernelPatches ? tools_128bit_types`, and
+        # nixos-26.11 (3068c73a) does not have that attribute yet (nixpkgs
+        # PR 581990, merged to staging-next 2026-11-02). Same URL + hash as
+        # that PR. Drop this when 26.11 ships tools_128bit_types.
+        kernelPatches = [
+          pkgs.kernelPatches.bridge_stp_helper
+          pkgs.kernelPatches.request_key_helper
+          {
+            name = "tools-add-128-bit-integer-types-for-aarch64";
+            patch = pkgs.fetchpatch {
+              name = "tools-add-128-bit-integer-types-for-aarch64.patch";
+              url = "https://github.com/torvalds/linux/commit/10a47fb67340bca274276faf855d7d460afd9a7a.patch";
+              hash = "sha256-w6ZnvodW2kS3bqtZVvVN5qDt1Zc7fJvnywki3MBsER0=";
+            };
+          }
+        ];
         structuredExtraConfig = (with lib.kernel; {
 
           # =============================================================
           # PREEMPT_RT (D-013 mandatory)
           # =============================================================
+          # 6.18: PREEMPT_RT is a separate switch on top of the preemption
+          # model, and needs PREEMPT (or LAZY) as the model (run 46178799163:
+          # "PREEMPT wanted n, got y"). So the model is PREEMPT, as
+          # nixos-hardware sets for arm64, and RT goes on top.
           PREEMPT_RT = yes;
           EXPERT = yes;
-          PREEMPT = lib.mkForce no;
-          PREEMPT_VOLUNTARY = lib.mkForce no;
+          PREEMPT = lib.mkForce yes;
+          PREEMPT_VOLUNTARY = lib.mkForce (option no);
           PREEMPT_LAZY = lib.mkForce (option no);
           RT_GROUP_SCHED = lib.mkForce (option no);
 
@@ -324,16 +346,21 @@ let
         }) // nvmeFabricsStrip
           // lib.optionalAttrs (!board.kernel.keepNvme) nvmeLocalStrip;
       };
-    }
-  );
+    }).overrideAttrs (old: {
+      postConfigure = (old.postConfigure or "") + ''
+        if ! grep -qx 'CONFIG_PREEMPT_RT=y' "$buildRoot/.config"; then
+          echo "kernel-rt.nix: CONFIG_PREEMPT_RT=y is not in the final .config (D-013)" >&2
+          grep -E '^(# )?CONFIG_PREEMPT' "$buildRoot/.config" >&2 || true
+          exit 1
+        fi
+        echo "kernel-rt.nix: CONFIG_PREEMPT_RT=y confirmed in the final .config"
+      '';
+    });
+
+  linuxPackages_rpi4_rt = pkgs.linuxPackagesFor rpi4RtKernel;
 in
 {
-  # US-163: "rpi-cached" is the unmodified nixpkgs linux_rpi4 from
-  # cache.nixos.org, for a board's first (bootstrap) system only. It is not
-  # PREEMPT_RT, so it must never carry the audio stack (D-013).
-  boot.kernelPackages = lib.mkForce (
-    if board.kernel.variant == "rt"
-    then linuxPackages_rpi4_rt
-    else pkgs.linuxPackages_rpi4
-  );
+  # WS-B: one kernel for every system on this board, the bootstrap
+  # included (Architect option (c); it comes from mugge cachix).
+  boot.kernelPackages = lib.mkForce linuxPackages_rpi4_rt;
 }

@@ -159,7 +159,10 @@ in
     alsa.enable = true;
     alsa.support32Bit = false;  # aarch64 only
     pulse.enable = true;
-    jack.enable = true;
+    # No jack.enable (deprecated on 26.11): it only set a global
+    # LD_LIBRARY_PATH to PipeWire's libjack. JACK clients run under the
+    # pw-jack wrapper instead (mixxx.service; Reaper by hand), added to the
+    # system path below. jack.conf.d fragments still come from configPackages.
 
     configPackages = [ pipewireConfigs ];
     # Limiter r4: the filter-chain loads the LSP limiters (LV2); the module
@@ -226,5 +229,9 @@ in
     "d /var/lib/mugge/rc 0755 ela users - -"
     "d ${coeffs.outputDir} 0750 ela users - -"
   ];
+
+  # pw-jack lives in PipeWire's "jack" output, which nothing put on the
+  # system path before (jack.enable only added the libs).
+  environment.systemPackages = [ config.services.pipewire.package.jack ];
   };
 }

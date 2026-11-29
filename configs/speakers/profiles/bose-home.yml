@@ -2,7 +2,7 @@
 # Jewel Double Cube satellites + PS28 III isobaric subwoofer.
 # Sub driver 2 is phase-inverted for isobaric clamshell configuration.
 #
-# Channel assignment matches configs/camilladsp/production/bose-home.yml:
+# Channel assignment matched the CamillaDSP-era config bose-home.yml (removed in WS-B; see git history):
 #   0: Satellite L    1: Satellite R
 #   2: Sub driver 1   3: Sub driver 2 (INVERTED)
 #   4: HP L           5: HP R

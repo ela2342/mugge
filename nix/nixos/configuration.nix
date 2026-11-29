@@ -12,7 +12,7 @@
 # pi4audio-packages is passed via specialArgs from flake.nix — it contains
 # the Nix-built packages for our custom Rust services (graph-manager,
 # level-bridge, pcm-bridge, signal-gen).
-{ config, lib, pkgs, pi4audio-packages, pwUnstablePkg, audioPins, ... }:
+{ config, lib, pkgs, pi4audio-packages, pwUnstablePkg, ... }:
 
 {
   imports = [
@@ -61,10 +61,14 @@
       # drivers we've removed (r600/radeonsi/nouveau for VDPAU/VA-API)
       # or subsystems unused on the Pi 4 audio workstation.
       mesonFlags = (oldAttrs.mesonFlags or []) ++ [
-        (prev.lib.mesonEnable "gallium-vdpau" false)  # needs r600/radeonsi/nouveau
         (prev.lib.mesonEnable "gallium-va" false)      # VA-API: no HW video decode needed
         (prev.lib.mesonEnable "intel-rt" false)        # Intel ray-tracing: not our HW
-      ];
+      ]
+      # VDPAU (needs r600/radeonsi/nouveau): Mesa removed the gallium-vdpau
+      # option, and 26.11's mesa 26.3 rejects it ("Unknown option", WS-B Pi
+      # build 46294113393; mesa-26.3.1 meson.options has no vdpau option).
+      ++ prev.lib.optional (prev.lib.versionOlder prev.mesa.version "26")
+        (prev.lib.mesonEnable "gallium-vdpau" false);
 
       # Remove spirv2dxil output — the DirectX SPIR-V compiler needs
       # the d3d12 gallium driver which we don't build.  Nix fails if a
@@ -101,21 +105,19 @@
   # rustPwArgs, the same builder), Mixxx (dj-autostart.nix) and the tools on
   # GM's and the web UI's PATH use this one. libpipewire is ABI-stable across
   # 1.x, and the daemon is the one that matters.
-  # PipeWire: source (audio-pins.nix) + recipe/patches from nixpkgs-pw
-  # (pwUnstablePkg, flake.nix mkPipewire), build deps from the base nixpkgs,
-  # plus the US-112 convolver-reload patch. Bluetooth and libcamera off.
+  # PipeWire: source (audio-pins.nix) + recipe/patches from nixos-26.11
+  # (pwUnstablePkg, flake.nix mkPipewire; the name is historical), build deps
+  # from the base nixpkgs, plus the US-112 convolver-reload patch. Bluetooth
+  # and libcamera off.
   services.pipewire.package = import ../pkgs/pipewire-system.nix {
     inherit lib;
     base = pkgs.pipewire;
     recipe = pwUnstablePkg;
   };
-  # WirePlumber 0.5.19: only the source moves; the base recipe and build deps
-  # stay (meson 1.9.1, glib 2.86, Lua 5.4.7 on 25.11; 0.5.19 needs meson >= 0.59,
-  # glib >= 2.68, Lua 5.3-5.5, libpipewire >= 1.0.2), built against the
-  # PipeWire above.
+  # WS-B: WirePlumber 0.5.19 is nixos-26.11's own package (the same version
+  # and hash as audio-pins.nix), built against the PipeWire above.
   services.pipewire.wireplumber.package =
-    ((pkgs.wireplumber.override { pipewire = config.services.pipewire.package; })
-      .overrideAttrs (audioPins.pinSrc pkgs.fetchFromGitLab "wireplumber" audioPins.wireplumber));
+    pkgs.wireplumber.override { pipewire = config.services.pipewire.package; };
 
   # Allow specific unfree packages (Reaper DAW)
   nixpkgs.config.allowUnfreePredicate = pkg:

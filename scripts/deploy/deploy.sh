@@ -75,14 +75,12 @@ USER_CONFIGS=(
     "configs/pipewire/10-audio-settings.conf|.config/pipewire/pipewire.conf.d/10-audio-settings.conf"
     "configs/pipewire/20-usbstreamer.conf|.config/pipewire/pipewire.conf.d/20-usbstreamer.conf"
     "configs/pipewire/21-usbstreamer-playback.conf|.config/pipewire/pipewire.conf.d/21-usbstreamer-playback.conf"
-    "configs/pipewire/25-loopback-8ch.conf|.config/pipewire/pipewire.conf.d/25-loopback-8ch.conf"
     "configs/pipewire/30-filter-chain-convolver.conf|.config/pipewire/pipewire.conf.d/30-filter-chain-convolver.conf"
     "configs/pipewire/80-jack-no-autoconnect.conf|.config/pipewire/pipewire.conf.d/80-jack-no-autoconnect.conf"
     "configs/pipewire/workarounds/f020-pipewire-fifo.conf|.config/systemd/user/pipewire.service.d/override.conf"
 
     # WirePlumber configs
     "configs/wireplumber/50-usbstreamer-disable-acp.conf|.config/wireplumber/wireplumber.conf.d/50-usbstreamer-disable-acp.conf"
-    "configs/wireplumber/51-loopback-disable-acp.conf|.config/wireplumber/wireplumber.conf.d/51-loopback-disable-acp.conf"
     "configs/wireplumber/52-umik1-low-priority.conf|.config/wireplumber/wireplumber.conf.d/52-umik1-low-priority.conf"
     "configs/wireplumber/53-deny-usbstreamer-alsa.conf|.config/wireplumber/wireplumber.conf.d/53-deny-usbstreamer-alsa.conf"
     "configs/wireplumber/90-no-auto-link.conf|.config/wireplumber/wireplumber.conf.d/90-no-auto-link.conf"

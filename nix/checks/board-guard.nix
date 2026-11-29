@@ -6,9 +6,7 @@
 # the passed assertions, so it runs on any CI host.
 #
 # Usage: nix build .#checks.<system>.board-guard
-# cachedKernel: nixpkgs' aarch64-linux linux_rpi4, the kernel that
-# cache.nixos.org substitutes (no local build for the bootstrap).
-{ pkgs, nixosConfigurations, cachedKernel }:
+{ pkgs, nixosConfigurations }:
 
 let
   inherit (pkgs) lib;
@@ -191,7 +189,14 @@ let
 
   # Real kernel attributes, not only our option (eval-only: no build).
   kernel = c: c.boot.kernelPackages.kernel;
-  isRtKernel = c: (kernel c).modDirVersion == "6.12.62"
+  # WS-B: nixos-hardware raspberry-pi/common/kernel.nix (RPi stable_20261103).
+  rtKernelVersion = "6.18.60";
+  # WS-B (Architect): the boot oneshot puts ktimers/N at FIFO 87, below PW's 88.
+  ktimersOk = c: let u = c.systemd.services.ktimers-priority or null; in u != null
+    && builtins.elem "multi-user.target" u.wantedBy
+    && lib.hasInfix "chrt -f -p 87" u.script
+    && builtins.match ".*chrt -f -p (8[89]|9[0-9]).*" u.script == null;
+  isRtKernel = c: (kernel c).modDirVersion == rtKernelVersion
     && ((kernel c).structuredExtraConfig.PREEMPT_RT.tristate or null) == "y";
 
   # Evaluated kernel config value: unwraps lib.mkForce and reads the
@@ -598,7 +603,7 @@ let
       { name = "no Mixxx autostart on the Pi 4 (US-183 is Pi 5 only)"; ok = !c.mugge.dj.autostart.enable && noMixxxAutostart c; }
       { name = "no mugge.pi5 options (GL tools option is pi5 only, 6f394d52)"; ok = !(c.mugge ? pi5); }
       { name = "PREEMPT_RT kernel variant"; ok = c.mugge.board.kernel.variant == "rt"; }
-      { name = "kernel 6.12.62 with PREEMPT_RT=y"; ok = isRtKernel c; }
+      { name = "kernel ${rtKernelVersion} with PREEMPT_RT=y (nixos-hardware RPi kernel, WS-B)"; ok = isRtKernel c; }
       { name = "NVMe stripped (US-114)"; ok = !c.mugge.board.kernel.keepNvme && kconf c "BLK_DEV_NVME" == "n"; }
       { name = "NVMe-oF stripped (F-366)"; ok = nvmeFabricsStripped c; }
       { name = "U-Boot/extlinux boot"; ok = c.boot.loader.generic-extlinux-compatible.enable; }
@@ -653,11 +658,13 @@ let
 
   pi5Bootstrap = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) (pi5Common conf c ++ [
-      { name = "cached nixpkgs kernel"; ok = (kernel c).outPath == cachedKernel.outPath; }
+      { name = "same RT kernel as mugge-pi5-deploy (from mugge cachix; WS-B, Architect (c))"; ok =
+          (kernel c).drvPath == (kernel (cfg "mugge-pi5-deploy")).drvPath && isRtKernel c; }
       { name = "no FIX-1 IRQ-thread unit without the audio stack (F-549)"; ok = noIrqPrioUnit c; }
       { name = "bootstrap.minimal set"; ok = c.mugge.bootstrap.minimal; }
       { name = "no audio stack"; ok = !c.services.pipewire.enable; }
       { name = "no audio/display units"; ok = audioUnits c == [ ]; }
+      { name = "no ktimers-priority unit in the bootstrap"; ok = !(c.systemd.services ? ktimers-priority); }
       { name = "no vc4-kms overlay"; ok = !hasVc4 c; }
       { name = "8080 not opened (no web UI)"; ok = !(tcpOpen c 8080); }
       { name = "TCP inbound exactly [22]"; ok = allTcpPorts c == [ 22 ] && allTcpRanges c == [ ]; }
@@ -671,7 +678,7 @@ let
   pi5Full = conf:
     let c = cfg conf; off = glOff conf; in map (a: check conf a.name a.ok) (pi5Common conf c ++ [
       { name = "PREEMPT_RT kernel variant"; ok = c.mugge.board.kernel.variant == "rt"; }
-      { name = "kernel 6.12.62 with PREEMPT_RT=y"; ok = isRtKernel c; }
+      { name = "kernel ${rtKernelVersion} with PREEMPT_RT=y (nixos-hardware RPi kernel, WS-B)"; ok = isRtKernel c; }
       { name = "NVMe-oF stripped (F-366)"; ok = nvmeFabricsStripped c; }
       { name = "local NVMe not stripped"; ok = kconf c "BLK_DEV_NVME" == null; }
       { name = "bootstrap.minimal unset"; ok = !c.mugge.bootstrap.minimal; }
@@ -691,6 +698,7 @@ let
       { name = "greetd started only by the udev rule (US-172 AC8)"; ok = c.systemd.services.greetd.wantedBy == [ ] && c.systemd.services.greetd.aliases == [ ]; }
       { name = "PipeWire enabled"; ok = c.services.pipewire.enable; }
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
+      { name = "hardening: ktimers/N set to FIFO 87, never above 88 (WS-B, Architect; not the clock path, D-087)"; ok = ktimersOk c; }
       { name = "WirePlumber disables other ALSA cards"; ok = hasCardBlock c; }
       { name = "Mixxx autostart: mixxx + mixxx-preseed user units, started by labwc (US-183 AC1)"; ok = c.mugge.dj.autostart.enable && hasMixxxAutostart c; }
       { name = "TCP inbound exactly [22 443], no ranges (D-098, P-1)"; ok = lib.sort lib.lessThan (allTcpPorts c) == [ 22 443 ] && allTcpRanges c == [ ]; }

@@ -6,65 +6,12 @@ deployment path on the Pi (documented per section below).
 
 ---
 
-## CamillaDSP (Historical — pre-D-040)
+## CamillaDSP (removed)
 
-**CamillaDSP service is stopped as of D-040 (2026-03-16).** PipeWire's
-built-in filter-chain convolver replaced CamillaDSP for all FIR processing.
-These configs are retained for historical reference and benchmark
-reproducibility.
-
-### Production (`camilladsp/production/`)
-
-Previously deployed to `/etc/camilladsp/`. **No longer in active signal path.**
-
-| File | Description |
-|------|-------------|
-| `dj-pa.yml` | DJ/PA mode. Chunksize 2048, 16k-tap FIR on 4 speaker channels, passthrough on 4 monitor channels. |
-| `live.yml` | Live vocal mode. Chunksize 256, same FIR processing, lower latency for the singer IEM path. |
-| `bose-home.yml` | Bose PS28 III home/office configuration. 4-channel output: 2 Jewel Double Cube satellites + 2 isobaric sub drivers (clamshell, inverted polarity on driver 2). |
-
-### Test (`camilladsp/test/`)
-
-Used for US-001 benchmarking and US-002 latency tests. **Not deployed to the Pi.**
-
-#### US-001 benchmark configs
-
-| File | Description |
-|------|-------------|
-| `test_t1a.yml` | Benchmark variant T1a (varying chunksize and tap count). |
-| `test_t1b.yml` | Benchmark variant T1b. |
-| `test_t1c.yml` | Benchmark variant T1c. |
-| `test_t1d.yml` | Benchmark variant T1d. |
-| `test_t1e.yml` | Benchmark variant T1e. |
-
-#### T1c queue-limit variants
-
-| File | Description |
-|------|-------------|
-| `test_t1c_ql1.yml` | T1c with queue limit 1. |
-| `test_t1c_ql2.yml` | T1c with queue limit 2. |
-| `test_t1c_ql4.yml` | T1c with queue limit 4. |
-
-#### US-002 latency measurement configs
-
-| File | Description |
-|------|-------------|
-| `test_t2a.yml` | Latency measurement variant T2a. |
-| `test_t2b.yml` | Latency measurement variant T2b. |
-
-#### Passthrough (baseline, no FIR)
-
-| File | Description |
-|------|-------------|
-| `test_passthrough_256.yml` | Passthrough at chunksize 256, no FIR processing. |
-| `test_passthrough_512.yml` | Passthrough at chunksize 512, no FIR processing. |
-
-#### Stability and loopback
-
-| File | Description |
-|------|-------------|
-| `stability_live.yml` | Config for US-003 stability tests. |
-| `test_8ch_loopback.yml` | 8-channel loopback routing verification (being moved here from `configs/` root by TK-025). |
+CamillaDSP was abandoned in D-040 (2026-03-16): PipeWire's filter-chain
+convolver does all FIR processing. Its configs (production and the US-001 /
+US-002 benchmark set) were removed from the repo in WS-B; they remain in the
+git history (last present at main 3d1d2914).
 
 ---
 
@@ -76,7 +23,6 @@ Deployed to the Pi at `~/.config/pipewire/pipewire.conf.d/` (user-level).
 |------|-------------|
 | `10-audio-settings.conf` | PipeWire quantum settings (256 for live, 1024 for DJ). |
 | `20-usbstreamer.conf` | PipeWire capture-only adapter for ADA8200 inputs via USBStreamer (`hw:USBStreamer,0`, 8ch S32LE capture). Node name: `ada8200-in`. Rewritten for F-015 split-access fix: `node.driver=false`, `priority.driver=0`, `priority.session=0`. Requires `50-usbstreamer-disable-acp.conf` to suppress WirePlumber auto-detected duplex nodes. |
-| `25-loopback-8ch.conf` | Historical: PipeWire adapter for 8-channel ALSA Loopback sink (pre-D-040, used for CamillaDSP bridge). **May be unused in current PW filter-chain architecture.** |
 
 ### Workarounds (`pipewire/workarounds/`)
 
@@ -96,7 +42,6 @@ Deployed to the Pi at `~/.config/wireplumber/wireplumber.conf.d/` (user-level).
 | File | Description |
 |------|-------------|
 | `50-usbstreamer-disable-acp.conf` | Disables WirePlumber ACP for the USBStreamer. Prevents auto-detected duplex nodes from conflicting with the filter-chain convolver's playback access. Required companion to `20-usbstreamer.conf` capture-only adapter (F-015 fix). |
-| `51-loopback-disable-acp.conf` | Historical: Disables WirePlumber ACP for the loopback device (pre-D-040, used for CamillaDSP bridge). |
 | `52-umik1-low-priority.conf` | Lowers UMIK-1 priority so WirePlumber does not select it as default audio source. |
 | `53-deny-usbstreamer-alsa.conf` | T-044-2: Loads the USBStreamer ALSA deny policy Lua script. Blocks unauthorized PW clients from creating nodes targeting the USBStreamer device. |
 | `scripts/deny-usbstreamer-alsa.lua` | T-044-2: Lua policy script that destroys any node targeting USBStreamer ALSA unless it is a whitelisted static adapter (`ada8200-in`, `alsa_output.usb-MiniDSP_USBStreamer-00.pro-output-0`). Defense-in-depth layer. |
@@ -114,14 +59,6 @@ Deployed to the Pi at `/etc/udev/rules.d/` (system-level, requires sudo).
 ---
 
 ## systemd (`systemd/`)
-
-### System services (`systemd/camilladsp.service.d/`)
-
-Deployed to the Pi at `/etc/systemd/system/`. **CamillaDSP service is stopped (D-040).**
-
-| File | Description |
-|------|-------------|
-| `camilladsp.service.d/override.conf` | Historical: Drop-in override for CamillaDSP systemd service (pre-D-040, service stopped). Fixes ExecStart path and binds websocket API to localhost. |
 
 ### User services (`systemd/user/`)
 
