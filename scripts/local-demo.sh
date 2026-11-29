@@ -139,8 +139,15 @@ setup_pw_env() {
     export WIREPLUMBER_MODULE_DIR="$WP_STORE/lib/wireplumber-0.5"
     unset PIPEWIRE_CONFIG_DIR 2>/dev/null || true
     export PATH="$PW_STORE/bin:$WP_STORE/bin:$PATH"
-    # The convolver's per-speaker limiters are LSP LV2 plugins (parity with
-    # production); without them the filter-chain does not load.
+    resolve_lv2_path
+    export LV2_PATH="$LOCAL_DEMO_LV2_PATH"
+}
+
+# The convolver's per-speaker limiters are LSP LV2 plugins (parity with
+# production); without them the filter-chain does not load. Every PipeWire
+# process that loads the convolver conf needs LV2_PATH: the stack's daemon
+# and any a test starts itself (cmd_env exports it, F-587/#93 CI).
+resolve_lv2_path() {
     if [ -z "${LOCAL_DEMO_LV2_PATH:-}" ]; then
         LOCAL_DEMO_LV2_PATH="$(nix eval --raw nixpkgs#lsp-plugins.outPath 2>/dev/null)/lib/lv2" || true
     fi
@@ -148,7 +155,6 @@ setup_pw_env() {
         echo "[local-demo] ERROR: no lsp-plugins LV2 dir (LOCAL_DEMO_LV2_PATH); run via nix run .#local-demo" >&2
         exit 1
     fi
-    export LV2_PATH="$LOCAL_DEMO_LV2_PATH"
 }
 
 # ---- Create PW/WP config files ----
@@ -974,6 +980,7 @@ for p in m.get('pids', []):
 
 cmd_env() {
     resolve_nix_paths
+    resolve_lv2_path
     # Use LOCAL_DEMO_MANIFEST from environment if already set (e.g. by
     # test-e2e.sh after capturing the manifest path from cmd_start output).
     # Otherwise fall back to PID-derived path — only correct when env is
@@ -996,6 +1003,7 @@ export XDG_CONFIG_HOME="$config_dir"
 export XDG_DATA_DIRS="$WP_STORE/share:$PW_STORE/share:\${XDG_DATA_DIRS:-/usr/share}"
 unset PIPEWIRE_CONFIG_DIR 2>/dev/null || true
 export PATH="$PW_STORE/bin:$WP_STORE/bin:\$PATH"
+export LV2_PATH="$LOCAL_DEMO_LV2_PATH"
 export LOCAL_DEMO_MANIFEST="$mf"
 ENVEOF
 }
