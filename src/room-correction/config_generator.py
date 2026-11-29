@@ -97,6 +97,11 @@ def load_profile(name, profiles_dir=None):
     """
     directory = Path(profiles_dir) if profiles_dir else PROFILES_DIR
     path = directory / f"{name}.yml"
+    # F-596: the profile file must stay inside the profiles folder. Lexical
+    # (no symlink resolution): the F-566 merged view is a tree of symlinks.
+    root = os.path.abspath(directory)
+    if os.path.dirname(os.path.abspath(path)) != root:
+        raise ValueError(f"Speaker profile name {name!r} leaves {directory}")
     if not path.exists():
         raise FileNotFoundError(
             f"Speaker profile file not found: {path}"

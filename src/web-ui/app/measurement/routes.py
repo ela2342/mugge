@@ -28,7 +28,7 @@ from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 
-from ..names import check_profile_name
+from ..names import safe_profile_name
 
 from .session import MeasurementSession, MeasurementState, SessionConfig, ChannelConfig
 
@@ -64,7 +64,7 @@ class StartRequest(BaseModel):
     @classmethod
     def validate_profile_name(cls, v):
         # F-596 (#55 SecSpec item): the name is joined into filesystem paths.
-        return None if v is None else check_profile_name(v)
+        return None if v is None else safe_profile_name(v)
 
 
 class StartResponse(BaseModel):

@@ -34,7 +34,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 
 from . import gain_guard
-from .names import check_profile_name
+from .names import contained, safe_profile_name
 
 log = logging.getLogger(__name__)
 
@@ -105,7 +105,7 @@ class FilterGenerateRequest(BaseModel):
     @classmethod
     def validate_profile(cls, v):
         # F-596: the name is joined into filesystem paths.
-        return check_profile_name(v)
+        return safe_profile_name(v)
 
     @field_validator("mode")
     @classmethod
@@ -244,7 +244,7 @@ def _run_pipeline(req: FilterGenerateRequest) -> dict:
     # Build correction filters based on mode
     correction_filters = None
     if req.mode == "crossover_plus_correction":
-        session_dir = os.path.join(DEFAULT_SESSION_DIR, req.profile)
+        session_dir = contained(DEFAULT_SESSION_DIR, req.profile)  # F-596
         if not os.path.isdir(session_dir):
             raise FileNotFoundError(
                 f"Session directory not found: {session_dir}"
@@ -265,7 +265,7 @@ def _run_pipeline(req: FilterGenerateRequest) -> dict:
     # deploy takes exactly the files of that run.
     timestamp = datetime.now()
     ts = timestamp.strftime("%Y%m%d_%H%M%S")
-    output_dir = os.path.join(DEFAULT_OUTPUT_DIR, req.profile, ts)
+    output_dir = contained(DEFAULT_OUTPUT_DIR, req.profile, ts)  # F-596
 
     combined_filters = generate_profile_filters(
         profile=profile,
