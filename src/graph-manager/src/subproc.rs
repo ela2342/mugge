@@ -44,7 +44,12 @@ pub fn output_with_timeout_in(dir: &Path, program: &str, args: &[&str], timeout:
 {
     let path = dir.join(format!(".gm-{}-{}-{}.out", program.rsplit('/').next().unwrap_or("child"),
         std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
-    let file = File::create(&path).map_err(|e| format!("{}: temp file {}: {}", program, path.display(), e))?;
+    // create_new = O_EXCL: never reuse or follow an existing path (Arch N1).
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| format!("{}: temp file {}: {}", program, path.display(), e))?;
     let _guard = TempOut(path.clone());
     let mut child = Command::new(program)
         .args(args)
