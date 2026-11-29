@@ -268,6 +268,15 @@
     var sbTempLevel = 0;  // UX: temperature colour hysteresis state
 
     function onSystem(data) {
+        // F-608 O3 (app.js): /ws/system lost, so the gate state is unknown;
+        // MUTE then runs the real mute. The rest keeps its last values.
+        if (data.stale) {
+            if (gateState !== "unknown") {
+                gateState = "unknown";
+                updatePanicButton();
+            }
+            return;
+        }
         // Temperature gauge (scale 40-90°C to 0-100%)
         var temp = data.cpu.temperature;
         var tempPct = Math.min(100, Math.max(0, (temp - 40) / 50 * 100));

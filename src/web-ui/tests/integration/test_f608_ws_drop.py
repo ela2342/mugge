@@ -1,0 +1,150 @@
+"""Browser tests for F-608: a silent /ws/system (AE r3 43091753, O1 + O3).
+
+/ws/system sends at least once a second (ws_system.py _HEARTBEAT_S = 1.0;
+mock mode every 1.0 s). When no frame arrives for 3 s, app.js (checked
+every 1 s):
+    - O1: shows the "Connection lost" overlay; the F-134 force-close and
+      reconnect stay at 10 s, so the socket is not closed at 3 s;
+    - O3: sends one synthetic gate "unknown" to the gate consumers, so the
+      gate banner, the status-bar MUTE and the Config indicator show their
+      existing UNKNOWN states (MUTE then runs the real mute).
+The first fresh frame restores all of them.
+
+The socket stays open while its frames are dropped by an init script
+(``WS_SYSTEM_PAUSE``): the silent-socket case, not a hard close.
+"""
+
+import re
+
+import pytest
+from playwright.sync_api import expect
+
+pytestmark = pytest.mark.browser
+
+UI_TIMEOUT_MS = 5_000
+
+BANNER_CLOSED = "AUDIO GATE CLOSED — No audio output"
+BANNER_UNKNOWN = ("AUDIO STATE UNKNOWN: outputs may be live. Press MUTE. If "
+                  "that fails, turn the amps and IEM/headphone feeds off.")
+
+# Drops /ws/system frames while window.__pauseSystem is true.
+WS_SYSTEM_PAUSE = """
+() => {
+    window.__pauseSystem = false;
+    window.__systemSockets = 0;
+    const Orig = window.WebSocket;
+    window.WebSocket = function (url, protocols) {
+        if (String(url).includes("/ws/system")) window.__systemSockets++;
+        return protocols === undefined ? new Orig(url) : new Orig(url, protocols);
+    };
+    window.WebSocket.prototype = Orig.prototype;
+    Object.assign(window.WebSocket, {CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3});
+    const desc = Object.getOwnPropertyDescriptor(WebSocket.prototype, "onmessage");
+    Object.defineProperty(WebSocket.prototype, "onmessage", {
+        configurable: true,
+        get() { return desc.get.call(this); },
+        set(fn) {
+            if (!fn || !this.url.includes("/ws/system")) {
+                desc.set.call(this, fn);
+                return;
+            }
+            desc.set.call(this, function (ev) {
+                if (window.__pauseSystem) return;
+                window.__lastFrameAt = Date.now();
+                return fn.call(this, ev);
+            });
+        }
+    });
+    // When the overlay first turns visible (the F-608 stale mark).
+    document.addEventListener("DOMContentLoaded", () => {
+        const o = document.getElementById("reconnect-overlay");
+        new MutationObserver(() => {
+            if (o.classList.contains("visible") && !window.__lostAt)
+                window.__lostAt = Date.now();
+        }).observe(o, {attributes: true});
+    });
+}
+"""
+
+# Timer jitter allowed on top of the 3-4 s window.
+JITTER_MS = 300
+
+_VISIBLE_RE = re.compile(r"\bvisible\b")
+
+
+@pytest.fixture()
+def pg(browser, mock_server):
+    context = browser.new_context()
+    context.add_init_script(script=f"({WS_SYSTEM_PAUSE})();")
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.goto(mock_server)
+    page.wait_for_function(
+        "document.getElementById('sb-dsp-state').textContent !== '--'",
+        timeout=UI_TIMEOUT_MS)
+    yield page
+    context.close()
+    assert not errors, f"uncaught page errors: {errors}"
+
+
+def _displays(page):
+    return (page.locator("#gate-banner .gate-banner-text"),
+            page.locator('[data-testid="panic-button"]'),
+            page.locator("#gate-indicator"),
+            page.locator("#reconnect-overlay"))
+
+
+def _expect_closed(page):
+    banner, panic, ind, overlay = _displays(page)
+    expect(banner).to_have_text(BANNER_CLOSED, timeout=UI_TIMEOUT_MS)
+    expect(panic).to_have_text("MUTED", timeout=UI_TIMEOUT_MS)
+    expect(ind).to_have_text("CLOSED", timeout=UI_TIMEOUT_MS)
+    expect(overlay).not_to_have_class(_VISIBLE_RE, timeout=UI_TIMEOUT_MS)
+
+
+def _system_sockets(page):
+    """How many /ws/system sockets this page has opened."""
+    return page.evaluate("window.__systemSockets")
+
+
+def _pause(page, on):
+    # The overlay also shows while the page first connects: time from here.
+    page.evaluate("v => { window.__lostAt = 0; window.__pauseSystem = v; }", on)
+
+
+class TestSilentSystemSocket:
+
+    def test_unknown_and_overlay_within_4s_then_restored(self, pg):
+        pg.locator('.nav-tab[data-view="config"]').click()
+        _expect_closed(pg)
+        banner, panic, ind, overlay = _displays(pg)
+
+        _pause(pg, True)
+        # 3 s after the last frame, checked every 1 s: the mark falls 3-4 s
+        # after the last frame (at most 5 s after the pause).
+        expect(overlay).to_have_class(_VISIBLE_RE, timeout=5_000 + JITTER_MS)
+        lost_after = pg.evaluate("window.__lostAt - window.__lastFrameAt")
+        assert 3_000 <= lost_after <= 4_000 + JITTER_MS, (
+            f"overlay {lost_after} ms after the last frame, not 3-4 s")
+        expect(banner).to_have_text(BANNER_UNKNOWN, timeout=500)
+        expect(panic).to_have_text("MUTE", timeout=500)
+        expect(panic).not_to_have_class(re.compile(r"\bmuted\b"))
+        expect(ind).to_have_text("UNKNOWN", timeout=500)
+        expect(ind).to_have_class(re.compile(r"\bc-danger\b"))
+
+        _pause(pg, False)
+        _expect_closed(pg)
+
+    def test_no_force_close_at_the_3s_mark(self, pg):
+        """O1: the 3 s mark only changes the display; F-134 closes at 10 s."""
+        _expect_closed(pg)
+        assert _system_sockets(pg) == 1
+        _pause(pg, True)
+        expect(pg.locator("#reconnect-overlay")).to_have_class(
+            _VISIBLE_RE, timeout=5_000 + JITTER_MS)
+        pg.wait_for_timeout(2_000)
+        assert _system_sockets(pg) == 1, "/ws/system reconnected before 10 s"
+        _pause(pg, False)
+        expect(pg.locator("#reconnect-overlay")).not_to_have_class(
+            _VISIBLE_RE, timeout=UI_TIMEOUT_MS)
