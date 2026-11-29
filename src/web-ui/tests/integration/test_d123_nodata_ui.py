@@ -1,16 +1,22 @@
-"""Browser tests: D-123, speakers without power data and user overrides.
+"""Browser tests: D-123, speakers without power data and user-set limiters.
 
 Owner, verbatim: "For speakers without data, I want a fat warning and a way
-to adjust the settings." The fat warning shows on the Speakers tab (limiter
-preview of a profile, and an identity without power data), in the Activate
-result, and in the status bar; the profile editor has a per-speaker ceiling
-override with the AE's risk line next to it.
+to adjust the settings." and "The only safe value for an unknown speaker is
+negative infinity." Texts: UX r4 ad396409 + team-lead's changes + the silent
+addendum ade8f7c7.
 
-The Speakers-tab preview runs the real server code against the repo's
-profiles (pa-2way-80hz-s218: its mains identity has no power data). The
-Activate response is routed (the mock has no store). The status bar's
-notices come from /ws/system ``limiter.notices``; the mock has no GM limiter
-status, so an init script injects the section (as test_limiter_chips_ui.py).
+- Speakers section: at the top, one amber box per no-data speaker, with the
+  field "Limiter for <speaker> (dBFS)", "Set limiter", the owner's note
+  under the field and the power-data alternative; a user-set speaker gets
+  the smaller "set by you" line with [Change].
+- Activate result: one amber line per no-data speaker.
+- Identity detail: the same warning when the identity has no power data.
+The status-bar chips ("L off", "L ✎") are in test_limiter_chips_ui.py.
+
+The previews run the real server code on the repo's profiles
+(pa-2way-80hz-s218: its mains identity has no power data). Every write
+(PUT profile, Activate) and the active-profile read are routed, so nothing
+in the repo changes.
 """
 
 import json
@@ -19,110 +25,201 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from app import limiter_notices as ln
-
-from .test_limiter_chips_ui import WS_LIMITER_OVERRIDE
-
 pytestmark = pytest.mark.browser
 
 UI_TIMEOUT_MS = 5_000
-NODATA_TEXT = ("No power data for Wideband Self-Built v1 (Left, Right): limiter held at "
-               "the safe floor (-33.85 dBFS), PA will be quieter than it can be.")
+S218 = "pa-2way-80hz-s218"
+NODATA_TEXT = ("No power data for Wideband Self-Built v1 (Left, Right): this speaker "
+               "stays silent until you set its limiter or enter its power data.")
+
+
+def _route_active(page, profile):
+    page.route("**/api/v1/speakers/active-profile", lambda route: route.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps({"profile": profile, "generation": "g7" if profile else None})))
+
+
+def _route_put(page, seen):
+    def handle(route):
+        if route.request.method == "PUT":
+            seen.append(json.loads(route.request.post_data))
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"saved": True}))
+        else:
+            route.continue_()
+    page.route(f"**/api/v1/speakers/profiles/{S218}", handle)
 
 
 def _open_config(page):
     page.locator('.nav-tab[data-view="config"]').click()
 
 
-def test_profile_without_power_data_shows_the_fat_warning(page):
+def _box(page):
+    return page.locator('[data-testid="spk-nodata-box"]')
+
+
+def test_active_profile_without_power_data_shows_the_box_at_the_top(page):
+    _route_active(page, S218)
     _open_config(page)
-    page.locator('#spk-profile-list [data-name="pa-2way-80hz-s218"]').click()
-    notice = page.locator('[data-testid="profile-limiter-notice"][data-kind="no_power_data"]')
-    expect(notice).to_have_text(NODATA_TEXT, timeout=UI_TIMEOUT_MS)
-    expect(notice).to_have_class(re.compile(r"\blim-notice-banner\b"))
-    expect(page.locator('[data-testid="profile-limiter-preview"]')).to_contain_text("fail-safe")
+    box = _box(page)
+    expect(box).to_have_count(1, timeout=UI_TIMEOUT_MS)
+    expect(box).to_contain_text("⚠ " + NODATA_TEXT)
+    expect(box).to_have_class(re.compile(r"\blim-notice-banner\b"))
+    expect(box.get_by_label("Limiter for Wideband Self-Built v1 (dBFS)")).to_be_visible()
+    expect(box.locator('[data-testid="spk-limiter-set"]')).to_have_text("Set limiter")
+    expect(box).to_contain_text(re.compile(r"max -?\d+\.\d\d dBFS \(amp limit\)"))
+    note = box.locator('[data-testid="spk-limiter-note"]')
+    expect(note).to_have_text(re.compile(
+        r"^No power data for this speaker, so this value is not checked against it "
+        r"— only capped at the amp limit \(-?\d+\.\d\d dBFS\)\.$"))
+    expect(box).to_contain_text(
+        "Or enter its power (W, continuous) and impedance (Ω) from the data sheet "
+        "below; the limiter is then computed for you.")
 
 
-def test_profile_with_power_data_shows_no_warning(page):
+def test_no_box_for_a_profile_with_power_data(page):
+    _route_active(page, None)
     _open_config(page)
     page.locator('#spk-profile-list [data-name="2way-200hz-markaudio-ultimax"]').click()
     expect(page.locator('[data-testid="profile-limiter-preview"]')).to_contain_text(
-        "Limiter ceilings", timeout=UI_TIMEOUT_MS)
-    expect(page.locator('[data-testid="profile-limiter-notice"]')).to_have_count(0)
+        "Limiters", timeout=UI_TIMEOUT_MS)
+    expect(_box(page)).to_have_count(0)
+
+
+def test_selected_profile_shows_its_box_and_silent_slots(page):
+    _route_active(page, None)
+    _open_config(page)
+    page.locator(f'#spk-profile-list [data-name="{S218}"]').click()
+    expect(_box(page)).to_have_count(1, timeout=UI_TIMEOUT_MS)
+    expect(page.locator('[data-testid="profile-limiter-preview"]')).to_contain_text(
+        "silent (no power data)")
+
+
+def test_set_limiter_on_an_inactive_profile_saves_both_mains(page):
+    seen = []
+    _route_active(page, "2way-200hz-markaudio-ultimax")
+    _route_put(page, seen)
+    _open_config(page)
+    page.locator(f'#spk-profile-list [data-name="{S218}"]').click()
+    box = _box(page)
+    expect(box).to_have_count(1, timeout=UI_TIMEOUT_MS)
+    box.locator('[data-testid="spk-limiter-input"]').fill("-30")
+    box.locator('[data-testid="spk-limiter-set"]').click()
+    expect(page.locator('[data-testid="spk-limiter-saved"]')).to_have_text(
+        "Saved. The new limit takes effect after the next Activate of this profile.",
+        timeout=UI_TIMEOUT_MS)
+    assert len(seen) == 1
+    spk = seen[0]["speakers"]
+    assert spk["sat_left"]["limiter_ceiling_override_dbfs"] == -30
+    assert spk["sat_right"]["limiter_ceiling_override_dbfs"] == -30
+    assert "limiter_ceiling_override_dbfs" not in spk["sub1"]
+
+
+def test_set_limiter_above_the_cap_is_capped_visibly(page):
+    seen = []
+    _route_active(page, "2way-200hz-markaudio-ultimax")
+    _route_put(page, seen)
+    _open_config(page)
+    page.locator(f'#spk-profile-list [data-name="{S218}"]').click()
+    box = _box(page)
+    expect(box).to_have_count(1, timeout=UI_TIMEOUT_MS)
+    cap = float(box.locator('[data-testid="spk-limiter-input"]').get_attribute("max"))
+    box.locator('[data-testid="spk-limiter-input"]').fill("0")
+    box.locator('[data-testid="spk-limiter-set"]').click()
+    expect(page.locator('[data-testid="spk-limiter-saved"]')).to_contain_text(
+        f"Set to the amp limit, {cap:.2f} dBFS.", timeout=UI_TIMEOUT_MS)
+    assert seen[0]["speakers"]["sat_left"]["limiter_ceiling_override_dbfs"] == cap
+
+
+def test_set_limiter_on_the_active_profile_publishes_without_restart(page):
+    seen, activations = [], []
+    _route_active(page, S218)
+    _route_put(page, seen)
+
+    def activate(route):
+        activations.append(1)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "activated": True, "profile": S218, "display_name": "PA S218",
+            "generation": "g8", "restart_required": False, "gate": "closed",
+            "reload_warning": "", "limiter_notices": []}))
+    page.route("**/api/v1/speakers/profiles/*/activate", activate)
+    _open_config(page)
+    box = _box(page)
+    expect(box).to_have_count(1, timeout=UI_TIMEOUT_MS)
+    box.locator('[data-testid="spk-limiter-input"]').fill("-30")
+    box.locator('[data-testid="spk-limiter-set"]').click()
+    expect(page.locator('[data-testid="spk-limiter-saved"]')).to_have_text(
+        "Stored PA S218 as g8. The filters are unchanged, so no restart is needed; "
+        "the new limiter settings apply at the next Open Gate. The gate is closed.",
+        timeout=UI_TIMEOUT_MS)
+    assert len(seen) == 1 and len(activations) == 1
+    # No "Amps off? + restart" prompt: the filters did not change.
+    expect(page.locator("#fir-reload-section")).to_have_class(re.compile(r"\bhidden\b"))
+
+
+def test_user_set_line_with_change(page):
+    _route_active(page, S218)
+    text = ("Limiter for Wideband Self-Built v1 (Left, Right) set by you: -30.00 dBFS. "
+            "Your value, not checked against this speaker.")
+    page.route(f"**/api/v1/speakers/profiles/{S218}/limiter-preview", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({
+            "profile": S218, "slots": {}, "findings": [], "notices": [{
+                "kind": "user_set", "speaker": "Wideband Self-Built v1",
+                "speaker_keys": ["sat_left", "sat_right"], "chips": ["L", "R"],
+                "dbfs": -30.0, "override_dbfs": -30.0, "data_dbfs": None, "cap_dbfs": -4.2,
+                "clamped": False, "text": text,
+                "field_note": "No power data for this speaker, so this value is not checked "
+                              "against it — only capped at the amp limit (-4.20 dBFS)."}]})))
+    _open_config(page)
+    line = page.locator('[data-testid="spk-userset-line"]')
+    expect(line).to_contain_text("✎ " + text, timeout=UI_TIMEOUT_MS)
+    expect(line.locator('[data-testid="spk-limiter-input"]')).to_be_hidden()
+    line.locator('[data-testid="spk-limiter-change"]').click()
+    expect(line.locator('[data-testid="spk-limiter-input"]')).to_have_value("-30.00")
+    expect(_box(page)).to_have_count(0)
 
 
 def test_identity_without_power_data_shows_the_warning(page):
+    _route_active(page, None)
     _open_config(page)
     page.locator('#spk-identity-list [data-name="wideband-selfbuilt-v1"]').click()
-    expect(page.locator('[data-testid="identity-nodata-banner"]')).to_contain_text(
-        "No power data for Wideband Self-Built v1", timeout=UI_TIMEOUT_MS)
+    expect(page.locator('[data-testid="identity-nodata-banner"]')).to_have_text(
+        "⚠ No power data for Wideband Self-Built v1: this speaker stays silent until "
+        "you set its limiter or enter its power data.", timeout=UI_TIMEOUT_MS)
 
 
-def test_activate_result_shows_the_fat_warning(page):
-    notice = ln.notices({
-        "combined_left_hp.wav": {"speaker": "sat_left", "dbfs": -33.85, "limit": "fail-safe"},
-        "combined_right_hp.wav": {"speaker": "sat_right", "dbfs": -33.85, "limit": "fail-safe"}},
-        {"speakers": {"sat_left": {"identity": "wb", "channel": 0},
-                      "sat_right": {"identity": "wb", "channel": 1}}},
-        {"wb": {"name": "Wideband Self-Built v1"}})
+def test_identity_form_power_and_impedance_labels(page):
+    _route_active(page, None)
+    _open_config(page)
+    page.locator('#spk-identity-list [data-name="wideband-selfbuilt-v1"]').click()
+    page.locator("#spk-edit-btn").click()
+    expect(page.locator('label[for="spk-f-max-power"]')).to_have_text(
+        "Power (W, continuous) ?", timeout=UI_TIMEOUT_MS)
+    expect(page.locator('label[for="spk-f-max-power"] .spk-help')).to_have_attribute(
+        "data-tip", "From the data sheet: continuous (RMS/AES) power, not peak or program.")
+    expect(page.locator('label[for="spk-f-impedance"]')).to_have_text("Impedance (Ω, nominal) ?")
+    expect(page.locator("#spk-f-min-impedance")).to_have_count(0)
+
+
+def test_activate_result_lists_the_no_data_speakers(page):
+    _route_active(page, None)
+    notices = [
+        {"kind": "no_power_data", "text": NODATA_TEXT, "chips": ["L", "R"]},
+        {"kind": "user_set", "text": "Limiter for S218 (Sub 1) set by you: -20.00 dBFS. "
+                                     "Your value, not checked against this speaker.",
+         "chips": ["S1"]}]
     page.route("**/api/v1/speakers/profiles/*/activate", lambda route: route.fulfill(
         status=200, content_type="application/json", body=json.dumps({
             "activated": True, "profile": "p", "display_name": "P", "generation": "g9",
             "restart_required": True, "gate": "closed", "reload_warning": "Amps off?",
-            "limiter_notices": notice})))
+            "limiter_notices": notices})))
     _open_config(page)
-    page.locator('#spk-profile-list [data-name="pa-2way-80hz-s218"]').click()
+    page.locator(f'#spk-profile-list [data-name="{S218}"]').click()
     btn = page.locator("#spk-activate-btn")
     expect(btn).to_be_visible(timeout=UI_TIMEOUT_MS)
     btn.click()
-    expect(page.locator('[data-testid="activate-limiter-notice"]')).to_have_text(
-        NODATA_TEXT, timeout=UI_TIMEOUT_MS)
-
-
-def test_profile_editor_has_the_override_and_the_risk_line(page):
-    _open_config(page)
-    page.locator('#spk-profile-list [data-name="pa-2way-80hz-s218"]').click()
-    page.locator("#spk-edit-btn").click()
-    expect(page.locator('[data-testid="spk-override-risk"]')).to_be_visible(timeout=UI_TIMEOUT_MS)
-    inputs = page.locator('[data-testid="spk-override-input"]')
-    expect(inputs.first).to_have_value("")          # empty = computed (auto)
-
-
-@pytest.fixture()
-def status_page(browser, mock_server):
-    contexts, errors = [], []
-
-    def _open(limiter):
-        context = browser.new_context()
-        contexts.append(context)
-        context.add_init_script(script=f"({WS_LIMITER_OVERRIDE})({json.dumps(limiter)});")
-        pg = context.new_page()
-        pg.on("pageerror", lambda exc: errors.append(str(exc)))
-        pg.goto(mock_server)
-        return pg
-
-    yield _open
-    for c in contexts:
-        c.close()
-    assert not errors, f"uncaught page errors: {errors}"
-
-
-def test_status_bar_shows_the_fat_warning(status_page):
-    notices = ln.notices(
-        {"combined_left_hp.wav": {"speaker": "sat_left", "dbfs": -33.85, "limit": "fail-safe"},
-         "combined_right_hp.wav": {"speaker": "sat_right", "dbfs": -33.85, "limit": "fail-safe"}},
-        {"speakers": {"sat_left": {"identity": "wb", "channel": 0},
-                      "sat_right": {"identity": "wb", "channel": 1}}},
-        {"wb": {"name": "Wideband Self-Built v1"}})
-    pg = status_page({"chips": {}, "notices": notices})
-    el = pg.locator('[data-testid="sb-lim-notice"]')
-    expect(el).to_be_visible(timeout=UI_TIMEOUT_MS)
-    expect(el).to_contain_text("NO POWER DATA: Wideband Self-Built v1 (L R)")
-    expect(el).to_have_attribute("title", NODATA_TEXT)
-
-
-def test_status_bar_hides_the_warning_without_notices(status_page):
-    pg = status_page({"chips": {}, "notices": []})
-    pg.wait_for_function("document.getElementById('sb-dsp-state').textContent !== '--'",
-                         timeout=UI_TIMEOUT_MS)
-    expect(pg.locator('[data-testid="sb-lim-notice"]')).to_be_hidden()
+    lines = page.locator('[data-testid="activate-limiter-notice"]')
+    expect(lines).to_have_count(1, timeout=UI_TIMEOUT_MS)     # UX r4 §3: no-data only
+    expect(lines).to_have_text("⚠ " + NODATA_TEXT)
+    expect(page.locator("#fir-reload-section")).not_to_have_class(
+        re.compile(r"\bhidden\b"), timeout=UI_TIMEOUT_MS)

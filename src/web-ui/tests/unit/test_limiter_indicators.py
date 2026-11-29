@@ -6,18 +6,19 @@ import pytest
 
 from app import limiter_indicators as li
 
-# GM get_state.limiter for the shipped record (limiter_guard::status_json).
+# GM get_state.limiter for the shipped record (limiter_guard::status_json):
+# since #99 sub 2 has no speaker and is silent (clamp 0); no fail-safe.
 CHANNELS = {
     "left_hp": {"node": "left_hp", "dbfs": -33.85, "limit": "heat", "backstop": 0.0215061},
     "right_hp": {"node": "right_hp", "dbfs": -33.85, "limit": "heat", "backstop": 0.0215061},
-    "sub1_lp": {"node": "sub1_lp", "dbfs": -14.82, "limit": "amp", "backstop": 0.192276},
-    "sub2_lp": {"node": "sub2_lp", "dbfs": -14.82, "limit": "same-kind", "backstop": 0.192276},
+    "sub1_lp": {"node": "sub1_lp", "dbfs": -14.87, "limit": "amp", "backstop": 0.191136},
+    "sub2_lp": {"node": "sub2_lp", "dbfs": -48.0, "limit": "no-speaker", "backstop": 0.0},
 }
 
 
-def gm(ok=True, reason=None, checked=True, failsafe=False, record="ok"):
+def gm(ok=True, reason=None, checked=True, record="ok", channels=None):
     return {"record": record, "checked": checked, "ok": ok if checked else None,
-            "reason": reason, "failsafe": failsafe, "channels": CHANNELS}
+            "reason": reason, "failsafe": False, "channels": channels or CHANNELS}
 
 
 def states(section):
@@ -30,6 +31,7 @@ class TestChips:
         out = li.chips(gm(), li.BackstopDetector())
         assert states(out) == dict.fromkeys(li.CHIPS, "normal")
         assert out["chips"]["L"]["words"] == "Limiter ready."
+        assert out["chips"]["S2"]["words"] == "No speaker on Sub 2: this output stays silent."
 
     @pytest.mark.parametrize("lim", [None, {}, gm(checked=False), gm(record="none"),
                                      gm(record="unreadable")])
@@ -67,21 +69,44 @@ class TestChips:
         out = li.chips(gm(ok=False, reason="filters changed, restart needed (loaded g1, current g2)"), None)
         assert states(out) == dict.fromkeys(li.CHIPS, "mismatch")
 
-    def test_failsafe_all_four(self):
-        out = li.chips(gm(failsafe=True), None)
-        assert states(out) == dict.fromkeys(li.CHIPS, "failsafe")
-        assert out["chips"]["R"]["words"].startswith("Safe but quieter")
+    def test_no_failsafe_state_any_more(self):
+        """#99: GM always sends failsafe false; the 5b state is gone."""
+        assert "failsafe" not in li.WORDS
+        lim = {**gm(), "failsafe": True}
+        assert "failsafe" not in states(li.chips(lim, None)).values()
+
+    def test_no_data_is_off(self):
+        """D-123 (UX ade8f7c7 §2): amber "L off", the speaker named."""
+        ch = {**CHANNELS, "left_hp": {**CHANNELS["left_hp"], "limit": "no-data", "dbfs": -48.0}}
+        out = li.chips(gm(channels=ch), None, {"L": "Wideband Self-Built v1"})
+        assert states(out)["L"] == "off" and states(out)["R"] == "normal"
+        assert out["chips"]["L"]["words"] == (
+            "No power data for Wideband Self-Built v1: silent until you set its "
+            "limiter or enter its power data.")
+
+    def test_user_set(self):
+        """D-123 (UX r4 §1): amber "L ✎", never "ready"."""
+        ch = {**CHANNELS, "sub1_lp": {**CHANNELS["sub1_lp"], "limit": "user-set", "dbfs": -20.0}}
+        out = li.chips(gm(channels=ch), None)
+        assert states(out)["S1"] == "user_set"
+        assert out["chips"]["S1"]["words"] == (
+            "Limiter set by you: -20.00 dBFS. Your value, not checked against this speaker.")
+
+    def test_faults_beat_off(self):
+        ch = {**CHANNELS, "sub1_lp": {**CHANNELS["sub1_lp"], "limit": "no-data"}}
+        out = li.chips(gm(ok=False, reason="limiter missing: limiter_sub1 (x)", channels=ch), None)
+        assert states(out)["S1"] == "missing"
 
     def test_peak_is_most_serious(self):
         det = li.BackstopDetector()
         det.counts["S1"] = 2
-        out = li.chips(gm(ok=False, reason="limiter missing: limiter_sub1 (x)", failsafe=True), det)
+        out = li.chips(gm(ok=False, reason="limiter missing: limiter_sub1 (x)"), det)
         assert out["chips"]["S1"]["state"] == "peak"
         assert out["chips"]["S1"]["count"] == 2
         assert out["chips"]["S1"]["words"] == (
             "A peak got past the Sub 1 limiter. The backstop caught it (2 times). "
             "Click to clear.")
-        assert out["chips"]["L"]["state"] == "failsafe"
+        assert out["chips"]["L"]["state"] == "normal"
 
 
 class TestBackstopDetector:
@@ -93,7 +118,8 @@ class TestBackstopDetector:
         thr = self.thresholds()
         # mains th -33.85 dBFS (0.0203031), clamp th + 0.5 dB
         assert thr["L"] == pytest.approx(20 * math.log10(0.0203031) + 0.1, abs=0.01)
-        assert thr["S2"] == pytest.approx(-14.82 + 0.1, abs=0.01)
+        assert thr["S1"] == pytest.approx(20 * math.log10(0.191136) - 0.5 + 0.1, abs=0.01)
+        assert thr["S2"] is None            # silent: clamp 0, no threshold
 
     def test_one_hit_per_excursion_and_clear(self):
         det, thr = li.BackstopDetector(), self.thresholds()
@@ -113,7 +139,7 @@ class TestBackstopDetector:
     def test_at_the_threshold_is_no_hit(self):
         det, thr = li.BackstopDetector(), self.thresholds()
         peaks = [-60.0] * 8
-        peaks[2] = -14.82    # the limiter holding the ceiling exactly
+        peaks[2] = -14.87    # the limiter holding the ceiling exactly
         assert det.feed(peaks, thr) == []
 
     def test_no_record_no_hits(self):

@@ -88,8 +88,6 @@
     </div>
 
     <!-- D-123: speakers without power data (limiter held at the safe floor) -->
-    <span class="sb-item sb-lim-notice hidden" id="sb-lim-notice" data-testid="sb-lim-notice"
-          role="status"></span>
 
     <!-- Safety alerts (F-072: watchdog mute, gain integrity) -->
     <span class="sb-item sb-safety-alert hidden" id="sb-safety-alert"
@@ -625,6 +623,8 @@
 
     <!-- Speaker configuration (US-089) -->
     <div class="cfg-layout cfg-speakers-layout" id="cfg-speakers">
+        <!-- D-123 (UX r4 §2): one box per speaker without power data -->
+        <div class="spk-nodata-boxes" id="spk-nodata-boxes" data-testid="spk-nodata-boxes" role="status"></div>
         <!-- Left column: lists -->
         <div class="cfg-column">
             <div class="cfg-section">

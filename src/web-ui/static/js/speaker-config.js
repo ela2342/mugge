@@ -27,15 +27,23 @@
         "live. Press MUTE, then try again. If MUTE fails, turn the amps and " +
         "IEM/headphone feeds off.";
 
-    // D-123 (owner): speakers without power data and user ceiling overrides.
-    // The warning text itself comes from the server (app/limiter_notices.py).
-    // PLACEHOLDER until the AE's one-line risk fact (D-100): a fact, no rule.
-    var OVERRIDE_RISK_TEXT = "Risk (AE): a ceiling above what the speaker can take " +
-        "can damage it; the amp-chain cap only protects the amplifier.";
-    var OVERRIDE_LABEL = "Limiter ceiling override (dBFS)";
-    var OVERRIDE_TIP = "Empty = computed from the speaker's power data. A value " +
-        "here replaces it for this speaker; it is always clamped to the " +
-        "amp-chain cap and marked 'user override'.";
+    // D-123 (owner): speakers without power data are silent until the owner
+    // sets their limiter or enters power data. Texts: UX r4 ad396409 with
+    // team-lead's changes and the silent addendum ade8f7c7; the warning and
+    // "set by you" texts come from the server (app/limiter_notices.py).
+    var NODATA_IDENTITY_TEXT = "No power data for {speaker}: this speaker stays " +
+        "silent until you set its limiter or enter its power data.";
+    var LIMIT_ALT_TEXT = "Or enter its power (W, continuous) and impedance (\u03a9) " +
+        "from the data sheet below; the limiter is then computed for you.";
+    var LIMIT_CAPPED_TEXT = "Set to the amp limit, {cap} dBFS.";
+    var LIMIT_SAVED_TEXT = "Saved. The new limit takes effect after the next " +
+        "Activate of this profile.";
+    var LIMIT_FIELD_TIP = "Empty = computed from the speaker's power data. A " +
+        "value here is your limiter for this speaker; it wins over the data and " +
+        "is capped at the amp limit.";
+    var NO_RESTART_TEXT = "Stored {name} as {gen}. The filters are unchanged, so " +
+        "no restart is needed; the new limiter settings apply at the next Open " +
+        "Gate. The gate is closed.";
 
     // Valid values for form selects (must match backend validation).
     var VALID_TYPES = ["bandpass", "horn", "open-baffle", "ported", "sealed", "transmission-line"];
@@ -112,7 +120,7 @@
         impedance: "Nominal impedance. Used for power and thermal calculations.",
         max_boost: "Maximum safe boost for this driver. D-009 safety: correction filters are cut-only, so this limits target curve boost. Default 0 (no boost allowed).",
         hpf: "Minimum safe frequency. A highpass protection filter is applied below this. For ported: use port tuning frequency. For sealed: use Fs.",
-        max_power: "Continuous power, AES rating (W). The limiter ceiling is computed from it and the impedance; without it the limiter holds the safe floor.",
+        max_power: "From the data sheet: continuous (RMS/AES) power, not peak or program.",
         port_tuning: "Port resonance frequency (ported enclosures only). Below this frequency, cone excursion increases rapidly.",
         filter_taps: "FIR filter length in samples. 16384 taps = 341ms at 48kHz, giving 2.9Hz frequency resolution. Lower values (8192) save CPU but reduce low-frequency correction quality.",
         target_curve: "Target frequency response for room correction. ISO 226 loudness compensation can be added via the SPL target setting."
@@ -254,57 +262,202 @@
         var html = '<div class="cfg-kv-grid">';
         html += kvRow("Name", data.name);
         html += kvRow("Type", data.type);
-        html += kvRow("Impedance", data.impedance_ohm + " Ohm", TIPS.impedance);
+        html += kvRow("Impedance (\u03a9, nominal)", data.impedance_ohm + " \u03a9", TIPS.impedance);
         html += kvRow("Max Boost", data.max_boost_db + " dB", TIPS.max_boost);
         html += kvRow("HPF", data.mandatory_hpf_hz + " Hz", TIPS.hpf);
         if (data.manufacturer) html += kvRow("Manufacturer", data.manufacturer);
         if (data.model) html += kvRow("Model", data.model);
         if (data.sensitivity_db_spl != null) html += kvRow("Sensitivity", data.sensitivity_db_spl + " dB SPL", TIPS.sensitivity);
         if (data.max_power_watts != null) {
-            html += kvRow("Continuous power (AES)", data.max_power_watts + " W", TIPS.max_power);
+            html += kvRow("Power (W, continuous)", data.max_power_watts + " W", TIPS.max_power);
         }
         if (data.min_impedance_ohm != null) html += kvRow("Min. impedance", data.min_impedance_ohm + " Ohm");
         if (data.port_tuning_hz != null) html += kvRow("Port Tuning", data.port_tuning_hz + " Hz", TIPS.port_tuning);
         html += '</div>';
         if (data.max_power_watts == null) {
             // D-123: a fat warning on the identity itself.
-            html = '<div class="lim-notice-banner" data-testid="identity-nodata-banner">' +
-                'No power data for ' + escapeHtml(data.name || "this speaker") +
-                ': in any profile, its limiter is held at the safe floor and the PA ' +
-                'will be quieter than it can be. Enter its continuous power (AES) ' +
-                'and impedance with EDIT.</div>' + html;
+            html = '<div class="lim-notice-banner" data-testid="identity-nodata-banner">\u26a0 ' +
+                escapeHtml(NODATA_IDENTITY_TEXT.replace("{speaker}", data.name || "this speaker")) +
+                '</div>' + html;
         }
         body.innerHTML = html;
     }
 
-    // D-123: the limiter preview of a profile (Speakers tab banner + per
-    // speaker ceiling), from GET /profiles/{name}/limiter-preview.
-    function renderNotices(notices, testid) {
+    // D-123: one line per notice (the Activate result: UX r4 §3, only the
+    // no-data speakers without a user value).
+    function renderNotices(notices, testid, kinds) {
         var html = "";
         for (var i = 0; i < (notices || []).length; i++) {
             var n = notices[i];
-            var cls = n.kind === "no_power_data" ? "lim-notice-banner" : "lim-notice-banner lim-notice-override";
-            html += '<div class="' + cls + '" data-testid="' + testid + '" data-kind="' +
-                escapeHtml(n.kind) + '">' + escapeHtml(n.text) + '</div>';
+            if (kinds && kinds.indexOf(n.kind) < 0) continue;
+            html += '<div class="lim-notice-line" data-testid="' + testid + '" data-kind="' +
+                escapeHtml(n.kind) + '">\u26a0 ' + escapeHtml(n.text) + '</div>';
         }
         return html;
+    }
+
+    function fmtDb(x) { return (x != null && isFinite(x)) ? Number(x).toFixed(2) : "--"; }
+
+    // UX r4 §2: at the TOP of the Speakers section, one amber box per no-data
+    // speaker with its limiter field; a user-set speaker gets the smaller line.
+    var boxesProfile = null;
+    var lastLimiterResult = null;   // {name, text}: kept across re-renders
+
+    function limiterField(n, idx) {
+        var cap = fmtDb(n.cap_dbfs);
+        var html = '<div class="lim-box-field">' +
+            '<label for="spk-limit-in-' + idx + '">Limiter for ' + escapeHtml(n.speaker) +
+            ' (dBFS)</label>' +
+            '<input id="spk-limit-in-' + idx + '" type="number" step="0.1" max="' + cap + '"' +
+            ' data-testid="spk-limiter-input" data-idx="' + idx + '"' +
+            (n.dbfs != null && n.kind === "user_set" ? ' value="' + fmtDb(n.dbfs) + '"' : "") + '>' +
+            '<span class="lim-box-hint">max ' + cap + ' dBFS (amp limit)</span>' +
+            '<button type="button" class="spk-limit-set-btn" data-testid="spk-limiter-set"' +
+            ' data-idx="' + idx + '">Set limiter</button></div>';
+        if (n.field_note) {
+            html += '<div class="lim-box-note" data-testid="spk-limiter-note">' +
+                escapeHtml(n.field_note) + '</div>';
+        }
+        if (n.kind === "no_power_data") {
+            html += '<div class="lim-box-alt">' + escapeHtml(LIMIT_ALT_TEXT) + '</div>';
+        }
+        html += '<div class="lim-box-result" data-testid="spk-limiter-result" id="spk-limit-res-' +
+            idx + '"></div>';
+        return html;
+    }
+
+    function renderLimiterBoxes(name, notices) {
+        var holder = $("spk-nodata-boxes");
+        if (!holder) return;
+        boxesProfile = { name: name, notices: notices || [] };
+        var html = "";
+        for (var i = 0; i < boxesProfile.notices.length; i++) {
+            var n = boxesProfile.notices[i];
+            if (n.kind === "no_power_data") {
+                html += '<div class="lim-notice-banner" data-testid="spk-nodata-box" data-kind="no_power_data">' +
+                    '\u26a0 ' + escapeHtml(n.text) + limiterField(n, i) + '</div>';
+            } else if (n.kind === "user_set") {
+                html += '<div class="lim-notice-line" data-testid="spk-userset-line" data-kind="user_set">' +
+                    '\u270e ' + escapeHtml(n.text) +
+                    ' <button type="button" class="spk-limit-change-btn" data-testid="spk-limiter-change"' +
+                    ' data-idx="' + i + '">Change</button>' +
+                    '<div class="hidden" id="spk-limit-edit-' + i + '">' + limiterField(n, i) + '</div></div>';
+            }
+        }
+        if (lastLimiterResult && lastLimiterResult.name === name) {
+            html += '<div class="lim-notice-line" data-testid="spk-limiter-saved">' +
+                escapeHtml(lastLimiterResult.text) + '</div>';
+        }
+        holder.innerHTML = html;
+        var sets = holder.querySelectorAll(".spk-limit-set-btn");
+        for (var j = 0; j < sets.length; j++) sets[j].addEventListener("click", onSetLimiter);
+        var chg = holder.querySelectorAll(".spk-limit-change-btn");
+        for (var c = 0; c < chg.length; c++) {
+            chg[c].addEventListener("click", function (ev) {
+                var ed = $("spk-limit-edit-" + ev.currentTarget.getAttribute("data-idx"));
+                if (ed) ed.classList.toggle("hidden");
+            });
+        }
+    }
+
+    function fetchJson(url, opts) {
+        return fetch(url, opts).then(function (r) {
+            return r.json().then(function (j) { return { status: r.status, body: j }; });
+        });
+    }
+
+    // Set limiter: store the value in the profile's speaker entries (capped at
+    // the amp limit, visibly), then publish it like Activate if this is the
+    // active profile (team-lead (b)); otherwise it applies at its next Activate.
+    function onSetLimiter(ev) {
+        if (!boxesProfile) return;
+        var idx = ev.currentTarget.getAttribute("data-idx");
+        var n = boxesProfile.notices[idx];
+        var input = $("spk-limit-in-" + idx);
+        var res = $("spk-limit-res-" + idx);
+        var name = boxesProfile.name;
+        var v = parseFloat(input && input.value);
+        if (!n || !isFinite(v)) {
+            if (res) res.textContent = "Not saved: enter a number in dBFS.";
+            return;
+        }
+        var msgs = [];
+        if (n.cap_dbfs != null && v > n.cap_dbfs) {
+            v = Number(fmtDb(n.cap_dbfs));
+            msgs.push(LIMIT_CAPPED_TEXT.replace("{cap}", fmtDb(n.cap_dbfs)));
+        }
+        lastLimiterResult = null;
+        if (res) res.textContent = "Saving...";
+        fetchJson(API + "/profiles/" + encodeURIComponent(name))
+            .then(function (got) {
+                if (got.status !== 200) throw new Error(got.body.detail || "profile not found");
+                var prof = got.body;
+                for (var k = 0; k < (n.speaker_keys || []).length; k++) {
+                    var spk = (prof.speakers || {})[n.speaker_keys[k]];
+                    if (spk) spk.limiter_ceiling_override_dbfs = v;
+                }
+                return fetchJson(API + "/profiles/" + encodeURIComponent(name), {
+                    method: "PUT", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(prof)
+                });
+            })
+            .then(function (put) {
+                if (put.status !== 200) {
+                    throw new Error(put.body.detail || put.body.error || ("HTTP " + put.status));
+                }
+                return fetchJson(API + "/active-profile");
+            })
+            .then(function (act) {
+                var finish = function (text) {
+                    lastLimiterResult = { name: name, text: msgs.concat([text]).join(" ") };
+                    if (currentDetail && currentDetail.kind === "profiles" && currentDetail.name === name) {
+                        showDetail("profiles", name);
+                    } else {
+                        loadLimiterBoxes(name);
+                    }
+                };
+                if (act.body && act.body.profile === name) {
+                    if (res) res.textContent = msgs.concat(["Saved. Publishing..."]).join(" ");
+                    activateProfile(name, finish);
+                    return;
+                }
+                finish(LIMIT_SAVED_TEXT);
+            })
+            .catch(function (err) {
+                if (res) res.textContent = "Not saved: " + err.message;
+            });
+    }
+
+    // The boxes show the selected profile, else the active one.
+    function loadLimiterBoxes(name) {
+        var go = function (nm) {
+            if (!nm) { renderLimiterBoxes(null, []); return; }
+            fetchJson(API + "/profiles/" + encodeURIComponent(nm) + "/limiter-preview")
+                .then(function (resp) {
+                    renderLimiterBoxes(nm, resp.status === 200 ? resp.body.notices : []);
+                })
+                .catch(function () {});
+        };
+        if (name) { go(name); return; }
+        fetchJson(API + "/active-profile")
+            .then(function (act) { go(act.body && act.body.profile); })
+            .catch(function () {});
     }
 
     function loadLimiterPreview(name) {
         var holder = $("spk-limiter-preview");
         if (!holder) return;
-        fetch(API + "/profiles/" + encodeURIComponent(name) + "/limiter-preview")
-            .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); })
+        fetchJson(API + "/profiles/" + encodeURIComponent(name) + "/limiter-preview")
             .then(function (resp) {
                 if (!currentDetail || currentDetail.name !== name) return;
                 if (resp.status !== 200) {
-                    holder.innerHTML = '<div class="lim-notice-banner" data-testid="profile-limiter-error">' +
-                        'Limiter ceilings cannot be computed: ' +
+                    holder.innerHTML = '<div class="lim-notice-line" data-testid="profile-limiter-error">' +
+                        'Limiter values cannot be computed: ' +
                         escapeHtml(resp.body.detail || resp.body.error || "error") + '</div>';
                     return;
                 }
-                var html = renderNotices(resp.body.notices, "profile-limiter-notice");
-                html += '<div class="spk-detail-sub-title">Limiter ceilings</div><div class="cfg-kv-grid">';
+                renderLimiterBoxes(name, resp.body.notices);
+                var html = '<div class="spk-detail-sub-title">Limiters</div><div class="cfg-kv-grid">';
                 var slots = resp.body.slots || {};
                 var order = ["combined_left_hp.wav", "combined_right_hp.wav",
                              "combined_sub1_lp.wav", "combined_sub2_lp.wav"];
@@ -313,10 +466,16 @@
                 for (var i = 0; i < order.length; i++) {
                     var e = slots[order[i]];
                     if (!e) continue;
-                    var v = (e.dbfs != null ? e.dbfs.toFixed(2) + " dBFS" : "--") + " (" + (e.limit || "?") + ")";
-                    if (e.limit === "user-override") v += " \u270e user override";
-                    if (e.override_clamped) v += ", clamped to the amp-chain cap";
-                    v += " / cap " + (e.amp_clip_cap_dbfs != null ? e.amp_clip_cap_dbfs.toFixed(2) : "--");
+                    var v;
+                    if (e.limit === "no-data" || e.limit === "no-speaker") {
+                        v = "silent (" + (e.limit === "no-data" ? "no power data" : "no speaker") + ")";
+                    } else if (e.limit === "user-set") {
+                        v = "\u270e set by you: " + fmtDb(e.dbfs) + " dBFS" +
+                            (e.data_dbfs != null ? "; from data: " + fmtDb(e.data_dbfs) + " dBFS" : "");
+                    } else {
+                        v = fmtDb(e.dbfs) + " dBFS (" + (e.limit || "?") + ")";
+                    }
+                    v += " / amp limit " + fmtDb(e.amp_clip_cap_dbfs);
                     html += kvRow(label[order[i]] + (e.speaker ? " (" + e.speaker + ")" : ""), v);
                 }
                 html += '</div>';
@@ -361,7 +520,7 @@
                 if (s.delay_ms) html += " / " + s.delay_ms + "ms";
                 if (s.polarity === "inverted") html += " / INV";
                 if (s.limiter_ceiling_override_dbfs != null) {
-                    html += " / limiter " + s.limiter_ceiling_override_dbfs + " dBFS \u270e user override";
+                    html += " / \u270e limiter set by you: " + s.limiter_ceiling_override_dbfs + " dBFS";
                 }
                 html += '</span>';
                 html += '</div>';
@@ -473,7 +632,7 @@
         html += formInput("spk-f-sensitivity", "Sensitivity (dB SPL)", "number",
             d.sensitivity_db_spl != null ? d.sensitivity_db_spl : "",
             "SPL output at 1W/1m. Used for gain staging and thermal ceiling calculation. Required \u2014 measure near-field if unknown.");
-        html += formInput("spk-f-impedance", "Impedance (Ohm)", "number",
+        html += formInput("spk-f-impedance", "Impedance (\u03a9, nominal)", "number",
             d.impedance_ohm != null ? d.impedance_ohm : 8,
             "Nominal impedance. Used for power and thermal calculations. Required \u2014 check driver label or measure.");
         html += formInput("spk-f-max-boost", "Max Boost (dB)", "number",
@@ -482,12 +641,9 @@
         html += formInput("spk-f-hpf", "Mandatory HPF (Hz)", "number",
             d.mandatory_hpf_hz != null ? d.mandatory_hpf_hz : 20,
             "Minimum safe frequency. A highpass protection filter is applied below this. For ported: use port tuning frequency. For sealed: use Fs. Critical for driver safety.");
-        html += formInput("spk-f-max-power", "Continuous power, AES (W)", "number",
+        html += formInput("spk-f-max-power", "Power (W, continuous)", "number",
             d.max_power_watts != null ? d.max_power_watts : "",
-            "The driver's AES continuous power rating, from its datasheet. The limiter ceiling is computed from it and the impedance. Empty = no data: the limiter holds the safe floor and the PA plays quieter.");
-        html += formInput("spk-f-min-impedance", "Minimum impedance (Ohm)", "number",
-            d.min_impedance_ohm != null ? d.min_impedance_ohm : "",
-            "The datasheet's minimum impedance, if given. Empty = 0.8 x the nominal impedance.");
+            TIPS.max_power);
         html += formInput("spk-f-port-tuning", "Port Tuning (Hz)", "number",
             d.port_tuning_hz != null ? d.port_tuning_hz : "",
             "Port resonance frequency (ported enclosures only). Below this frequency, cone excursion increases rapidly. Sets mandatory HPF if not overridden. Leave blank for sealed enclosures.");
@@ -515,14 +671,12 @@
                 if (model) payload.model = model;
                 var maxPow = $("spk-f-max-power").value.trim();
                 payload.max_power_watts = maxPow ? parseFloat(maxPow) : null;
-                var minZ = $("spk-f-min-impedance").value.trim();
-                if (minZ) payload.min_impedance_ohm = parseFloat(minZ);
                 // D-123: keep the identity's other fields (e.g. compensation_eq,
                 // power_limit_note) when only the form's fields change.
                 if (!isCreate) {
                     var formKeys = ["name", "type", "sensitivity_db_spl", "impedance_ohm",
                         "max_boost_db", "mandatory_hpf_hz", "manufacturer", "model",
-                        "max_power_watts", "min_impedance_ohm", "port_tuning_hz"];
+                        "max_power_watts", "port_tuning_hz"];
                     for (var key in d) {
                         if (formKeys.indexOf(key) < 0 && !(key in payload)) payload[key] = d[key];
                     }
@@ -584,11 +738,9 @@
 
         // Speakers section
         html += '<div class="spk-form-sub-title">Speakers</div>';
-        // D-123: the per-speaker ceiling override (last field of each row) and
-        // the AE's one-line risk fact next to it (D-100: a fact, no rule).
-        html += '<div class="spk-override-note" data-testid="spk-override-risk">' +
-            escapeHtml(OVERRIDE_LABEL + " (last field, empty = auto): " + OVERRIDE_TIP) +
-            '<br><strong>' + escapeHtml(OVERRIDE_RISK_TEXT) + '</strong></div>';
+        // D-123: each row's last field is the speaker's limiter (dBFS, empty =
+        // computed from its power data); the no-data boxes at the top of the
+        // section carry the field note.
         html += '<div id="spk-f-speakers-container"></div>';
         html += '<button class="spk-add-speaker-btn" id="spk-f-add-speaker" type="button">+ ADD SPEAKER</button>';
 
@@ -816,8 +968,8 @@
                 (spk.delay_ms || 0) + '" title="Delay (ms)" placeholder="ms">' +
             '<input class="spk-f-spk-ceiling" type="number" max="0" step="0.1" value="' +
                 (spk.limiter_ceiling_override_dbfs != null ? spk.limiter_ceiling_override_dbfs : "") +
-                '" title="' + escapeHtml(OVERRIDE_LABEL + ": " + OVERRIDE_TIP) +
-                '" placeholder="auto dBFS" data-testid="spk-override-input">' +
+                '" title="' + escapeHtml("Limiter (dBFS): " + LIMIT_FIELD_TIP) +
+                '" placeholder="limiter dBFS" data-testid="spk-override-input">' +
             '<button class="spk-remove-speaker-btn" type="button" title="Remove">X</button>';
 
         // Wire remove button and channel change.
@@ -1151,42 +1303,7 @@
         if (activateBtn) {
             activateBtn.addEventListener("click", function () {
                 if (!currentDetail || currentDetail.kind !== "profiles") return;
-                var name = currentDetail.name;
-                activateBtn.disabled = true;
-                setDetailStatus("Activating...", "c-warning");
-                fetch(API + "/profiles/" + encodeURIComponent(name) + "/activate", { method: "POST" })
-                    .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); })
-                    .then(function (resp) {
-                        activateBtn.disabled = false;
-                        if (resp.body.activated) {
-                            // F-348: a new filter generation; it takes effect at the
-                            // audio-engine restart (team-lead default: the existing
-                            // Filters "Amps off? + restart" prompt, shown below).
-                            // UX F1 (#99): not active until the restart, so amber.
-                            setDetailStatus("Stored " + (resp.body.display_name || name) + " as " +
-                                resp.body.generation + ". It takes effect after the audio engine " +
-                                "restart (see Filters below). The gate is closed.", "c-warning");
-                            // D-123: the fat warning in the Activate result.
-                            var st = $("spk-detail-status");
-                            if (st && resp.body.limiter_notices && resp.body.limiter_notices.length) {
-                                st.insertAdjacentHTML("beforeend",
-                                    renderNotices(resp.body.limiter_notices, "activate-limiter-notice"));
-                            }
-                            document.dispatchEvent(new CustomEvent("pi-audio-gains-changed"));
-                            document.dispatchEvent(new CustomEvent("pi-audio-filters-changed",
-                                { detail: { generation: resp.body.generation } }));
-                        } else if (resp.body.error === "mute_failed") {
-                            // F-439 W4 (UX 695b493d): nothing was applied.
-                            setDetailStatus(MUTE_FAILED_TEXT, "c-danger");
-                        } else {
-                            var errMsg = resp.body.detail || resp.body.error || "Activation failed";
-                            setDetailStatus("Error: " + errMsg, "c-danger");
-                        }
-                    })
-                    .catch(function (err) {
-                        activateBtn.disabled = false;
-                        setDetailStatus("Error: " + err.message, "c-danger");
-                    });
+                activateProfile(currentDetail.name);
             });
         }
 
@@ -1202,10 +1319,69 @@
         }
     }
 
+    // Activate (also used by D-123's Set limiter on the active profile):
+    // publish the profile as a new generation. ``onDone(text)`` gets the
+    // result line.
+    function activateProfile(name, onDone) {
+        var activateBtn = $("spk-activate-btn");
+        if (activateBtn) activateBtn.disabled = true;
+        setDetailStatus("Activating...", "c-warning");
+        var done = function (text) { if (onDone) onDone(text); };
+        fetchJson(API + "/profiles/" + encodeURIComponent(name) + "/activate", { method: "POST" })
+            .then(function (resp) {
+                if (activateBtn) activateBtn.disabled = false;
+                if (resp.body.activated) {
+                    var disp = resp.body.display_name || name;
+                    var text;
+                    if (resp.body.restart_required === false) {
+                        // D-123 (Architect): same filters, only the limiter
+                        // record changed: no restart prompt.
+                        text = NO_RESTART_TEXT.replace("{name}", disp)
+                            .replace("{gen}", resp.body.generation);
+                    } else {
+                        // F-348: a new filter generation; it takes effect at the
+                        // audio-engine restart (the existing Filters "Amps off? +
+                        // restart" prompt). UX F1 (#99): amber until then.
+                        text = "Stored " + disp + " as " + resp.body.generation +
+                            ". It takes effect after the audio engine restart (see " +
+                            "Filters below). The gate is closed.";
+                    }
+                    setDetailStatus(text, "c-warning");
+                    // D-123 (UX r4 §3): one amber line per no-data speaker.
+                    var st = $("spk-detail-status");
+                    if (st && resp.body.limiter_notices && resp.body.limiter_notices.length) {
+                        st.insertAdjacentHTML("beforeend", renderNotices(
+                            resp.body.limiter_notices, "activate-limiter-notice", ["no_power_data"]));
+                    }
+                    document.dispatchEvent(new CustomEvent("pi-audio-gains-changed"));
+                    if (resp.body.restart_required !== false) {
+                        document.dispatchEvent(new CustomEvent("pi-audio-filters-changed",
+                            { detail: { generation: resp.body.generation } }));
+                    }
+                    done(text);
+                } else if (resp.body.error === "mute_failed") {
+                    // F-439 W4 (UX 695b493d): nothing was applied.
+                    setDetailStatus(MUTE_FAILED_TEXT, "c-danger");
+                    done(MUTE_FAILED_TEXT);
+                } else {
+                    var errMsg = "Error: " + (resp.body.detail || resp.body.error || "Activation failed");
+                    setDetailStatus(errMsg, "c-danger");
+                    done(errMsg);
+                }
+            })
+            .catch(function (err) {
+                if (activateBtn) activateBtn.disabled = false;
+                setDetailStatus("Error: " + err.message, "c-danger");
+                done("Error: " + err.message);
+            });
+    }
+
     // -- View lifecycle --
 
     function onShow() {
         refreshLists();
+        // D-123: the no-data boxes of the selected profile, else the active one.
+        loadLimiterBoxes(currentDetail && currentDetail.kind === "profiles" ? currentDetail.name : null);
     }
 
     function init() {

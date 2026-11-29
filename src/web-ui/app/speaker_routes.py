@@ -264,8 +264,8 @@ def _validate_identity(data: Any) -> str | None:
         return "'max_boost_db' must be a number"
     if not isinstance(data["mandatory_hpf_hz"], (int, float)):
         return "'mandatory_hpf_hz' must be a number"
-    # D-123: the limiter's power data (optional; null = no data, which holds
-    # the limiter at the safe floor). max_power_watts is the AES continuous
+    # D-123: the limiter's power data (optional; null = no data: the speaker
+    # stays silent until its limiter is set, #99). max_power_watts is the AES continuous
     # rating (AE b6892643).
     for key in ("max_power_watts", "min_impedance_ohm"):
         v = data.get(key)
@@ -869,7 +869,7 @@ def _limiter_preview(name: str) -> dict:
     amp, dac = lc.hardware(fr._hardware_dir())
     res = lc.compute_ceilings(profile, identities, amp, dac, None)
     slots = {n: {k: e.get(k) for k in ("node", "kind", "speaker", "identity", "dbfs", "limit",
-                                       "override_dbfs", "override_clamped", "computed_limit")}
+                                       "override_dbfs", "override_clamped", "data_dbfs")}
              for n, e in res["slots"].items()}
     for n, e in res["slots"].items():
         slots[n]["amp_clip_cap_dbfs"] = round(lc._db(e["amp_clip_cap"]), 2)
@@ -877,10 +877,24 @@ def _limiter_preview(name: str) -> dict:
             "notices": limiter_notices.notices(slots, profile, identities)}
 
 
+@router.get("/active-profile")
+async def active_profile():
+    """D-123: the profile of the current coefficient generation (what plays
+    after the next restart / Open Gate), for the Speakers tab boxes."""
+    from . import filter_routes as fr
+    try:
+        cs = fr._store()
+        gen = cs.current_generation()
+        prof = cs.meta(gen).get("profile") if gen else None
+    except Exception:
+        gen, prof = None, None
+    return {"profile": prof, "generation": gen}
+
+
 @router.get("/profiles/{name}/limiter-preview")
 async def limiter_preview(name: str):
     """D-123: per-slot limiter ceilings (dBFS, limit kind, amp-chain cap) and
-    the no-power-data / user-override notices for this profile."""
+    the no-power-data / user-set notices for this profile."""
     err = _name_error(name)
     if err:
         return err
@@ -1161,6 +1175,17 @@ async def _activate_profile_impl(
             "verification": published.get("verification", []),
         }
 
+    # D-123 (Architect): a new generation with the SAME filters as the loaded
+    # one (e.g. only a limiter value changed) needs no audio-engine restart;
+    # the next Open Gate applies its limiter.json. Any FIR change restarts.
+    try:
+        from . import filter_routes as fr
+        restart_required = not await asyncio.to_thread(
+            fr._store().adopt_if_same_filters, published["generation"])
+    except Exception as exc:
+        log.warning("same-filters check failed, restart required: %s", exc)
+        restart_required = True
+
     # 6. Compute target gains for ramp-up
     target_gains = _compute_target_gains(profile)
 
@@ -1176,17 +1201,20 @@ async def _activate_profile_impl(
         "profile": name,
         "display_name": profile.get("name", name),
         "generation": published["generation"],
-        "restart_required": True,
-        "reload_warning": published.get("reload_warning", ""),
+        "restart_required": restart_required,
+        "reload_warning": published.get("reload_warning", "") if restart_required else "",
         "gate": "closed",
         "safety_flow": "muted" if not is_mock else "skipped",
         "warnings": validation.get("warnings", []),
-        # D-123: no-power-data / user-override notices for this activation.
+        # D-123: no-power-data / user-set notices for this activation.
         "limiter_notices": _generation_notices(published["generation"], profile),
         "instructions": (
             "All channels are muted (audio gate closed). The new filters take "
             "effect when the audio engine restarts; then use OPEN GATE in the "
-            "Audio Gate section to play again."
+            "Audio Gate section to play again." if restart_required else
+            "All channels are muted (audio gate closed). The filters are "
+            "unchanged, so no restart is needed; the new limiter settings "
+            "apply at the next OPEN GATE."
         ),
     }
 

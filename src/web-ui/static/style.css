@@ -5483,31 +5483,50 @@ body.gate-banner-visible .view {
     background-color: var(--text-dim) !important;
 }
 
-/* D-123: the fat warning for speakers without power data (and overrides). */
+/* D-123 (UX r4 §2): one full-width amber box per no-data speaker, bold and
+   larger than body text; a user-set speaker gets the smaller amber line. */
+.spk-nodata-boxes {
+    grid-column: 1 / -1;
+}
+.spk-nodata-boxes:empty {
+    display: none;
+}
 .lim-notice-banner {
     border: 2px solid var(--warning);
     border-left-width: 6px;
     background: rgba(226, 192, 57, 0.15);
     color: var(--warning);
     font-weight: 700;
-    padding: 8px 10px;
+    font-size: 1.15em;
+    padding: 10px 12px;
     margin: 6px 0 10px;
     border-radius: 3px;
 }
-.lim-notice-banner.lim-notice-override {
+.lim-notice-line {
+    color: var(--warning);
     font-weight: 600;
-    border-left-width: 4px;
+    margin: 4px 0 8px;
 }
-.sb-lim-notice {
-    background: var(--warning);
-    color: #111;
-    font-weight: 700;
-    padding: 0 8px;
-    border-radius: 3px;
-    white-space: nowrap;
+.lim-box-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 0.87em;
+    font-weight: 600;
 }
-.spk-override-note {
-    font-size: 0.85em;
-    margin: 2px 0 6px;
-    opacity: 0.9;
+.lim-box-field input {
+    width: 7em;
 }
+.lim-box-note,
+.lim-box-alt,
+.lim-box-result {
+    font-size: 0.8em;
+    font-weight: 500;
+    margin-top: 4px;
+}
+.lim-box-alt {
+    color: var(--text-dim);
+}
+

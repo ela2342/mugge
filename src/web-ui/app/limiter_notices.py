@@ -1,16 +1,19 @@
-"""D-123 (owner): warnings for speakers without power data, and user overrides.
+"""D-123 (owner): warnings for speakers without power data, and user-set limiters.
 
 Owner, verbatim: "For speakers without data, I want a fat warning and a way
-to adjust the settings."
+to adjust the settings." and "The only safe value for an unknown speaker is
+negative infinity."
 
-A speaker slot whose identity has no usable power/impedance data runs its
-limiter at the fail-safe floor (limiter_ceilings: limit "fail-safe"); a slot
-with a user ceiling override runs at it, clamped to the amp-chain cap (limit
-"user-override"). This module turns either into one notice per speaker, for
-the Speakers tab (limiter preview), the Activate result and the status bar.
+A speaker slot whose identity has no usable power/impedance data is SILENT
+(limiter_ceilings: limit "no-data", clamp 0) until the owner sets its limiter
+(limit "user-set", capped at the amp-chain cap) or enters power data. This
+module turns either into one notice per speaker, for the Speakers tab boxes,
+the Activate result and the status-bar chip tooltips. Texts: UX r4 ad396409
+with team-lead's two line changes, and the silent addendum ade8f7c7.
 
 Inputs are per-slot facts in the shape of a limiter record's ``slots``:
-``{slot file: {"speaker", "dbfs", "limit", "override_dbfs"?, "override_clamped"?}}``.
+``{slot file: {"speaker", "dbfs", "limit", "override_dbfs"?, "override_clamped"?,
+"data_dbfs"?, "amp_clip_cap_dbfs"?}}``.
 """
 
 from __future__ import annotations
@@ -24,16 +27,25 @@ SLOT_CHIPS = {
 }
 NODE_TO_SLOT = {"left_hp": "combined_left_hp.wav", "right_hp": "combined_right_hp.wav",
                 "sub1_lp": "combined_sub1_lp.wav", "sub2_lp": "combined_sub2_lp.wav"}
-LIMIT_FAILSAFE = "fail-safe"
-LIMIT_OVERRIDE = "user-override"
+LIMIT_NODATA = "no-data"
+LIMIT_USER_SET = "user-set"
+KIND_NODATA = "no_power_data"
+KIND_USER_SET = "user_set"
 
-# team-lead's D-123 default text, verbatim (UX may refine).
-NODATA_TEXT = ("No power data for {speaker}: limiter held at the safe floor "
-               "({dbfs} dBFS), PA will be quieter than it can be.")
-OVERRIDE_TEXT = "User override: the {speaker} limiter is set by hand to {dbfs} dBFS."
-OVERRIDE_CLAMPED_TEXT = (" You asked for {asked} dBFS; it is clamped to the "
-                         "amp-chain cap.")
-
+# UX addendum ade8f7c7 §1, verbatim (box, Activate result line).
+NODATA_TEXT = ("No power data for {speaker}: this speaker stays silent until you "
+               "set its limiter or enter its power data.")
+# UX r4 §2 ("set by you" line); with power data, team-lead: the owner's
+# value wins and the line shows both values.
+USER_SET_TEXT = ("Limiter for {speaker} set by you: {value} dBFS. Your value, not "
+                 "checked against this speaker.")
+USER_SET_WITH_DATA_TEXT = ("Limiter for {speaker} set by you (you: {value} dBFS; from "
+                           "data: {data} dBFS). Your value, not checked against this speaker.")
+# UX r4 §2: never capped silently.
+CAPPED_TEXT = " Set to the amp limit, {cap} dBFS."
+# The field's note (owner via team-lead, verbatim; the only text under it).
+FIELD_NOTE = ("No power data for this speaker, so this value is not checked against "
+              "it \u2014 only capped at the amp limit ({cap} dBFS).")
 
 def _fmt_db(x) -> str:
     return f"{float(x):.2f}"
@@ -48,38 +60,54 @@ def _speaker_label(speaker_key: str | None, profile: dict | None, identities: di
 def notices(slots: dict, profile: dict | None = None, identities: dict | None = None) -> list[dict]:
     """One notice per (kind, speaker, level), the sides merged (Left, Right).
 
-    Each notice: {"kind": "no_power_data"|"user_override", "speaker": label,
-    "identity", "chips": [...], "slots": [...], "dbfs", "text", "clamped"}.
+    Each notice: {"kind": "no_power_data"|"user_set", "speaker": label,
+    "speaker_keys": [...], "identity", "chips", "slots", "dbfs",
+    "override_dbfs", "data_dbfs", "cap_dbfs", "clamped", "text"}.
     """
     groups: dict[tuple, dict] = {}
     for slot, (chip, side) in SLOT_CHIPS.items():
         e = (slots or {}).get(slot) or {}
         limit = e.get("limit")
-        if limit not in (LIMIT_FAILSAFE, LIMIT_OVERRIDE) or not e.get("speaker"):
+        if limit not in (LIMIT_NODATA, LIMIT_USER_SET) or not e.get("speaker"):
             continue
-        kind = "no_power_data" if limit == LIMIT_FAILSAFE else "user_override"
+        kind = KIND_NODATA if limit == LIMIT_NODATA else KIND_USER_SET
         label = _speaker_label(e.get("speaker"), profile, identities)
         spk = ((profile or {}).get("speakers") or {}).get(e["speaker"]) or {}
-        key = (kind, label, e.get("dbfs"), e.get("override_dbfs"), bool(e.get("override_clamped")))
+        key = (kind, label, e.get("dbfs") if kind == KIND_USER_SET else None,
+               e.get("override_dbfs"), e.get("data_dbfs"), bool(e.get("override_clamped")))
         g = groups.setdefault(key, {
             "kind": kind, "speaker": label, "identity": spk.get("identity"),
-            "chips": [], "sides": [], "slots": [], "dbfs": e.get("dbfs"),
-            "override_dbfs": e.get("override_dbfs"),
-            "clamped": bool(e.get("override_clamped"))})
+            "speaker_keys": [], "chips": [], "sides": [], "slots": [],
+            "dbfs": e.get("dbfs") if kind == KIND_USER_SET else None,
+            "override_dbfs": e.get("override_dbfs"), "data_dbfs": e.get("data_dbfs"),
+            "cap_dbfs": None, "clamped": bool(e.get("override_clamped"))})
+        g["speaker_keys"].append(e["speaker"])
         g["chips"].append(chip)
         g["sides"].append(side)
         g["slots"].append(slot)
+        cap = e.get("amp_clip_cap_dbfs")
+        if cap is not None:
+            g["cap_dbfs"] = cap if g["cap_dbfs"] is None else min(g["cap_dbfs"], cap)
     out = []
     for g in groups.values():
         who = f"{g['speaker']} ({', '.join(g['sides'])})"
-        dbfs = "?" if g["dbfs"] is None else _fmt_db(g["dbfs"])
-        if g["kind"] == "no_power_data":
-            text = NODATA_TEXT.format(speaker=who, dbfs=dbfs)
+        if g["kind"] == KIND_NODATA:
+            text = NODATA_TEXT.format(speaker=who)
         else:
-            text = OVERRIDE_TEXT.format(speaker=who, dbfs=dbfs)
-            if g["clamped"] and g["override_dbfs"] is not None:
-                text += OVERRIDE_CLAMPED_TEXT.format(asked=_fmt_db(g["override_dbfs"]))
+            value = "?" if g["dbfs"] is None else _fmt_db(g["dbfs"])
+            if g["data_dbfs"] is not None:
+                text = USER_SET_WITH_DATA_TEXT.format(speaker=who, value=value,
+                                                      data=_fmt_db(g["data_dbfs"]))
+            else:
+                text = USER_SET_TEXT.format(speaker=who, value=value)
+            if g["clamped"]:
+                text += CAPPED_TEXT.format(cap=value)
         g["text"] = text
+        # The field note is true only without power data (owner: "IF I DON'T
+        # HAVE DATA, HOW WOULD THE SYSTEM KNOW ...").
+        no_data = g["kind"] == KIND_NODATA or g["data_dbfs"] is None
+        g["field_note"] = (FIELD_NOTE.format(cap=_fmt_db(g["cap_dbfs"]))
+                           if no_data and g["cap_dbfs"] is not None else None)
         del g["sides"]
         out.append(g)
     return out
@@ -109,7 +137,7 @@ def attach_speakers(slots: dict, profile: dict | None) -> dict:
         k = by_ch.get(chan.get(slot))
         sp = (profile or {}).get("speakers", {}).get(k) or {}
         out[slot] = {**e, "speaker": k}
-        if e.get("limit") == LIMIT_OVERRIDE and "override_dbfs" not in e:
+        if e.get("limit") == LIMIT_USER_SET and "override_dbfs" not in e:
             ov = sp.get("limiter_ceiling_override_dbfs")
             if ov is not None:
                 out[slot]["override_dbfs"] = ov
@@ -133,7 +161,7 @@ def status_notices(gm_limiter: dict | None, read_yaml, now: float | None = None)
     if lim.get("record") != "ok" or not lim.get("profile"):
         return []
     slots = slots_from_gm_channels(lim.get("channels"))
-    if not any(e.get("limit") in (LIMIT_FAILSAFE, LIMIT_OVERRIDE) for e in slots.values()):
+    if not any(e.get("limit") in (LIMIT_NODATA, LIMIT_USER_SET) for e in slots.values()):
         return []
     now = time.monotonic() if now is None else now
     name = str(lim["profile"])

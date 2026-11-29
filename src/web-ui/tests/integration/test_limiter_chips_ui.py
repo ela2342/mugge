@@ -44,16 +44,17 @@ WS_LIMITER_OVERRIDE = """
 
 CHANNELS = {
     "left_hp": {"backstop": 0.0215061}, "right_hp": {"backstop": 0.0215061},
-    "sub1_lp": {"backstop": 0.192276}, "sub2_lp": {"backstop": 0.192276},
+    "sub1_lp": {"backstop": 0.191136}, "sub2_lp": {"backstop": 0.191136},
 }
 
 
-def section(ok=True, reason=None, failsafe=False, peaks=None):
+def section(ok=True, reason=None, peaks=None, limits=None, speakers=None):
     det = li.BackstopDetector()
     for chip, n in (peaks or {}).items():
         det.counts[chip] = n
+    ch = {k: {**v, **((limits or {}).get(k) or {})} for k, v in CHANNELS.items()}
     return li.chips({"record": "ok", "checked": True, "ok": ok, "reason": reason,
-                     "failsafe": failsafe, "channels": CHANNELS}, det)
+                     "failsafe": False, "channels": ch}, det, speakers)
 
 
 @pytest.fixture()
@@ -121,11 +122,25 @@ class TestLimiterChips:
         expect(_chip(pg, "S1")).to_have_class(RED)
         expect(_chip(pg, "L")).to_have_text("L")
 
-    def test_failsafe_amber_on_all_four(self, open_page):
-        pg = open_page(section(failsafe=True))
-        for chip in li.CHIPS:
-            expect(_chip(pg, chip)).to_have_text(f"{chip} ↓", timeout=UI_TIMEOUT_MS)
+    def test_no_data_off_and_user_set_amber(self, open_page):
+        """D-123: amber "L off" (no power data, silent; UX ade8f7c7) and amber
+        "S1 ✎" (set by the owner; UX r4: never grey, never "ready")."""
+        pg = open_page(section(
+            limits={"left_hp": {"limit": "no-data", "dbfs": -48.0},
+                    "right_hp": {"limit": "no-data", "dbfs": -48.0},
+                    "sub1_lp": {"limit": "user-set", "dbfs": -20.0}},
+            speakers={"L": "Wideband Self-Built v1", "R": "Wideband Self-Built v1"}))
+        for chip in ("L", "R"):
+            expect(_chip(pg, chip)).to_have_text(f"{chip} off", timeout=UI_TIMEOUT_MS)
             expect(_chip(pg, chip)).to_have_class(AMBER)
+        expect(_chip(pg, "L")).to_have_attribute(
+            "title", "No power data for Wideband Self-Built v1: silent until you set "
+                     "its limiter or enter its power data.")
+        expect(_chip(pg, "S1")).to_have_text("S1 ✎")
+        expect(_chip(pg, "S1")).to_have_class(AMBER)
+        expect(_chip(pg, "S1")).to_have_attribute(
+            "title", "Limiter set by you: -20.00 dBFS. Your value, not checked against this speaker.")
+        expect(_chip(pg, "S2")).to_have_text("S2")
 
     def test_peak_click_clears(self, open_page):
         pg = open_page(section(peaks={"S2": 2}))

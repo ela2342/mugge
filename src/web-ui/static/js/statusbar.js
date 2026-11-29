@@ -409,8 +409,6 @@
 
         // UX r2 b8717e63: per-speaker limiter chips.
         updateLimiterChips(data.limiter);
-        // D-123: the fat no-power-data warning (and override marks).
-        updateLimiterNotices(data.limiter);
 
         // Sync gate state from server (F-040, F-439)
         var newGate = (data.gate && data.gate.state) || "unknown";
@@ -426,7 +424,7 @@
     var LIM_UNKNOWN_WORDS = "Limiter state can't be read.";
     var LIM_CLASS = {
         peak: "c-danger", missing: "c-danger", mismatch: "c-danger",
-        failsafe: "c-warning", override: "c-warning", normal: "c-grey", unknown: "c-grey"
+        off: "c-warning", user_set: "c-warning", normal: "c-grey", unknown: "c-grey"
     };
 
     function limChipText(chip, c) {
@@ -434,8 +432,8 @@
             case "peak": return chip + " PEAK " + c.count;
             case "missing": return chip + " \u2715";
             case "mismatch": return chip + " \u2260";
-            case "failsafe": return chip + " \u2193";  // UX 9d38c226 (b)
-            case "override": return chip + " \u270e";  // D-123: user override
+            case "off": return chip + " off";          // D-123 (UX ade8f7c7): no power data, silent
+            case "user_set": return chip + " \u270e";  // D-123 (UX r4): set by the owner
             case "normal": return chip;
             default: return chip + " ?";
         }
@@ -459,29 +457,6 @@
             el.className = "sb-lim-chip " + LIM_CLASS[c.state] +
                 (c.state === "peak" ? " lim-peak" : "");
         }
-    }
-
-    // D-123 (owner): "For speakers without data, I want a fat warning".
-    function updateLimiterNotices(limiter) {
-        var el = document.getElementById("sb-lim-notice");
-        if (!el) return;
-        var notices = (limiter && limiter.notices) || [];
-        var nodata = notices.filter(function (n) { return n.kind === "no_power_data"; });
-        var key = notices.map(function (n) { return n.text; }).join("|");
-        if (el._limKey === key) return;
-        el._limKey = key;
-        if (!nodata.length) {
-            el.classList.add("hidden");
-            el.textContent = "";
-            el.title = "";
-            return;
-        }
-        var names = nodata.map(function (n) { return n.speaker + " (" + n.chips.join(" ") + ")"; });
-        el.textContent = "\u26a0 NO POWER DATA: " + names.join(", ") +
-            " \u2014 limiter at the safe floor, PA quieter";
-        el.title = nodata.map(function (n) { return n.text; }).join("\n");
-        el.setAttribute("aria-label", el.title);
-        el.classList.remove("hidden");
     }
 
     function onLimiterChipClick(ev) {

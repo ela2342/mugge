@@ -118,6 +118,45 @@ def restart_needed(base: pathlib.Path | None = None) -> bool:
     return cur is not None and loaded is not None and cur != loaded
 
 
+def same_filters(gen_a: str, gen_b: str, base: pathlib.Path | None = None) -> bool:
+    """True if both generations pass their SHA256SUMS and every filter file
+    (all NAMES) holds the same audio: equal samples, rate, channel count and
+    subtype. Not a byte compare: libsndfile writes a PEAK chunk with a
+    timestamp, so two runs of the same FIRs never match byte for byte."""
+    base = base or root()
+    if not (check_generation(gen_a, base) and check_generation(gen_b, base)):
+        return False
+    for n in NAMES:
+        ia, ib = sf.info(str(base / gen_a / n)), sf.info(str(base / gen_b / n))
+        if (ia.samplerate, ia.channels, ia.subtype) != (ib.samplerate, ib.channels, ib.subtype):
+            return False
+        da, _ = sf.read(str(base / gen_a / n), dtype="float64", always_2d=True)
+        db, _ = sf.read(str(base / gen_b / n), dtype="float64", always_2d=True)
+        if da.shape != db.shape or not np.array_equal(da, db):
+            return False
+    return True
+
+
+def adopt_if_same_filters(gen: str, base: pathlib.Path | None = None) -> bool:
+    """D-123 (Architect): if g<N> carries the same filters PipeWire already
+    runs (the loaded generation's, :func:`same_filters`), record g<N> as
+    loaded, so no audio-engine restart is needed: GM's G1 (loaded ==
+    current) then accepts it and the next Open Gate applies g<N>'s
+    limiter.json. Any filter change keeps the restart mandatory. Returns
+    True if adopted."""
+    base = base or root()
+    loaded = loaded_generation()
+    if loaded is None or gen == loaded or current_generation(base) != gen:
+        return False
+    if not same_filters(loaded, gen, base):
+        return False
+    marker = loaded_marker()
+    tmp = marker.with_name(f".{marker.name}.{os.getpid()}")
+    tmp.write_text(gen + "\n")
+    os.replace(tmp, marker)
+    return True
+
+
 def meta(gen: str, base: pathlib.Path | None = None) -> dict:
     try:
         return json.loads(((base or root()) / gen / "meta.json").read_text())
