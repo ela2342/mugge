@@ -177,6 +177,12 @@ class TestGateControls:
                 timeout=10_000,
             )
         except Exception:
+            # Never leave the gate open for the next test (it made
+            # TestGateOpenShowsVenueGains find the gate already open).
+            try:
+                _api_post(local_demo_url, "/api/v1/venue/gate/close")
+            except Exception:
+                pass
             pytest.skip(
                 "Gate indicator did not update to OPEN — "
                 "local-demo may not propagate gate events via WebSocket")
@@ -222,6 +228,9 @@ class TestGateOpenShowsVenueGains:
     readouts equal the venue's values (never a stale -INF)."""
 
     def test_open_gate_displays_venue_gains(self, config_page, local_demo_url):
+        # Start from a closed gate whatever an earlier test left behind; the
+        # venue select then reports gate_open false and enables Open Gate.
+        _api_post(local_demo_url, "/api/v1/venue/gate/close")
         _wait_for_ws_data(config_page)
         detail = _api_get(local_demo_url,
                           f"/api/v1/venue/detail?name={VENUE_NAME}")
