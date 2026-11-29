@@ -629,7 +629,8 @@ def _deep_validate_profile(profile: dict) -> dict:
     for spk_name, spk in speakers.items():
         id_name = spk.get("identity", "")
         identity = identities.get(id_name, {})
-        if identity and identity.get("mandatory_hpf_hz") is None:
+        if identity and identity.get("mandatory_hpf_hz") is None \
+                and not _d031_exempt(identity):
             errors.append({
                 "check": "d031_hpf_missing",
                 "message": (f"Speaker '{spk_name}' ({id_name}): "
@@ -908,6 +909,12 @@ async def check_mode_compatibility(name: str, mode: str):
 # F-348: the active-profile marker is the loaded generation's meta.json
 # "profile" (coeffs_store); activation writes no PipeWire config.
 
+
+
+def _d031_exempt(identity: dict) -> bool:
+    """The documented D-031 exception (config_generator.d031_exempt)."""
+    from config_generator import d031_exempt
+    return d031_exempt(identity)
 
 
 def _compute_target_gains(profile: dict) -> dict[str, float]:

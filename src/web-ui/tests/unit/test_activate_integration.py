@@ -48,13 +48,8 @@ def env(tmp_path, monkeypatch):
     configs = tmp_path / "configs"
     shutil.copytree(REPO / "configs" / "speakers", configs / "speakers")
     shutil.copytree(REPO / "configs" / "hardware", configs / "hardware")
-    # The shipped sub identity has mandatory_hpf_hz: null (a documented D-031
-    # exception), which the web UI's deep validation refuses as
-    # "d031_hpf_missing": the shipped boot profile cannot be activated
-    # through the UI today (pre-existing, reported). Test-only: a declared
-    # HPF in the tmp copy, so the activation path itself is exercised.
-    ident = configs / "speakers" / "identities" / "dayton-ultimax-umii18-22-sealed-120l.yml"
-    ident.write_text(ident.read_text().replace("mandatory_hpf_hz: null", "mandatory_hpf_hz: 15"))
+    # The shipped sub identity carries the explicit d031_exception (null
+    # HPF), so the shipped boot profile activates as shipped.
     store = tmp_path / "coeffs"
     pw_conf = tmp_path / "pw_conf"
     pw_conf.mkdir()
@@ -152,3 +147,29 @@ class TestActivationPublishes:
         assert _activate(env)["generation"] == "g1"
         assert _activate(env)["generation"] == "g2"
         assert (env["store"] / "current").resolve().name == "g2"
+
+
+class TestD031Exception:
+    """Team-lead + AE (first form): a null HPF is accepted only with an
+    explicit, non-empty d031_exception; a plain null is still refused."""
+
+    IDENT = "dayton-ultimax-umii18-22-sealed-120l.yml"
+
+    def test_the_shipped_profile_activates_with_the_exception(self, env):
+        ident = yaml.safe_load((env["configs"] / "speakers" / "identities" / self.IDENT).read_text())
+        assert ident["mandatory_hpf_hz"] is None and ident["d031_exception"].strip()
+        assert _activate(env)["activated"] is True
+
+    @pytest.mark.parametrize("value", [None, "", "   "])
+    def test_null_hpf_without_the_exception_is_refused(self, env, value):
+        p = env["configs"] / "speakers" / "identities" / self.IDENT
+        data = yaml.safe_load(p.read_text())
+        if value is None:
+            data.pop("d031_exception")
+        else:
+            data["d031_exception"] = value
+        p.write_text(yaml.dump(data, sort_keys=False))
+        result = _activate(env)
+        assert result["activated"] is False
+        assert result["error"] == "validation_failed"
+        assert "d031_hpf_missing" in [e["check"] for e in result["validation"]["errors"]]

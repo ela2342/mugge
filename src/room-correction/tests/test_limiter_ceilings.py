@@ -223,3 +223,17 @@ def test_boot_conf_block_uses_the_boot_th(boot):
     block = lc.render_conf_block(lc.boot_result_for_conf(boot))
     lowest = lc._fmt(lc.boot_th(boot))
     assert block.count(f'"th" = {lowest} ') == 3
+
+
+# -- D-031 exception (AE, team-lead first form) --------------------------------
+
+def test_d031_exempt_needs_an_explicit_rationale():
+    from config_generator import d031_exempt
+    assert d031_exempt({"mandatory_hpf_hz": None, "d031_exception": "owner directive: sealed"})
+    assert not d031_exempt({"mandatory_hpf_hz": None})
+    assert not d031_exempt({"mandatory_hpf_hz": None, "d031_exception": "  "})
+    assert not d031_exempt({"mandatory_hpf_hz": None, "d031_exception": 1})
+    assert not d031_exempt({"mandatory_hpf_hz": 20, "d031_exception": "x"})   # has an HPF
+    shipped = yaml.safe_load((ROOT / "configs/speakers/identities/"
+                              "dayton-ultimax-umii18-22-sealed-120l.yml").read_text())
+    assert d031_exempt(shipped)
