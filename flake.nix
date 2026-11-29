@@ -1013,7 +1013,14 @@
           mugge-pi5-deploy = nixpkgs.lib.nixosSystem {
             inherit system;
             specialArgs = sharedSpecialArgs;
-            modules = [ ./nix/nixos/configuration.nix ] ++ pi5Modules;
+            modules = [
+              ./nix/nixos/configuration.nix
+              # TEST variant (ws/A-mixxx25-variant, F-595 interim; Arch +
+              # team-lead): Mixxx 2.5 under pw-jack instead of native
+              # Mixxx main, whose RT callback can deadlock at start
+              # (worker-6 a47182a5). Test generation only, never default.
+              { mugge.dj.autostart.mixxx.nativePipewire = false; }
+            ] ++ pi5Modules;
           };
         };
 
