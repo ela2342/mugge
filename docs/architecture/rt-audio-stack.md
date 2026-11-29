@@ -546,6 +546,12 @@ Sources: the AE's design `ae-per-speaker-limiter-design-r4.txt` (6edb243d), the 
   pinned setting that differs; loaded filters that do not match their SHA256SUMS, or a loaded generation that is
   not `current`; a filter whose f_max is above the record's.
 - GraphManager never writes a limiter threshold.
+- **Pinned settings (F-607, #95).** The record also pins `enabled` 1, `extsc` 0 and `scp` 1 on all three
+  limiters, and `slink` 100 on the stereo mains limiter; the guard refuses Open Gate if one differs, including
+  `enabled` 0.
+- **Status (#95).** GraphManager runs the guard on its 30-s pw-dump and publishes the result with the record facts in
+  `get_state.limiter`; the web UI shows it as the per-speaker limiter chips (`docs/guide/howto/venue-setup.md`
+  step 32) and counts backstop peaks (a hardware-output peak above the limiter threshold + 0.1 dB).
 
 ### Clock path: the USBStreamer IRQ drives the graph (D-087)
 
