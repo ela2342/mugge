@@ -94,7 +94,9 @@ appropriate crossover and protection filters.
     engine restarted with the new filters. The gate is closed; open it when
     ready." The profile now runs, with the red 'AUDIO GATE CLOSED' banner
     shown until you press OPEN GATE in the Audio Gate section. Outputs then
-    step straight to venue gain, with no fade-in (F-315). If the restart does
+    step straight to venue gain, with no fade-in (F-315). Opening the gate
+    afterwards applies the venue's levels with the new profile's limits. If
+    the restart does
     not happen, the status starts with "Not restarted:", "Restart
     unavailable:", "Reload failed:" or "Reload request failed:", followed by
     the reason.
