@@ -42,6 +42,10 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- DISK STOP (2026-11-29): the Mac has 3.8 GiB free, below the 5 GiB
+  stop line (D-086): all Mac nix work on HOLD, NO deletes; freeing is
+  the owner's call. HOLDS CHANGED (D-108): the D-102 per-speaker
+  limiter is RESUMED (worker-10); the other D-103 holds stand.
 - STATUS 2026-11-29 (v378): the OWNER IS PLAYING on native-PipeWire
   Mixxx (1db05lbm = ws/A-1c-native 40135a83) through the PA, after the
   AE's pre-amps-on reads P1-P9 PASS and the owner's "Gate open."
@@ -3558,6 +3562,57 @@ priority!"
     39ec2384; F-584 before gigs; F-582; the profile-activation owner
     question; #90's CI = F-580. The amps-on state (header) applies.
     Others as in v377.
+  - v378 PUSHED (CM): 719a0b6e98ab675adb785b62cd9c4cac3a2702c0. v379
+    bases on it and consumes PM addendum 188
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v379-add188-20261129.txt,
+    sha256
+    e2e350c868ac2e7b5bd8c7ee9e30ce5f8ee0934e8627ca8a10a5c577d319433b).
+    Built at MILESTONE: owner decision D-108 (+ #92 at 7/7).
+  - D-108 (owner, via team-lead): RESUME: the D-102 per-speaker
+    limiter r4 (6edb243d) hold under D-103 is LIFTED. Q1 final =
+    team-lead's settled version (subs -14.8 dBFS ceiling), built by
+    worker-10. The limiter error indicators: the UX + AE proposal goes
+    to the OWNER before it is built (OWNER DECISION PENDING,
+    user-facing).
+  - #92 (1c-native; head f11a5dc9 = 40135a83 + main bc961c66,
+    byte-identical to the Pi-verified 1db05lbm build): 7/7 APPROVE at
+    f11a5dc9, all posted: SecSpec 9decdd51, TW f5c920cb, UX f49814a2,
+    AE 907c1345 (no veto), Architect 8eafac27, AD 8cb5b1bc, QE
+    f9fef458. The merge waits only on CI (QE C1: the PR-event run
+    green on every selected suite + ci-gate, by name; F-580 RESOLVED
+    if e2e is green). #90 CLOSED as superseded. F-584's safety.md
+    sentence goes into the next WS-A PR (no extra #92 round).
+    ws/A-1c-filters pushed at 39ec2384 (CI run 46203339771), now
+    merged with #92's head as eb41fba3.
+  - F-587 GO: worker-10 (node.passive, on ws/A-1c-filters) + worker-6
+    (the bridge / signal-gen units, on the NEW branch
+    ws/A-2-f587-units at f11a5dc9). Pi hands-off while the owner
+    plays.
+  - REVIEW FOLLOW-UPS: F-567 (amps-on row 23) STAYS OPEN (UX U1: only
+    the acting browser re-fetches the gains; others stale; multToDb
+    prints -INF; UX interim ADVICE, not a rule (D-100): one browser,
+    Open Gate there; fix path F-558). F-590, F-591, F-592 filed. F-589
+    = the next WS-A PR bundle. AE tracked, not #92 blockers: F-584,
+    F-587, the limiter, the PSU / USB power (F-575). AD N2 (an
+    inference): --developer underflow warnings could flood the journal
+    in xrun storms; check in the F-549 data; the F-584 patch removes
+    it. The Architect withdrew the F-581 "not design-final" claim
+    (f5446e1f implements no-root).
+  - STORY TEXT for the PO + Architect (+ QE), not merge-blocking (AD
+    A1 MED = QE N-1): DJ runs at q256 now, but D-079 / US-172 AC2 /
+    AC13 still define the strict DJ verdict at q1024. Restate AC13 (DJ
+    at q256 under P1's strict rule) and say which quantum the closing
+    boot runs, BEFORE AC13 runs. PM answer to the TW: NO D-ID makes
+    q256 the DJ quantum; the single-quantum owner statement is "not
+    yet a decision" (takes the next free D-ID once the AE q256
+    acceptance passes); TW wording: "currently runs DJ at q256; the
+    single-quantum decision is open".
+  - OPEN TRACKING (v379; supersedes v378's line): the DISK STOP
+    (owner); #92 merge on CI; F-587 (worker-10 + worker-6); the
+    limiter (worker-10, D-108; the error indicators to the owner);
+    F-589 / F-584 sentence into the next WS-A PR; F-582; the
+    profile-activation owner question; the AC13 restatement (PO). The
+    amps-on state (header) applies. Others as in v378.
 
 ## Reserved IDs
 
@@ -3836,6 +3891,8 @@ Next free (v375; supersedes the line above; F-582, F-583 and D-107
 filed in this version): F-584, US-184, D-108, T66.
 Next free (v376; supersedes the line above; F-584 to F-588 filed in
 this version): F-589, US-184, D-108, T66.
+Next free (v379; supersedes the line above; F-589 to F-592 and D-108
+filed in this version): F-593, US-184, D-109, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -17641,6 +17698,18 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P2
 
+- **F-590** P2 (Architect F1, pre-existing; AE + Architect may
+  re-rate): GM's 30-s gain-integrity pw-dump runs on GM's main loop
+  with NO timeout (the code comment says 5 s). A wedged pw-dump
+  freezes GM's RPC, incl. Close Gate. Fix: the F-386 / F-558 events
+  conversion, or a timeout on the call. Dup check: F-386's GM half and
+  F-558 would remove the poll; the hang itself was not recorded.
+  Related: F-386, F-558, D-087.
+
+- **F-591** P2, before gigs (UX U2): the web UI's dropout counter
+  always shows "—". UX's other 2 follow-ups are in the UX verdict file
+  f49814a2. Dup check: no backlog hit.
+
 - **F-586** P2 (QE owner; source worker-10):
   configs/pipewire/tests/test_filter_chain_config.py is collected by
   NO suite (not T1, not T2, not a flake check), so it rotted unseen (3
@@ -18179,6 +18248,25 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-589** P3, the next WS-A PR (one bundle; TW for the docs points):
+  follow-ups from the #92 round: (1) SecSpec LOW nit: the IRQ-prio
+  script should require PPID 2 (kernel threads only); (2) TW:
+  venue-setup step 26 still says `pw-jack mixxx` (US-172 AC2's setup
+  line is the same staleness); (3) the AE's direct-link line needs
+  rewording for native-PW Mixxx; (4) D-080's decision file; (5)
+  Architect F3 nit: the Mixxx port-prefix match (8eafac27); (6) AD N1:
+  CLAUDE.md "Dual Quantum" ("1024 DJ") and the clock.force-quantum
+  1024 line are stale on the Pi 5; (7) AD N3: the alpha Mixxx (main)
+  is on the gig path; document the fallback. Also into that PR:
+  F-584's safety.md sentence. Dup check: no backlog hits. Related:
+  D-080, D-087, D-107, F-583, F-584.
+
+- **F-592** P3 (worker-6): the bridges have no PW core-error listener,
+  so a lost PW connection while PW keeps running is not recovered (the
+  process stays up, disconnected). BindsTo / PartOf (F-587) covers
+  every PW stop / restart / crash, not this case. Dup check: no
+  backlog hit. Related: F-587, amps-on row 5 / F2.
 
 - **F-579 CLOSED (v377)** as merged into F-587 (Architect + AE agree):
   its Mixxx / PW coupling is part of F-587's one fix (P1,
