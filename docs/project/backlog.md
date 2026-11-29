@@ -42,6 +42,10 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- MERGED 2026-11-29 (v381): #92 (1c-native: native-PW Mixxx main,
+  q256) is in main as b58e1368. The Pi still boots #88 (9v245cbq) by
+  default; a deploy of main is not yet scheduled. The Pi is down after
+  crash 2 (owner power-cycled it; reads pending).
 - PM ID CORRECTION (v380): the header line below and v379's changelog
   name the limiter resume "D-108"; it is D-109. D-108 = the owner's
   SINGLE QUANTUM 256 decision ("I think I am very happy with the 256
@@ -3668,6 +3672,87 @@ priority!"
     the next WS-A PR; F-582; the profile-activation owner question;
     the AC13 restatement at q256 (PO, D-108). The amps-on state
     (header) applies. Others as in v379.
+  - v380 PUSHED (CM): 9ca5f758deba8fa322f07b876a7a30e7c1766820. v381
+    bases on it and consumes PM addendum 190
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v381-add190-20261129.txt,
+    sha256
+    335091c5246d7e0e3aee1483d6b0a9ff7578411759bf05d00b2cc4b8c414b184).
+    Built at MILESTONE: #92 merged.
+  - #92 MERGED into main as b58e13688439dad1596fc558fbd9554dbcd42c4a
+    (a merge commit of head f11a5dc9; 7/7 at f11a5dc9). The PR-event
+    CI run 46203500433 is green on every suite + ci-gate: F-580
+    RESOLVED (QE C1). CLOSED with the merge: F-580; F-583 (verified on
+    the Pi, SUMS cf4a02ee; F-584 carries the gig-build follow-up). The
+    Pi's default boot is still #88 (9v245cbq); a deploy of main is NOT
+    yet scheduled. NEXT WS-A PR: ws/A-1c-filters (eb41fba3 + 5b8f1c99,
+    more to come) + ws/A-2-f587-units (4931e602), both based on what
+    main contains.
+  - DECISION RECORDS to the TW (next WS-A PR's docs):
+    pm-decision-records-D108-D109-r2-20261129.md
+    (8ac337c5cc88e93b16d722657e0aa0aad4dfbd045757232a1b24cd3a5027a913;
+    r1 10982672 VOID) and pm-decision-records-D101-D107-r2-20261129.md
+    (f08408e71589755a837202f5d86f53ee004adbfda6de193df9a7875346edb0c1;
+    r1 7f561df6 VOID). D-109 owner words (verbatim, team-lead): "Ok.
+    While I spin a few tracks, we can resume work. I think I would
+    still like to see the per speaker limiters, with appropriate error
+    indicators." D-107 owner words: "a" (the reply to: (a) stay on
+    1c-native while the team fixes the build, (b) reboot to #88, (c)
+    test-boot 1b again). TW: CLAUDE.md decision 2 is rewritten under
+    D-108 for the Pi 5; the 1024 pw-metadata line stays only in the
+    historical Pi 4 section.
+  - PI EVENT, CRASH 2 (about 00:09Z): the owner touched a cable during
+    play; the WHOLE Pi became unreachable (no ping, SSH or web UI from
+    00:09:56Z). The APC mini was unplugged (owner: "Akai was still
+    unconnected"), so the APC-trigger theory (F-576) is WEAKER; a
+    loose USB cable / connector or power (F-575) is more likely (a
+    team reading, not reading-backed). The PA is OFF. The owner
+    power-cycled the Pi; reads pending (raw: worker-5
+    runs/wsa-1c-dev-crash2/). PM files / updates after the readings.
+  - F-587: the AE adds to the acceptance run: after a PW restart,
+    signal-gen must come back IDLE (status idle, level 0); no tone
+    resumes by itself; any tone needs a new explicit RPC command. The
+    AE read both patches (5b8f1c99, 4931e602): fine.
+  - SUB IDENTITY (D-109 limiter work): AE ruling (b):
+    dayton-ultimax-umii18-22-sealed-120l.yml max_power_watts 500
+    (since c34f7da7, US-155) -> 1200 = the driver rating (the amp
+    limit lives in the amp profile; the formula takes the min; 500
+    double-counted the amp); worker-10's own commit; the sub ceiling
+    stays -14.8 dBFS (amp-limited). OWNER FACTS (verbatim): "That
+    beast has 1200W. I could put both 2 ohm coils on a separate
+    channel instead of in series, and it would still eat all the amps
+    power." The sub is DVC 2 x 2 ohm in series (4 ohm) on one amp
+    channel; the AE confirms the 4 ohm series identity is already
+    correct (ae-sub-DVC-impedance-and-per-coil-facts-r1.txt,
+    bd7f21de).
+  - PER-COIL IDEA (OWNER's call; an idea, not work scope; no ID): each
+    sub coil on its own amp channel (2 ohm each; sub1 + sub2 drive the
+    two coils). AE facts: both channels need the identical signal
+    (FIR, delay, gain, polarity, a linked limiter), so sub2 is no
+    longer independent (CLAUDE.md decision 3 assumes independent
+    subs); the PA4504's 2 ohm rating is not in our data; the heat
+    limit may bind (about 600 W per coil); it needs its own identity /
+    profile variant with venue sub2 = sub1.
+  - IDENTITY CONVENTION (AE; closes the P3 "Dual-voice-coil Re"
+    follow-up): every electrical value in a speaker identity describes
+    the driver AS WIRED for that identity (impedance, Re,
+    max_power_watts, at its terminals); the header comment names the
+    wiring. Series UMII18-22: 4 ohm, Re = 2 x per-coil, 1200 W total;
+    a per-coil option = a separate identity. The Earthquake
+    DBXi-12D/15D and Image Dynamics V4 records are covered (series Re
+    correct if the header names the series wiring; else add that
+    line). STILL OPEN, small P3 (AE, no ID): the IDMAX10D2 Re 3.44
+    needs a manufacturer source or a DC measurement; not
+    safety-relevant today (no such driver in a deployed venue). TW may
+    document the convention in the identity schema docs. F-589
+    addition (8): the amp file calls 42.4 V "peak"; it is RMS.
+  - OPEN TRACKING (v381; supersedes v380's line): the crash 2 reads
+    (worker-5); the DISK STOP (owner); the next WS-A PR
+    (ws/A-1c-filters + ws/A-2-f587-units: F-587, F-581 follow-ups, the
+    limiter D-109, the sub identity fix, F-589 + the F-584 sentence +
+    the decision files); a deploy of main to the Pi (not scheduled);
+    F-582; the profile-activation owner question; the AC13 restatement
+    at q256 (PO, D-108); the per-coil idea (owner). The amps-on state
+    (header) applies. Others as in v380.
 
 ## Reserved IDs
 
@@ -5287,6 +5372,11 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-580 + F-583 CLOSED (v381):** F-580 RESOLVED by #92's green
+  PR-event run 46203500433 (QE C1); F-583 fixed in #92 (merged
+  b58e1368) and verified on the Pi (SUMS cf4a02ee). F-584
+  (gig-blocking) carries the --developer gate removal.
 
 - **F-587 FIX (v378; supersedes the "ONE fix" wording of the v377
   update below):** root cause = convolver-out node.passive=true
