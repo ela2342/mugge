@@ -597,6 +597,18 @@ class TestMuteInFlightBanner:
         expect(_banner(pg)).to_have_text(
             BANNER_CLOSED if ok else BANNER_MUTE_FAILED, timeout=UI_TIMEOUT_MS)
 
+    def test_config_indicator_reads_muting(self, open_page):
+        """QE N-1 (#93): the Config indicator shows MUTING in red during the
+        sweep, as the banner does; when the sweep ends it follows the server."""
+        pg = open_page("unknown", latched=True, in_progress=True)
+        pg.locator('.nav-tab[data-view="config"]').click()
+        ind = pg.locator("#gate-indicator")
+        expect(ind).to_have_text("MUTING", timeout=UI_TIMEOUT_MS)
+        expect(ind).to_have_class(re.compile(r"\bc-danger\b"))
+        _set_gate(pg, "closed", False, False)
+        expect(ind).to_have_text("CLOSED", timeout=UI_TIMEOUT_MS)
+        expect(ind).not_to_have_class(re.compile(r"\bc-danger\b"))
+
     def test_client_timeout_during_sweep_then_ok(self, open_page):
         """The client's MUTE fails (e.g. its 10 s timeout) while the server
         still sweeps: W7 shows, and the sweep's ok outcome then wins."""
@@ -615,6 +627,26 @@ def _config_with_gate_closed(pg):
     pg.on("dialog", lambda d: d.accept())
     pg.locator('.nav-tab[data-view="config"]').click()
     expect(pg.locator("#gate-open-btn")).to_be_enabled(timeout=UI_TIMEOUT_MS)
+
+
+class TestOwnActionHold:
+    """QE N-2 (#93): the 1.5 s own-action hold in venue.js must not hide a
+    server-side change for good. /ws/system resends its snapshot even
+    without a change (real mode: ws_system.py _HEARTBEAT_S = 1.0 with a
+    0.25 s change check, _CHANGE_CHECK_S; mock mode: every 1.0 s), so the
+    first frame after the hold corrects the indicator."""
+
+    def test_server_close_during_hold_shows_closed(self, open_page):
+        pg = open_page("closed")
+        _config_with_gate_closed(pg)
+        _route_json(pg, "**/api/v1/venue/gate/open", 200,
+                    {"ok": True, "gate_open": True})
+        ind = pg.locator("#gate-indicator")
+        # The server keeps reporting closed (a close right after this tab's
+        # Open): OPEN during the hold, then CLOSED within hold + 2 s.
+        pg.locator("#gate-open-btn").click()
+        expect(ind).to_have_text("OPEN", timeout=UI_TIMEOUT_MS)
+        expect(ind).to_have_text("CLOSED", timeout=1_500 + 2_000)
 
 
 class TestOpenGateRefused:
