@@ -7,12 +7,17 @@
 #     target_sources(mixxx-test) hook) and run the new gtest cases
 #     (nix/pkgs/mixxx-upstream-test.nix).
 #   pre-commit: Mixxx's own pinned pre-commit hooks on the two patches.
-# Same rules as build-pi-closure.yml: workflow_dispatch only, contents: read,
+# Same rules as build-pi-closure.yml (except the branch-limited push trigger): contents: read,
 # the same SHA-pinned actions, no token use, no cachix push (read only).
 name: Mixxx upstream patch test (manual, scratch)
 
 on:
   workflow_dispatch:
+  # A workflow_dispatch workflow must exist on the default branch to be
+  # dispatched; this scratch file never goes to main, so a push to this one
+  # branch starts it instead.
+  push:
+    branches: [scratch/mixxx-upstream-test]
 
 permissions:
   contents: read
