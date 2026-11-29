@@ -52,6 +52,8 @@ def extract_filter_chain_topology(config: dict) -> dict:
             "name": node_def.get("name"),
             "label": node_def.get("label"),
         }
+        if "plugin" in node_def:  # lv2 nodes (the per-speaker limiters)
+            node["plugin"] = node_def["plugin"]
         if "config" in node_def:
             node["config"] = node_def["config"]
         if "control" in node_def:

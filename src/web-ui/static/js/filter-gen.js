@@ -382,6 +382,9 @@
         fetch(API_ACTIVE)
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (data) {
+                if (data && data.restart_needed && data.message) {
+                    showReloadSection(true);
+                }
                 if (!data || !data.active) {
                     el.textContent = "--";
                     el.className = "fir-deploy-active-value c-grey";
@@ -397,8 +400,15 @@
                 for (var i = 0; i < keys.length; i++) {
                     parts.push(keys[i]);
                 }
-                el.textContent = parts.join(", ") + " (" + keys.length + " ch)";
+                el.textContent = parts.join(", ") + " (" + keys.length + " ch)" +
+                    (data.generation ? ", " + data.generation : "");
                 el.className = "fir-deploy-active-value c-safe";
+                // F-581: the stored version is newer than the one playing.
+                if (data.restart_needed) {
+                    el.textContent += ". " + data.message;
+                    el.className = "fir-deploy-active-value c-warning";
+                    showReloadSection(true);
+                }
             })
             .catch(function () {
                 el.textContent = "--";
@@ -428,24 +438,14 @@
                 setDeploySpinner(false);
 
                 if (resp.status === 200 && resp.body.deployed) {
-                    setDeployStatus("Filters deployed successfully.", "c-safe");
+                    setDeployStatus("Filters stored as " + (resp.body.generation || "a new version") +
+                        ". Gate closed. They take effect after the audio engine restart.", "c-safe");
                     deployedButNotReloaded = true;
 
                     // Show deployed paths
                     if (resultEl && resp.body.deployed_paths) {
-                        var html = '<div>Deployed ' + resp.body.deployed_paths.length + ' file(s)';
-                        if (resp.body.pw_conf_deployed) {
-                            html += ' + PW config';
-                        }
-                        html += '</div>';
-                        if (resp.body.verification) {
-                            for (var i = 0; i < resp.body.verification.length; i++) {
-                                var v = resp.body.verification[i];
-                                html += '<div>' + escapeHtml(v.file) +
-                                    ' D-009: ' + v.d009_peak_db + ' dB</div>';
-                            }
-                        }
-                        html += '<div class="fir-deploy-pending">RELOAD PENDING</div>';
+                        var html = '<div>Stored ' + resp.body.deployed_paths.length + ' file(s)</div>';
+                        html += '<div class="fir-deploy-pending">RESTART PENDING</div>';
                         resultEl.innerHTML = html;
                         resultEl.classList.remove("hidden");
                     }
@@ -459,9 +459,11 @@
                         var fhtml = '';
                         for (var k = 0; k < resp.body.verification.length; k++) {
                             var vf = resp.body.verification[k];
-                            fhtml += '<div>' + escapeHtml(vf.file) +
-                                ' D-009: ' + (vf.d009_pass ? 'PASS' : 'FAIL') +
-                                ' (' + vf.d009_peak_db + ' dB)</div>';
+                            if (vf.pass) continue;
+                            fhtml += '<div>' + escapeHtml(vf.file) + ' ' + escapeHtml(vf.check) + ': FAIL' +
+                                (vf.freq_hz !== null && vf.freq_hz !== undefined
+                                    ? ' (' + vf.value_db + ' dB at ' + vf.freq_hz + ' Hz, limit ' + vf.limit_db + ' dB)'
+                                    : (vf.detail ? ' (' + escapeHtml(vf.detail) + ')' : '')) + '</div>';
                         }
                         resultEl.innerHTML = fhtml;
                         resultEl.classList.remove("hidden");
@@ -504,7 +506,7 @@
         var btn = $("fir-reload-btn");
         if (btn) btn.disabled = true;
         setReloadSpinner(true);
-        setReloadStatus("Reloading convolver...", "c-warning");
+        setReloadStatus("Closing the gate and restarting the audio engine...", "c-warning");
 
         fetch(API_RELOAD, {
             method: "POST",
@@ -518,7 +520,7 @@
                 setReloadSpinner(false);
 
                 if (resp.status === 200 && resp.body.reloaded) {
-                    setReloadStatus("Convolver reloaded. New filters active.", "c-safe");
+                    setReloadStatus("Audio engine restarted with the new filters. The gate is closed; open it when ready.", "c-safe");
                     deployedButNotReloaded = false;
                     // Remove pending badge
                     var resultEl = $("fir-deploy-result");
@@ -528,7 +530,9 @@
                     }
                     loadActiveFilters();
                 } else if (resp.status === 503) {
-                    setReloadStatus("Reload unavailable: " + (resp.body.detail || "systemctl not found"), "c-warning");
+                    setReloadStatus("Restart unavailable: " + (resp.body.detail || "systemctl not found"), "c-warning");
+                } else if (resp.status === 409) {
+                    setReloadStatus("Not restarted: " + (resp.body.detail || "the gate did not close"), "c-danger");
                 } else {
                     setReloadStatus("Reload failed: " + (resp.body.detail || resp.body.error || "unknown"), "c-danger");
                 }

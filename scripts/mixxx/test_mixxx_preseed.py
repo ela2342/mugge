@@ -260,32 +260,52 @@ class Installed(unittest.TestCase):
 
 
 @unittest.skipUnless(ENV("CONVOLVER_CONF"), "needs the deployed convolver conf (nix check)")
-class SpeakerClamp(unittest.TestCase):
-    """AE e3fd355e §4: on each speaker channel conv_* -> clamp_* [-1.0, 1.0] -> gain_*, and nothing bypasses the clamp."""
-    CH = ("left_hp", "right_hp", "sub1_lp", "sub2_lp")
+class SpeakerLimiter(unittest.TestCase):
+    """Limiter r4 (AE 6edb243d on r2 5ed405ab): on each speaker channel
+    conv_* -> gain_* -> limiter -> backstop clamp_* -> out, and nothing
+    bypasses the limiter (it is the last level-changing stage)."""
+    CH = {"left_hp": ("limiter_mains", "in_l", "out_l"), "right_hp": ("limiter_mains", "in_r", "out_r"),
+          "sub1_lp": ("limiter_sub1", "in", "out"), "sub2_lp": ("limiter_sub2", "in", "out")}
 
     def setUp(self):
         self.t = open(ENV("CONVOLVER_CONF")).read()
         self.links = re.findall(r'\{\s*output\s*=\s*"([^"]+)"\s+input\s*=\s*"([^"]+)"\s*\}', self.t)
 
     def test_chain(self):
-        for c in self.CH:
-            self.assertIn((f"conv_{c}:Out", f"clamp_{c}:In"), self.links)
-            self.assertIn((f"clamp_{c}:Out", f"gain_{c}:In"), self.links)
-            into_gain = [o for o, i in self.links if i == f"gain_{c}:In"]
-            self.assertEqual(into_gain, [f"clamp_{c}:Out"], f"gain_{c} fed only by its clamp")
-            from_conv = [i for o, i in self.links if o == f"conv_{c}:Out"]
-            self.assertEqual(from_conv, [f"clamp_{c}:In"], f"conv_{c} feeds only its clamp")
+        for c, (lim, pin, pout) in self.CH.items():
+            self.assertIn((f"conv_{c}:Out", f"gain_{c}:In"), self.links)
+            self.assertIn((f"gain_{c}:Out", f"{lim}:{pin}"), self.links)
+            self.assertIn((f"{lim}:{pout}", f"clamp_{c}:In"), self.links)
+            into_clamp = [o for o, i in self.links if i == f"clamp_{c}:In"]
+            self.assertEqual(into_clamp, [f"{lim}:{pout}"], f"clamp_{c} fed only by its limiter")
+            from_gain = [i for o, i in self.links if o == f"gain_{c}:Out"]
+            self.assertEqual(from_gain, [f"{lim}:{pin}"], f"gain_{c} feeds only its limiter")
+            self.assertIn(f'"clamp_{c}:Out"', self.t)
+            self.assertNotIn(f'"gain_{c}:Out"\n', self.t.split("outputs")[-1])
 
-    def test_clamp_nodes(self):
-        for c in self.CH:
+    def test_limiter_nodes_pinned(self):
+        for lim in ("limiter_mains", "limiter_sub1", "limiter_sub2"):
+            m = re.search(r'type\s*=\s*lv2\s+name\s*=\s*' + lim + r'\s+plugin\s*=\s*"([^"]+)"\s+control\s*=\s*\{([^}]*)\}', self.t)
+            self.assertIsNotNone(m, lim)
+            ctl = {k: float(v) for k, v in re.findall(r'"(\w+)"\s*=\s*(-?[0-9.e-]+)', m.group(2))}
+            self.assertEqual({k: ctl[k] for k in ("ovs", "lk", "at", "rt", "mode", "knee", "boost", "alr", "g_in", "g_out", "dith")},
+                             {"ovs": 0, "lk": 2.0, "at": 2.0, "rt": 20.0, "mode": 1, "knee": 1.0,
+                              "boost": 0, "alr": 0, "g_in": 1.0, "g_out": 1.0, "dith": 0}, lim)
+            self.assertTrue(0.003981 <= ctl["th"] < 1.0, (lim, ctl["th"]))
+
+    def test_backstop_clamps(self):
+        """Each backstop sits 0.5 dB above its limiter's threshold."""
+        th = {lim: float(re.search(r'name\s*=\s*' + lim + r'\s+plugin[^{]*\{[^}]*"th"\s*=\s*([0-9.e-]+)', self.t).group(1))
+              for lim in ("limiter_mains", "limiter_sub1", "limiter_sub2")}
+        for c, (lim, _, _) in self.CH.items():
             m = re.search(r'name\s*=\s*clamp_' + c + r'\s+label\s*=\s*clamp\s+control\s*=\s*\{([^}]*)\}', self.t)
             self.assertIsNotNone(m, c)
-            ctl = dict(re.findall(r'"(\w+)"\s*=\s*(-?[0-9.]+)', m.group(1)))
-            self.assertEqual((float(ctl["Min"]), float(ctl["Max"])), (-1.0, 1.0), c)
+            ctl = dict(re.findall(r'"(\w+)"\s*=\s*(-?[0-9.e-]+)', m.group(1)))
+            self.assertAlmostEqual(float(ctl["Max"]), th[lim] * 10 ** (0.5 / 20), delta=th[lim] * 1e-4)
+            self.assertEqual(float(ctl["Min"]), -float(ctl["Max"]))
 
     def test_gain_defaults_still_zero(self):
-        """D-063: every gain_* Mult default stays 0.0 (the clamp changes no gain)."""
+        """D-063: every gain_* Mult default stays 0.0 (the limiter changes no gain)."""
         g = re.findall(r'name\s*=\s*(gain_\w+)\s+label\s*=\s*linear\s+control\s*=\s*\{\s*"Mult"\s*=\s*(-?[0-9.]+)', self.t)
         self.assertEqual(len(g), 8)
         self.assertTrue(all(float(v) == 0.0 for _, v in g), g)

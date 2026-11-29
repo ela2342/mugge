@@ -139,6 +139,22 @@ setup_pw_env() {
     export WIREPLUMBER_MODULE_DIR="$WP_STORE/lib/wireplumber-0.5"
     unset PIPEWIRE_CONFIG_DIR 2>/dev/null || true
     export PATH="$PW_STORE/bin:$WP_STORE/bin:$PATH"
+    resolve_lv2_path
+    export LV2_PATH="$LOCAL_DEMO_LV2_PATH"
+}
+
+# The convolver's per-speaker limiters are LSP LV2 plugins (parity with
+# production); without them the filter-chain does not load. Every PipeWire
+# process that loads the convolver conf needs LV2_PATH: the stack's daemon
+# and any a test starts itself (cmd_env exports it, F-587/#93 CI).
+resolve_lv2_path() {
+    if [ -z "${LOCAL_DEMO_LV2_PATH:-}" ]; then
+        LOCAL_DEMO_LV2_PATH="$(nix eval --raw nixpkgs#lsp-plugins.outPath 2>/dev/null)/lib/lv2" || true
+    fi
+    if [ ! -d "${LOCAL_DEMO_LV2_PATH:-/nonexistent}" ]; then
+        echo "[local-demo] ERROR: no lsp-plugins LV2 dir (LOCAL_DEMO_LV2_PATH); run via nix run .#local-demo" >&2
+        exit 1
+    fi
 }
 
 # ---- Create PW/WP config files ----
@@ -425,11 +441,37 @@ install_configs() {
         echo "[local-demo] Dirac passthrough coefficients generated in $COEFFS_DIR"
     fi
 
+    # F-581: the versioned coefficient store the web UI deploys into (as on
+    # the Pi: g<N>/ + current). Seeded once from the passthrough files; the
+    # convolver reads current/. coeffs-loaded = the generation PW starts with.
+    COEFFS_STORE="$DEMO_BASE_DIR/coeffs-store"
+    if [ ! -L "$COEFFS_STORE/current" ]; then
+        mkdir -p "$COEFFS_STORE/g1"
+        for _f in combined_left_hp combined_right_hp combined_sub1_lp combined_sub2_lp dirac; do
+            cp "$COEFFS_DIR/$_f.wav" "$COEFFS_STORE/g1/$_f.wav"
+        done
+        (cd "$COEFFS_STORE/g1" && sha256sum combined_left_hp.wav combined_right_hp.wav \
+            combined_sub1_lp.wav combined_sub2_lp.wav dirac.wav > SHA256SUMS)
+        # Limiter guard G2: the seed's per-channel f_max (the function the
+        # limiter thresholds below are computed with).
+        _fmax=$("$PYTHON" "$REPO_DIR/src/room-correction/limiter_ceilings.py" --fmax-json "$COEFFS_STORE/g1")
+        echo "{\"generation\": \"g1\", \"source\": \"local-demo seed (passthrough)\", \"speakers\": {}, \"f_max_hz\": $_fmax}" \
+            > "$COEFFS_STORE/g1/meta.json"
+        ln -sfn g1 "$COEFFS_STORE/current"
+    fi
+    basename "$(readlink -f "$COEFFS_STORE/current")" > "$DEMO_BASE_DIR/coeffs-loaded"
+
     # Install convolver config with resolved coefficient paths.
-    sed "s|COEFFS_DIR|$COEFFS_DIR|g" \
+    sed "s|COEFFS_DIR|$COEFFS_STORE/current|g" \
         "$REPO_DIR/configs/local-demo/convolver.conf" \
         > "$PW_CONF_DIR/30-convolver.conf"
-    echo "[local-demo] Convolver config installed (coefficients in $COEFFS_DIR)"
+    # Per-speaker limiters (Arch: local-demo parity): thresholds from the
+    # boot profile + local-demo's OWN coefficients, the same function as the
+    # shipped conf; the record goes to GM's gate guard.
+    "$PYTHON" "$REPO_DIR/src/room-correction/limiter_ceilings.py" --write \
+        --root "$REPO_DIR" --conf "$PW_CONF_DIR/30-convolver.conf" \
+        --record "$DEMO_BASE_DIR/limiter-record.json" --fir-dir "$COEFFS_STORE/current"
+    echo "[local-demo] Convolver config installed (coefficients in $COEFFS_STORE/current, limiters on)"
 
     # Remove stale deploy-generated convolver config from previous measurement sessions.
     rm -f "$PW_CONF_DIR/30-filter-chain-convolver.conf"
@@ -463,7 +505,9 @@ start_services() {
     echo ""
     echo "[local-demo] Starting GraphManager (standby mode)..."
     "$GM_BIN" --listen "tcp:127.0.0.1:${PORT_GM}" --mode standby --log-level info \
-        --port-file "$PORT_FILE_DIR/gm" &
+        --port-file "$PORT_FILE_DIR/gm" \
+        --limiter-record "$DEMO_BASE_DIR/limiter-record.json" \
+        --coeffs-dir "$DEMO_BASE_DIR/coeffs-store" --coeffs-loaded "$DEMO_BASE_DIR/coeffs-loaded" &
     PIDS+=($!)
     maybe_disown $!
     PORT_GM=$(_wait_port_file "$PORT_FILE_DIR/gm") || exit 1
@@ -673,6 +717,9 @@ start_services() {
     export XDG_STATE_HOME="$DEMO_BASE_DIR/state"
     export PI4AUDIO_PW_CONF_DIR="$XDG_CONFIG_HOME/pipewire/pipewire.conf.d"
     export PI4AUDIO_COEFFS_DIR="$DEMO_BASE_DIR/coeffs"
+    # F-581: the deploy target (see install_configs).
+    export MUGGE_COEFFS_DIR="$DEMO_BASE_DIR/coeffs-store"
+    export MUGGE_COEFFS_LOADED="$DEMO_BASE_DIR/coeffs-loaded"
     export PI4AUDIO_CAL_DIR="$DEMO_BASE_DIR/calibration"
     export PI4AUDIO_SPEAKERS_DIR="$DEMO_BASE_DIR/speakers"
     export PI4AUDIO_HARDWARE_DIR="$DEMO_BASE_DIR/hardware"
@@ -933,6 +980,7 @@ for p in m.get('pids', []):
 
 cmd_env() {
     resolve_nix_paths
+    resolve_lv2_path
     # Use LOCAL_DEMO_MANIFEST from environment if already set (e.g. by
     # test-e2e.sh after capturing the manifest path from cmd_start output).
     # Otherwise fall back to PID-derived path — only correct when env is
@@ -955,6 +1003,7 @@ export XDG_CONFIG_HOME="$config_dir"
 export XDG_DATA_DIRS="$WP_STORE/share:$PW_STORE/share:\${XDG_DATA_DIRS:-/usr/share}"
 unset PIPEWIRE_CONFIG_DIR 2>/dev/null || true
 export PATH="$PW_STORE/bin:$WP_STORE/bin:\$PATH"
+export LV2_PATH="$LOCAL_DEMO_LV2_PATH"
 export LOCAL_DEMO_MANIFEST="$mf"
 ENVEOF
 }

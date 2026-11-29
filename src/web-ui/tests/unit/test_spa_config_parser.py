@@ -74,7 +74,7 @@ class TestParseSpaConfig:
         args = parsed["context.modules"][0]["args"]
         play = args["playback.props"]
         assert play["node.name"] == "pi4audio-convolver-out"
-        assert play["node.passive"] is True
+        assert "node.passive" not in play  # F-587: the output is not passive
 
 
 # ── Topology extraction ────────────────────────────────────────
@@ -82,15 +82,25 @@ class TestParseSpaConfig:
 
 class TestExtractTopology:
     def test_node_count(self, topology):
-        # D-063: 8 convolver + 8 gain; US-183 (AE e3fd355e 4): + 4 speaker clamps = 20 nodes
-        assert len(topology["nodes"]) == 20
+        # D-063: 8 convolver + 8 gain; limiter r4: + 3 limiters (mains stereo,
+        # sub1, sub2) + 4 backstop clamps = 23 nodes
+        assert len(topology["nodes"]) == 23
 
     def test_clamp_nodes(self, topology):
+        """Limiter r2/r4: the clamps are backstops AFTER the limiters, at the
+        channel ceiling + 0.5 dB (never the old +-1.0)."""
         clamps = [n for n in topology["nodes"] if n["label"] == "clamp"]
         assert {n["name"] for n in clamps} == {
             "clamp_left_hp", "clamp_right_hp", "clamp_sub1_lp", "clamp_sub2_lp"}
         for n in clamps:
-            assert n["control"]["Min"] == -1.0 and n["control"]["Max"] == 1.0
+            assert 0.0 < n["control"]["Max"] < 1.0
+            assert n["control"]["Min"] == -n["control"]["Max"]
+
+    def test_limiter_nodes(self, topology):
+        lims = {n["name"]: n for n in topology["nodes"] if n["type"] == "lv2"}
+        assert set(lims) == {"limiter_mains", "limiter_sub1", "limiter_sub2"}
+        assert lims["limiter_mains"]["plugin"].endswith("/limiter_stereo")
+        assert lims["limiter_sub1"]["plugin"].endswith("/limiter_mono")
 
     def test_convolver_nodes(self, topology):
         convolvers = [n for n in topology["nodes"] if n["label"] == "convolver"]
@@ -110,14 +120,14 @@ class TestExtractTopology:
             "gain_hp_l", "gain_hp_r", "gain_iem_l", "gain_iem_r",
         }
 
-    def test_all_nodes_are_builtin(self, topology):
+    def test_all_nodes_are_builtin_or_the_limiters(self, topology):
         for node in topology["nodes"]:
-            assert node["type"] == "builtin"
+            assert node["type"] == "builtin" or node["name"].startswith("limiter_")
 
     def test_convolver_has_config(self, topology):
         conv = next(n for n in topology["nodes"] if n["name"] == "conv_left_hp")
         assert "config" in conv
-        assert conv["config"]["filename"] == "/etc/pi4audio/coeffs/combined_left_hp.wav"
+        assert conv["config"]["filename"] == "/var/lib/mugge/coeffs/current/combined_left_hp.wav"  # F-581
 
     def test_gain_has_control(self, topology):
         # D-063: universal audio gate — all Mult defaults to 0.0 (muted at startup).
@@ -132,22 +142,21 @@ class TestExtractTopology:
         assert gain["control"]["Mult"] == 0.0
 
     def test_link_count(self, topology):
-        # 4 speaker channels conv -> clamp -> gain (2 links each, US-183) + 4 HP/IEM conv -> gain = 12
-        assert len(topology["links"]) == 12
-
-    def test_links_connect_convolver_to_gain(self, topology):
-        for link in topology["links"]:
-            assert link["output_node"].startswith(("conv_", "clamp_"))
-            assert link["output_port"] == "Out"
-            assert link["input_node"].startswith(("gain_", "clamp_"))
-            assert link["input_port"] == "In"
+        # 4 speaker channels conv -> gain -> limiter -> clamp (3 links each)
+        # + 4 HP/IEM conv -> gain = 16
+        assert len(topology["links"]) == 16
 
     def test_link_pairing(self, topology):
         pairs = {(l["output_node"], l["input_node"]) for l in topology["links"]}
-        for ch in ("left_hp", "right_hp", "sub1_lp", "sub2_lp"):
-            assert (f"conv_{ch}", f"clamp_{ch}") in pairs
-            assert (f"clamp_{ch}", f"gain_{ch}") in pairs
-            assert (f"conv_{ch}", f"gain_{ch}") not in pairs   # nothing bypasses the clamp
+        lim = {"left_hp": "limiter_mains", "right_hp": "limiter_mains",
+               "sub1_lp": "limiter_sub1", "sub2_lp": "limiter_sub2"}
+        for ch, l in lim.items():
+            assert (f"conv_{ch}", f"gain_{ch}") in pairs
+            assert (f"gain_{ch}", l) in pairs
+            assert (l, f"clamp_{ch}") in pairs
+        for ch in lim:   # the limiter is the last level-changing stage: nothing bypasses it
+            into_clamp = [o for o, i in pairs if i == f"clamp_{ch}"]
+            assert into_clamp == [lim[ch]], (ch, into_clamp)
         assert ("conv_hp_l", "gain_hp_l") in pairs
         assert ("conv_hp_r", "gain_hp_r") in pairs
         assert ("conv_iem_l", "gain_iem_l") in pairs
@@ -166,10 +175,13 @@ class TestExtractTopology:
         # D-063: 8 gain outputs
         assert len(topology["outputs"]) == 8
 
-    def test_outputs_are_gain_outputs(self, topology):
-        for out in topology["outputs"]:
-            assert out["node"].startswith("gain_")
-            assert out["port"] == "Out"
+    def test_outputs(self, topology):
+        """Speaker channels leave through their backstop clamp, HP/IEM
+        through their gain."""
+        names = [o["node"] for o in topology["outputs"]]
+        assert names[:4] == ["clamp_left_hp", "clamp_right_hp", "clamp_sub1_lp", "clamp_sub2_lp"]
+        assert names[4:] == ["gain_hp_l", "gain_hp_r", "gain_iem_l", "gain_iem_r"]
+        assert all(o["port"] == "Out" for o in topology["outputs"])
 
 
 # ── Edge cases ─────────────────────────────────────────────────

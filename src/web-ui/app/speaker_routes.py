@@ -33,7 +33,7 @@ import yaml
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from . import gain_guard
+from . import cfgroot, gain_guard
 
 log = logging.getLogger(__name__)
 
@@ -129,8 +129,47 @@ def _resolve_yaml_path(subdir: str, name: str) -> pathlib.Path | None:
     return d / (name + ".yml")
 
 
+def _user_write(kind: str, subdir: str, name: str, data: dict | None) -> pathlib.Path | bool | None:
+    """F-566: on the Pi the editor writes/deletes in the write dir, then the
+    merged view (cfgroot) is rebuilt. ``data=None`` deletes. Returns None
+    when cfgroot is not in use (dev/repo mode: the caller does the old thing)."""
+    wdir = cfgroot.write_dir(kind)
+    if wdir is None:
+        return None
+    d = wdir / subdir
+    if data is None:
+        for ext in (".yml", ".yaml"):
+            p = d / (name + ext)
+            if p.is_file() and not p.is_symlink():
+                p.unlink()
+                break
+        else:
+            # Only a shipped (read-only, store) file has this name.
+            return False
+        try:
+            cfgroot.rebuild_from_env()
+        except cfgroot.CfgrootError as exc:
+            log.error("F-566: view rebuild after delete failed: %s", exc)
+            return False
+        return True
+    path = next((d / (name + e) for e in (".yml", ".yaml") if (d / (name + e)).is_file()), d / (name + ".yml"))
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.dump(data, default_flow_style=False, sort_keys=False))
+        cfgroot.rebuild_from_env()
+    except Exception as exc:
+        log.error("F-566: write %s / view rebuild failed: %s", path, exc)
+        return False
+    return path
+
+
 def _write_yaml(subdir: str, name: str, data: dict) -> pathlib.Path | None:
     """Write a dict to a YAML file. Returns the path on success, None on failure."""
+    if not _SAFE_NAME.match(name):
+        return None
+    r = _user_write("speakers", subdir, name, data)
+    if r is not None:
+        return r or None
     path = _resolve_yaml_path(subdir, name)
     if path is None:
         return None
@@ -147,6 +186,9 @@ def _delete_yaml(subdir: str, name: str) -> bool:
     """Delete a YAML file by stem name. Returns True if deleted."""
     if not _SAFE_NAME.match(name):
         return False
+    r = _user_write("speakers", subdir, name, None)
+    if r is not None:
+        return bool(r)
     base = _speakers_dir()
     if base is None:
         return False

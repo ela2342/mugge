@@ -21,18 +21,17 @@ from starlette.testclient import TestClient
 
 from app.main import app
 
-try:
-    from app.filter_routes import (
-        FilterGenerateRequest,
-        FilterDeployRequest,
-        ReloadPWRequest,
-        RollbackRequest,
-        CleanupRequest,
-        VerificationResult,
-        _PROFILES_DIR,
-    )
-except ImportError:
-    pytest.skip("filter_routes not available (pre-commit)", allow_module_level=True)
+# F-581: a plain import. The old try/except skipped this whole file silently
+# since _PROFILES_DIR was removed (e5ed2cea, 2026-03-28).
+from app.filter_routes import (
+    FilterGenerateRequest,
+    FilterDeployRequest,
+    ReloadPWRequest,
+    RollbackRequest,
+    CleanupRequest,
+    VerificationResult,
+    _profiles_dir,
+)
 
 
 # -- Fixtures ---------------------------------------------------------------
@@ -399,7 +398,7 @@ class TestProfilesEndpoint:
         """If configs/speakers/profiles/ has files, they should appear."""
         resp = client.get("/api/v1/filters/profiles")
         profiles = resp.json()["profiles"]
-        if _PROFILES_DIR.is_dir() and any(_PROFILES_DIR.glob("*.yml")):
+        if _profiles_dir().is_dir() and any(_profiles_dir().glob("*.yml")):
             assert len(profiles) >= 1
 
 
@@ -597,9 +596,21 @@ class TestDeployPathTraversal:
 
 # -- POST /api/v1/filters/reload-pw ----------------------------------------
 
+def _mute(ok=True):
+    from app.gain_guard import MuteResult
+    return MuteResult(ok=ok, error=None if ok else "close_gate_failed",
+                      detail="" if ok else "no answer")
+
+
 class TestReloadPWEndpoint:
-    def test_reload_without_confirmation(self, client):
-        """Reload must be rejected without confirmed=true."""
+    """F-581: "Amps off?" confirmed -> close the gate -> restart PipeWire.
+
+    Every test patches the restart: a real call would restart the
+    developer's PipeWire."""
+
+    @patch("app.filter_routes._restart_pipewire")
+    def test_reload_without_confirmation(self, mock_restart, client):
+        """Without confirmed=true: 400 with the "Amps off?" question."""
         resp = client.post(
             "/api/v1/filters/reload-pw",
             json={},
@@ -607,9 +618,11 @@ class TestReloadPWEndpoint:
         assert resp.status_code == 400
         data = resp.json()
         assert data["error"] == "confirmation_required"
-        assert "audio gap" in data["detail"]
+        assert data["detail"].startswith("Amps off?")
+        mock_restart.assert_not_called()
 
-    def test_reload_confirmed_false(self, client):
+    @patch("app.filter_routes._restart_pipewire")
+    def test_reload_confirmed_false(self, mock_restart, client):
         """Explicit confirmed=false should also be rejected."""
         resp = client.post(
             "/api/v1/filters/reload-pw",
@@ -617,34 +630,55 @@ class TestReloadPWEndpoint:
         )
         assert resp.status_code == 400
         assert resp.json()["error"] == "confirmation_required"
+        mock_restart.assert_not_called()
 
-    @patch("room_correction.deploy.reload_convolver", return_value=True)
-    def test_reload_confirmed_success(self, mock_reload, client):
-        resp = client.post(
-            "/api/v1/filters/reload-pw",
-            json={"confirmed": True},
-        )
+    @patch("app.filter_routes._restart_pipewire", return_value=True)
+    def test_reload_confirmed_success(self, mock_restart, client):
+        """The gate closes BEFORE the restart; the gate stays closed."""
+        order = []
+        mock_restart.side_effect = lambda: order.append("restart") or True
+
+        async def mute():
+            order.append("mute")
+            return _mute(True)
+        with patch("app.filter_routes.gain_guard.mute_all", side_effect=mute):
+            resp = client.post(
+                "/api/v1/filters/reload-pw",
+                json={"confirmed": True},
+            )
         assert resp.status_code == 200
-        assert resp.json()["reloaded"] is True
-        mock_reload.assert_called_once()
+        assert resp.json() == {"reloaded": True, "restarted": True, "gate": "closed"}
+        assert order == ["mute", "restart"]
 
-    @patch("room_correction.deploy.reload_convolver", return_value=False)
-    def test_reload_confirmed_unavailable(self, mock_reload, client):
-        """When pw-cli is missing or node doesn't reappear, return 503."""
-        resp = client.post(
-            "/api/v1/filters/reload-pw",
-            json={"confirmed": True},
-        )
+    @patch("app.filter_routes._restart_pipewire", return_value=True)
+    def test_reload_refused_when_gate_does_not_close(self, mock_restart, client):
+        with patch("app.filter_routes.gain_guard.mute_all", return_value=_mute(False)):
+            resp = client.post(
+                "/api/v1/filters/reload-pw",
+                json={"confirmed": True},
+            )
+        assert resp.status_code == 409
+        assert resp.json()["error"] == "gate_not_closed"
+        mock_restart.assert_not_called()
+
+    @patch("app.filter_routes._restart_pipewire", return_value=False)
+    def test_reload_confirmed_unavailable(self, mock_restart, client):
+        """When the restart is not possible, return 503."""
+        with patch("app.filter_routes.gain_guard.mute_all", return_value=_mute(True)):
+            resp = client.post(
+                "/api/v1/filters/reload-pw",
+                json={"confirmed": True},
+            )
         assert resp.status_code == 503
-        data = resp.json()
-        assert data["error"] == "reload_unavailable"
+        assert resp.json()["error"] == "reload_unavailable"
 
-    @patch("room_correction.deploy.reload_convolver", side_effect=RuntimeError("systemd crashed"))
-    def test_reload_exception(self, mock_reload, client):
-        resp = client.post(
-            "/api/v1/filters/reload-pw",
-            json={"confirmed": True},
-        )
+    @patch("app.filter_routes._restart_pipewire", side_effect=RuntimeError("systemd crashed"))
+    def test_reload_exception(self, mock_restart, client):
+        with patch("app.filter_routes.gain_guard.mute_all", return_value=_mute(True)):
+            resp = client.post(
+                "/api/v1/filters/reload-pw",
+                json={"confirmed": True},
+            )
         assert resp.status_code == 500
         assert resp.json()["error"] == "reload_failed"
 
@@ -669,7 +703,7 @@ class TestCleanupRequest:
     def test_defaults(self):
         req = CleanupRequest()
         assert req.confirmed is False
-        assert req.keep == 2
+        assert req.keep == 3  # F-581: 3 generations kept
         assert req.dry_run is False
 
     def test_custom(self):

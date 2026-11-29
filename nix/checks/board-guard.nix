@@ -343,6 +343,156 @@ let
     { name = "convolver capture + playback node.driver = false (D-087)"; ok = countIn "node.driver = false" convCode == 2; }
   ];
 
+  # F-566 (Architect c60eae5d, b8fba3d3): shipped speaker/hardware data in the
+  # store, merged with /var/lib/mugge writes into one view (both boards).
+  f566Profile = "profiles/2way-200hz-markaudio-ultimax.yml";
+  f566Checks = c: let e = (webUnit c).environment; sc = (webUnit c).serviceConfig;
+      tmp = c.systemd.tmpfiles.rules; in [
+    { name = "web UI reads speakers/hardware from the merged view (F-566)"; ok =
+        (e.MUGGE_CFGROOT or "") == "%t/mugge/cfgroot"
+        && (e.PI4AUDIO_SPEAKERS_DIR or "") == "%t/mugge/cfgroot/configs/speakers"
+        && (e.PI4AUDIO_HARDWARE_DIR or "") == "%t/mugge/cfgroot/configs/hardware"; }
+    { name = "shipped speakers/hardware are non-empty store dirs (F-566)"; ok =
+        lib.hasPrefix builtins.storeDir (e.MUGGE_SPEAKERS_SHIPPED_DIR or "")
+        && lib.hasPrefix builtins.storeDir (e.MUGGE_HARDWARE_SHIPPED_DIR or "")
+        && builtins.readDir e.MUGGE_SPEAKERS_SHIPPED_DIR != { }
+        && builtins.readDir e.MUGGE_HARDWARE_SHIPPED_DIR != { }; }
+    { name = "${f566Profile} shipped as committed (F-566)"; ok =
+        builtins.hashFile "sha256" "${e.MUGGE_SPEAKERS_SHIPPED_DIR}/${f566Profile}"
+          == builtins.hashFile "sha256" ../../configs/speakers/${f566Profile}; }
+    { name = "editor writes + calibration under /var/lib/mugge, tmpfiles ela-owned (F-566)"; ok =
+        (e.MUGGE_SPEAKERS_WRITE_DIR or "") == "/var/lib/mugge/speakers"
+        && (e.MUGGE_HARDWARE_WRITE_DIR or "") == "/var/lib/mugge/hardware"
+        && (e.PI4AUDIO_CAL_DIR or "") == "/var/lib/mugge/calibration"
+        && lib.all (d: builtins.elem "d /var/lib/mugge/${d} 0755 ela users - -" tmp) [ "speakers" "hardware" "calibration" ]; }
+    { name = "the view is built before the web UI starts, in RuntimeDirectory mugge (F-566 C2-C4)"; ok =
+        (sc.RuntimeDirectory or "") == "mugge"
+        && builtins.any (lib.hasInfix "-m app.cfgroot") (lib.toList (sc.ExecStartPre or [ ])); }
+  ];
+
+  # F-581 (Arch 7c602b64 + 627ba451, AE fbbbd4ba): one conf reading the
+  # versioned coefficient store, seeded from the AE-reviewed set by sha,
+  # the loaded generation recorded at PW start, no deploy-written conf.
+  f581Names = [ "combined_left_hp.wav" "combined_right_hp.wav" "combined_sub1_lp.wav" "combined_sub2_lp.wav" "dirac.wav" ];
+  f581AeShas = {
+    "combined_left_hp.wav" = "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6";
+    "combined_right_hp.wav" = "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6";
+    "combined_sub1_lp.wav" = "c07df63ecbf82230501fcd26cc2f8f7b589945feed13dd7f0c05c64a203880f1";
+    "combined_sub2_lp.wav" = "97b9d9db69ae3abc524a3f87206b9a4c8d40a239ff30a98e4ebdcaf462e40c56";
+    "dirac.wav" = "ba66409c683b6ff98cdd7464100cae1c87aba2ae29a4ade2ba093aa3bc7a65e5";
+  };
+  f581Reviewed = ../../configs/coeffs/markaudio-ultimax-200hz;
+  noCtx = builtins.unsafeDiscardStringContext;
+  convFilenames = map builtins.head (builtins.filter builtins.isList
+    (builtins.split ''filename = "([^"]+)"'' convCode));
+  f581Checks = c: let co = c.mugge.coeffs; e = (webUnit c).environment;
+      tmp = c.systemd.tmpfiles.rules;
+      pre = lib.toList (c.systemd.user.services.pipewire.serviceConfig.ExecStartPre or [ ]); in [
+    { name = "convolver reads only /var/lib/mugge/coeffs/current/<5 names>, 8 filenames (F-581 D2)"; ok =
+        builtins.length convFilenames == 8
+        && lib.unique convFilenames == map (n: "${co.dir}/current/${n}") [
+             "combined_left_hp.wav" "combined_right_hp.wav" "combined_sub1_lp.wav" "combined_sub2_lp.wav" "dirac.wav" ]
+        && co.dir == "/var/lib/mugge/coeffs"; }
+    { name = "seed set = the AE-reviewed set by sha256, never a dirac on ch 1-4 (F-581 D4, AE fbbbd4ba)"; ok =
+        let b = co.shippedDir.buildCommand or ""; in
+        lib.all (n: builtins.hashFile "sha256" (f581Reviewed + "/${n}") == f581AeShas.${n}) (lib.take 4 f581Names)
+        && builtins.hashFile "sha256" ../../configs/coeffs/dirac.wav == f581AeShas."dirac.wav"
+        && lib.all (n: f581AeShas.${n} != f581AeShas."dirac.wav") (lib.take 4 f581Names)
+        && lib.hasInfix (noCtx "${f581Reviewed}") (noCtx b)
+        && lib.hasInfix (noCtx "${../../configs/coeffs/dirac.wav}") (noCtx b); }
+    { name = "PipeWire runs the coeffs seed + loaded-generation snapshot first (F-581 D4, guard)"; ok =
+        let t = co.prepare.text or ""; in
+        builtins.elem (lib.getExe co.prepare) pre
+        && lib.hasInfix "/reviewed/$f.wav" t && lib.hasInfix "mugge-coeffs-loaded" t
+        && lib.hasInfix "if [ ! -L \"$dir/current\" ]" t; }
+    { name = "coeffs + rc/output are ela-owned tmpfiles dirs (F-581 D1/D2, 627ba451)"; ok =
+        lib.all (r: builtins.elem r tmp) [
+          "d ${co.dir} 0755 ela users - -" "d /var/lib/mugge/rc 0755 ela users - -"
+          "d ${co.outputDir} 0750 ela users - -" ]; }
+    { name = "web UI: store, loaded marker, shipped dir, output dir, systemctl on PATH (F-581)"; ok =
+        (e.MUGGE_COEFFS_DIR or "") == co.dir
+        && (e.MUGGE_COEFFS_LOADED or "") == "%t/mugge-coeffs-loaded"
+        && (e.MUGGE_COEFFS_SHIPPED_DIR or "") == "${co.shippedDir}"
+        && (e.PI4AUDIO_FILTER_OUTPUT_DIR or "") == co.outputDir
+        && lib.hasInfix (noCtx "${c.systemd.package}/bin") (noCtx ((webUnit c).serviceConfig.Environment or "")); }
+    { name = "no deploy target for a second filter-chain conf (F-581 D2)"; ok =
+        !(e ? PI4AUDIO_PW_CONF_DIR) && !(e ? PI4AUDIO_SPA_CONFIG) && !(e ? PI4AUDIO_COEFFS_DIR); }
+  ];
+
+  # Limiter r4 (AE 6edb243d on r2 5ed405ab): conv_X -> gain_X -> limiter ->
+  # backstop clamp_X -> out on the 4 speaker channels; th + clamps in the conf
+  # = limiter-record.json (both written by limiter_ceilings.py); GM gets the
+  # record; PipeWire finds the LSP plugins. No IFD: the conf text and the
+  # record JSON are compared as committed.
+  limRecord = builtins.fromJSON (builtins.readFile ../../configs/pipewire/limiter-record.json);
+  limCtl = inst: let m = builtins.match
+      ''.* name = ${inst} plugin = "([^"]+)" control = [{] ([^}]*) [}].*'' convCode; in
+    if m == null then null else {
+      plugin = builtins.elemAt m 0;
+      ctl = builtins.listToAttrs (map (kv: { name = builtins.elemAt kv 0; value = builtins.fromJSON (builtins.elemAt kv 1); })
+        (builtins.filter builtins.isList (builtins.split ''"([a-z_]+)" = (-?[0-9.e-]+)'' (builtins.elemAt m 1))));
+    };
+  clampMax = n: let m = builtins.match ''.* name = clamp_${n} label = clamp control = [{] "Min" = (-?[0-9.e-]+) "Max" = ([0-9.e-]+) [}].*'' convCode; in
+    if m == null then null else { min = builtins.fromJSON (builtins.elemAt m 0); max = builtins.fromJSON (builtins.elemAt m 1); };
+  limChains = { left_hp = [ "limiter_mains:in_l" "limiter_mains:out_l" ]; right_hp = [ "limiter_mains:in_r" "limiter_mains:out_r" ];
+                sub1_lp = [ "limiter_sub1:in" "limiter_sub1:out" ]; sub2_lp = [ "limiter_sub2:in" "limiter_sub2:out" ]; };
+  hasLink = o: i: lib.hasInfix ''{ output = "${o}" input = "${i}" }'' convCode;
+  limiterChecks = c: let gm = c.systemd.user.services.pi4audio-graph-manager.serviceConfig.ExecStart;
+      lv2 = c.systemd.user.services.pipewire.environment.LV2_PATH or ""; in [
+    { name = "3 LSP limiters in the conf = the record: plugin, th and every pinned control (limiter r4)"; ok =
+        lib.all (inst: let x = limCtl inst; r = limRecord.instances.${inst}; in
+            x != null && x.plugin == r.plugin
+            && lib.all (k: (x.ctl.${k} or null) == r.${k}) (lib.remove "plugin" (builtins.attrNames r))
+            && builtins.attrNames x.ctl == lib.remove "plugin" (builtins.attrNames r))
+          [ "limiter_mains" "limiter_sub1" "limiter_sub2" ]
+        && builtins.attrNames limRecord.instances == [ "limiter_mains" "limiter_sub1" "limiter_sub2" ]; }
+    { name = "pinned per r2: ovs 0, lk = at = 2 ms, rt 20 ms, mode 1 (Herm Wide), boost/alr off (limiter r4)"; ok =
+        lib.all (inst: let r = limRecord.instances.${inst}; in
+            r.ovs == 0 && r.lk == 2.0 && r.at == 2.0 && r.rt == 20.0 && r.mode == 1 && r.boost == 0 && r.alr == 0
+            && r.g_in == 1.0 && r.g_out == 1.0 && r.knee == 1.0 && r.dith == 0 && r.th > 0.003981 && r.th < 1.0)
+          (builtins.attrNames limRecord.instances); }
+    { name = "every speaker channel conv -> gain -> limiter -> backstop clamp -> out (limiter r4)"; ok =
+        lib.all (ch: let p = limChains.${ch}; in
+            hasLink "conv_${ch}:Out" "gain_${ch}:In" && hasLink "gain_${ch}:Out" (builtins.head p)
+            && hasLink (lib.last p) "clamp_${ch}:In" && lib.hasInfix ''"clamp_${ch}:Out"'' convCode
+            && countIn ''input = "clamp_${ch}:In"'' convCode == 1 && countIn ''output = "gain_${ch}:Out"'' convCode == 1)
+          (builtins.attrNames limChains)
+        && !(lib.hasInfix ''"gain_left_hp:Out" "gain_right_hp:Out"'' convCode); }
+    { name = "backstop clamps = the record (limiter th + 0.5 dB), symmetric (limiter r4)"; ok =
+        lib.all (ch: let m = clampMax ch; in m != null && m.max == limRecord.backstop."clamp_${ch}" && m.min == -m.max)
+          (builtins.attrNames limChains); }
+    { name = "GM gets the shipped limiter record + the coefficient store (the gate guard, G1/G2)"; ok =
+        lib.hasInfix (noCtx " --limiter-record ${../../configs/pipewire/limiter-record.json}") (noCtx gm)
+        && lib.hasInfix " --coeffs-dir ${c.mugge.coeffs.dir} --coeffs-loaded ${c.mugge.coeffs.loadedMarker}" (noCtx gm); }
+    { name = "record FIR shas = the seed set (AE D4), the seed meta carries the record's f_max (Arch G2)"; ok =
+        lib.all (n: limRecord.fir_sha256.${n} == f581AeShas.${n}) (lib.take 4 f581Names)
+        && lib.hasInfix (builtins.toJSON (lib.mapAttrs (_: e: e.f_max_hz) limRecord.slots)) (c.mugge.coeffs.prepare.text or ""); }
+    { name = "PipeWire gets the LSP plugins (extraLv2Packages -> LV2_PATH)"; ok =
+        builtins.any (p: (p.pname or "") == "lsp-plugins") c.services.pipewire.extraLv2Packages
+        && lib.hasSuffix "/lib/lv2" lv2; }
+  ];
+
+  # F-587 part 2 (worker-6 4931e602 on ws/A-2-f587-units, Arch r2 item 2):
+  # the bridges, signal-gen and Mixxx follow PipeWire (bindsTo + partOf), and
+  # the bridges + signal-gen are started with it (wantedBy), so the meters come
+  # back after a PipeWire restart (F-579).
+  f587Units = c: lib.filterAttrs (n: _: lib.hasPrefix "pcm-bridge-" n || lib.hasPrefix "level-bridge-" n
+      || n == "pi4audio-signal-gen") c.systemd.user.services;
+  pwIn = u: attr: builtins.elem "pipewire.service" (u.${attr} or [ ]);
+  f587UnitChecks = c: let mx = c.systemd.user.services.mixxx or null; in [
+    { name = "bridges + signal-gen: pipewire.service in bindsTo, partOf and wantedBy (F-587, F-579)"; ok =
+        builtins.length (builtins.attrNames (f587Units c)) >= 6
+        && lib.all (u: pwIn u "bindsTo" && pwIn u "partOf" && pwIn u "wantedBy") (builtins.attrValues (f587Units c)); }
+    { name = "Mixxx (when enabled): pipewire.service in bindsTo and partOf (F-587)"; ok =
+        mx == null || !(mx.enable or true) || (pwIn mx "bindsTo" && pwIn mx "partOf"); }
+  ];
+
+  # F-587 (Arch r2): the convolver output is not passive; the speaker path
+  # must run without a meter bridge pulling on it.
+  f587Checks = [
+    { name = "convolver output not passive (F-587)"; ok = !(lib.hasInfix "node.passive" convCode); }
+  ];
+
   f551Checks = c: [
     { name = "WP linking off: exact feature list in 56-mugge-no-wp-linking (F-551)"; ok = wpNoLinkCode == wpNoLinkExpected; }
     { name = "56-mugge-no-wp-linking.conf deployed (F-551)"; ok = wpDeploys c "56-mugge-no-wp-linking.conf"; }
@@ -459,7 +609,7 @@ let
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "no ALSA card-block rule (Pi 4 follow-up)"; ok = !hasCardBlock c; }
       { name = "no mugge cache entry (F-535: Pi 5 only)"; ok = noMugge c; }
-    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ venues c);
+    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ f587Checks ++ f587UnitChecks c ++ limiterChecks c ++ venues c);
 
   pi5Common = conf: c: [
     { name = "board is pi5"; ok = c.mugge.board.name == "pi5"; }
@@ -549,7 +699,7 @@ let
       { name = "web UI PCM channels == both pcm-bridge instances (F-548)"; ok = pcmChannelsMatch c; }
       { name = "web UI passkey origins cover 443 and 8080 (F-548)"; ok =
           ((webUnit c).environment.PI4AUDIO_RP_ORIGIN or "") == "https://mugge.local,https://mugge.local:8080"; }
-    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ venues c);
+    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ f587Checks ++ f587UnitChecks c ++ limiterChecks c ++ venues c);
 
   installer = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) [

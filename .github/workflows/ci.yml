@@ -287,6 +287,7 @@ jobs:
               run nix build --no-link --print-build-logs .#checks.aarch64-linux.conf-fragment-names   # F-400, US-173
               run nix build --no-link --print-build-logs .#checks.aarch64-linux.pi4audio-rpc          # F-341
               run nix build --no-link --print-build-logs .#checks.aarch64-linux.mixxx-preseed         # US-183 AC2
+              run nix build --no-link --print-build-logs .#checks.aarch64-linux.limiter-offline       # AE limiter r4 Q2
               ;;
             unit)    run nix run .#test-all ;;
             bridges)

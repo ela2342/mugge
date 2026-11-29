@@ -1,0 +1,296 @@
+"""Per-speaker limiter ceilings (AE design r4 6edb243d on r2 5ed405ab, E4).
+
+ONE function computes the ceiling of every speaker slot of the deployed
+convolver from the data files; the shipped conf, the record, board-guard's
+expectations and GM's gate guard all use its output (r2 section 4).
+
+    ceiling (linear, at the USBStreamer, full scale 1.0) =
+        min( sqrt(P_rated x Z_min), V_amp_max / K_isp ) / ( V_dac_fs x G_amp x K_cal )
+
+- P_rated: the identity's max_power_watts; Z_min = 0.8 x impedance_ohm unless
+  the identity states min_impedance_ohm.
+- V_amp_max = sqrt(max_output_power_watts x nominal_impedance_ohm) of the amp;
+  G_amp = its voltage_gain (knobs fully up, A35); V_dac_fs = the DAC's
+  output_level_0dbfs_vrms.
+- K_isp: the intersample term of the channel, 1/cos(pi x f_max / fs), capped at
+  +3 dB, where f_max = the highest frequency the channel's FIR passes above
+  -60 dB. Without a FIR the cap applies (Q1: only when the boot venue names no
+  committed set). It applies to the amp-clip limit only, not to the heat limit.
+- K_cal: a separate named margin for the unmeasured amp gain, 1.0 dB (A35).
+- The mains share ONE stereo limiter: its threshold = min(left, right) (E3).
+- A slot without a speaker gets the lowest ceiling of its kind (AE r4: sub2 =
+  sub1), else the lowest of all.
+- Fail-safe (r2 section 4): a speaker with an unparsable value gets the lowest
+  computed ceiling, with a finding; no parsable speaker at all = an error.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from pathlib import Path
+
+SLOTS = (
+    ("combined_left_hp.wav", 0, "highpass", "left_hp"),
+    ("combined_right_hp.wav", 1, "highpass", "right_hp"),
+    ("combined_sub1_lp.wav", 2, "lowpass", "sub1_lp"),
+    ("combined_sub2_lp.wav", 3, "lowpass", "sub2_lp"),
+)
+RATE = 48000
+NFFT = 65536
+K_ISP_CAP_DB = 3.0
+K_CAL_DB = 1.0
+F_MAX_FLOOR_DB = -60.0
+Z_MIN_FACTOR = 0.8
+
+
+class CeilingError(ValueError):
+    """No ceiling can be computed (nothing parsable)."""
+
+
+def _db(x: float) -> float:
+    return 20.0 * math.log10(x)
+
+
+def _lin(db: float) -> float:
+    return 10.0 ** (db / 20.0)
+
+
+def fir_f_max(path: str) -> float | None:
+    """Highest frequency where the FIR's |H| is above -60 dB (None: all-zero)."""
+    import numpy as np
+    import soundfile as sf
+    data, _ = sf.read(path, dtype="float64")
+    if not np.any(data):
+        return None
+    h = np.abs(np.fft.rfft(data, NFFT))
+    f = np.fft.rfftfreq(NFFT, 1.0 / RATE)
+    above = np.flatnonzero(20.0 * np.log10(np.maximum(h, 1e-20)) > F_MAX_FLOOR_DB)
+    return float(f[above[-1]]) if above.size else None
+
+
+def k_isp_db(f_max: float | None) -> float:
+    """1/cos(pi f_max / fs) in dB, capped at +3 dB (None = the cap)."""
+    if f_max is None:
+        return K_ISP_CAP_DB
+    c = math.cos(math.pi * f_max / RATE)
+    if c <= 0:
+        return K_ISP_CAP_DB
+    return min(K_ISP_CAP_DB, _db(1.0 / c))
+
+
+def _sha256(path: str) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
+                     firs: dict[str, str] | None = None,
+                     k_cal_db: float = K_CAL_DB) -> dict:
+    """Ceilings for the 4 speaker slots.
+
+    ``amp`` / ``dac``: the ``specs`` of the hardware profiles. ``firs``: slot
+    file name -> the FIR that runs there (the committed boot-venue set), or
+    None for the 3 dB cap on every slot.
+
+    Returns {"slots": {slot: {...}}, "mains_th": float, "findings": [...]}.
+    """
+    v_dac = float(dac["output_level_0dbfs_vrms"])
+    g_amp = float(amp["voltage_gain"])
+    v_amp = math.sqrt(float(amp["max_output_power_watts"]) * float(amp["nominal_impedance_ohm"]))
+    full_scale_v = v_dac * g_amp * _lin(k_cal_db)
+
+    by_ch = {spk.get("channel"): (key, spk) for key, spk in profile.get("speakers", {}).items()}
+    findings, out = [], {}
+    for name, ch, kind, node in SLOTS:
+        entry = {"node": node, "kind": kind, "speaker": None}
+        fir = (firs or {}).get(name)
+        f_max = fir_f_max(fir) if fir else None
+        entry["fir_sha256"] = _sha256(fir) if fir else None
+        entry["f_max_hz"] = None if f_max is None else round(f_max, 1)
+        entry["k_isp_db"] = round(k_isp_db(f_max if fir else None), 3)
+        if ch in by_ch:
+            key, spk = by_ch[ch]
+            entry["speaker"] = key
+            ident = identities.get(spk.get("identity")) or {}
+            try:
+                p = float(ident["max_power_watts"])
+                z = float(ident.get("min_impedance_ohm") or Z_MIN_FACTOR * float(ident["impedance_ohm"]))
+                if p <= 0 or z <= 0:
+                    raise ValueError("non-positive")
+            except (KeyError, TypeError, ValueError) as exc:
+                findings.append(f"{key}: unparsable power/impedance ({exc}); lowest ceiling used")
+            else:
+                heat = math.sqrt(p * z)
+                clip = v_amp / _lin(entry["k_isp_db"])
+                entry["limit"] = "heat" if heat <= clip else "amp"
+                entry["mult"] = min(heat, clip) / full_scale_v
+        out[name] = entry
+
+    computed = [e["mult"] for e in out.values() if "mult" in e]
+    if not computed:
+        raise CeilingError("no speaker with a parsable power/impedance: no ceilings")
+    lowest = min(computed)
+    for name, _, kind, _ in SLOTS:
+        e = out[name]
+        if "mult" in e:
+            continue
+        if e["speaker"] is None:
+            same = [x["mult"] for x in out.values() if x["kind"] == kind and "mult" in x]
+            e["mult"], e["limit"] = (min(same), "same-kind") if same else (lowest, "lowest")
+        else:
+            e["mult"], e["limit"] = lowest, "fail-safe"
+    for e in out.values():
+        e["dbfs"] = round(_db(e["mult"]), 2)
+    mains_th = min(out["combined_left_hp.wav"]["mult"], out["combined_right_hp.wav"]["mult"])
+    return {"slots": out, "mains_th": mains_th, "k_cal_db": k_cal_db,
+            "inputs": {"v_dac_fs": v_dac, "g_amp": g_amp, "v_amp_max": round(v_amp, 3)},
+            "findings": findings}
+
+
+# ---------------------------------------------------------------------------
+# The shipped conf block and the record (r2 section 4, E4)
+# ---------------------------------------------------------------------------
+
+LSP_MONO = "http://lsp-plug.in/plugins/lv2/limiter_mono"
+LSP_STEREO = "http://lsp-plug.in/plugins/lv2/limiter_stereo"
+# r2 section 3, all pinned (LSP defaults differ: boost/alr ON, lk/at/rt 5 ms).
+# mode 1 = "Herm Wide"; ovs 0 = None (sample peak); dith 0 = None.
+PINNED = {"ovs": 0, "lk": 2.0, "at": 2.0, "rt": 20.0, "mode": 1, "knee": 1.0,
+          "boost": 0, "alr": 0, "g_in": 1.0, "g_out": 1.0, "dith": 0}
+BACKSTOP_DB = 0.5
+# instance -> (plugin, the slots it limits, its ports per slot)
+INSTANCES = {
+    "limiter_mains": (LSP_STEREO, ("combined_left_hp.wav", "combined_right_hp.wav"),
+                      (("in_l", "out_l"), ("in_r", "out_r"))),
+    "limiter_sub1": (LSP_MONO, ("combined_sub1_lp.wav",), (("in", "out"),)),
+    "limiter_sub2": (LSP_MONO, ("combined_sub2_lp.wav",), (("in", "out"),)),
+}
+BEGIN = "# BEGIN limiter_ceilings (generated: python3 src/room-correction/limiter_ceilings.py --write; do not edit)"
+END = "# END limiter_ceilings"
+
+
+def _fmt(x: float) -> str:
+    return f"{x:.6g}"
+
+
+def instance_th(result: dict) -> dict[str, float]:
+    s = result["slots"]
+    return {"limiter_mains": result["mains_th"],
+            "limiter_sub1": s["combined_sub1_lp.wav"]["mult"],
+            "limiter_sub2": s["combined_sub2_lp.wav"]["mult"]}
+
+
+def backstop(result: dict) -> dict[str, float]:
+    """clamp_<node> limit per slot: the slot's limiter threshold + 0.5 dB."""
+    th = instance_th(result)
+    out = {}
+    for inst, (_, slots, _) in INSTANCES.items():
+        for name in slots:
+            out[result["slots"][name]["node"]] = float(_fmt(th[inst])) * _lin(BACKSTOP_DB)
+    return out
+
+
+def render_conf_block(result: dict, indent: str = " " * 16) -> str:
+    th = instance_th(result)
+    lines = [BEGIN]
+    for inst, (plugin, slots, _) in INSTANCES.items():
+        ctl = " ".join(f'"{k}" = {_fmt(v)}' for k, v in {"th": th[inst], **PINNED}.items())
+        dbfs = round(_db(float(_fmt(th[inst]))), 2)
+        lines += [f"# {inst}: th {dbfs} dBFS ({', '.join(result['slots'][n]['limit'] for n in slots)})",
+                  "{", "    type    = lv2", f"    name    = {inst}", f'    plugin  = "{plugin}"',
+                  f"    control = {{ {ctl} }}", "}"]
+    for node, lim in backstop(result).items():
+        lines += [f"# backstop clamp_{node}: limiter th + {BACKSTOP_DB} dB; it should never act",
+                  "{", "    type    = builtin", f"    name    = clamp_{node}", "    label   = clamp",
+                  f'    control = {{ "Min" = -{_fmt(lim)} "Max" = {_fmt(lim)} }}', "}"]
+    lines.append(END)
+    return "\n".join(indent + l if l else l for l in lines)
+
+
+def record(result: dict, profile_name: str) -> dict:
+    th = instance_th(result)
+    return {
+        "version": 1,
+        "profile": profile_name,
+        "k_cal_db": result["k_cal_db"],
+        "inputs": result["inputs"],
+        "instances": {inst: {"plugin": plugin, "th": float(_fmt(th[inst])), **PINNED}
+                      for inst, (plugin, _, _) in INSTANCES.items()},
+        "backstop": {f"clamp_{n}": float(_fmt(v)) for n, v in backstop(result).items()},
+        "fir_sha256": {n: e["fir_sha256"] for n, e in result["slots"].items()},
+        "slots": {n: {k: e[k] for k in ("node", "speaker", "dbfs", "limit", "k_isp_db", "f_max_hz")}
+                  for n, e in result["slots"].items()},
+    }
+
+
+# The boot venue's profile and its committed FIR set (Q1 final, CM 2026-11-29).
+BOOT_PROFILE = "2way-200hz-markaudio-ultimax"
+BOOT_FIR_DIR = "configs/coeffs/markaudio-ultimax-200hz"
+CONF = "configs/pipewire/30-filter-chain-convolver.conf"
+RECORD = "configs/pipewire/limiter-record.json"
+
+
+def boot_result(root: Path, fir_dir: Path | None = None) -> dict:
+    import yaml
+    from config_generator import load_profile_with_identities
+    profile, identities = load_profile_with_identities(
+        BOOT_PROFILE, profiles_dir=str(root / "configs/speakers/profiles"),
+        identities_dir=str(root / "configs/speakers/identities"))
+    amp = yaml.safe_load((root / "configs/hardware/amp-mcgrey-pa4504.yml").read_text())["specs"]
+    dac = yaml.safe_load((root / "configs/hardware/dac-behringer-ada8200.yml").read_text())["specs"]
+    fir_dir = fir_dir or root / BOOT_FIR_DIR
+    firs = {n: str(fir_dir / n) for n, *_ in SLOTS} if fir_dir.is_dir() else None
+    return compute_ceilings(profile, identities, amp, dac, firs)
+
+
+def splice(conf_text: str, block: str) -> str:
+    i, j = conf_text.index(BEGIN), conf_text.index(END)
+    start = conf_text.rfind("\n", 0, i) + 1
+    return conf_text[:start] + block + conf_text[j + len(END):]
+
+
+def main(argv=None) -> int:
+    import argparse
+    import json
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--root", default=str(Path(__file__).resolve().parents[2]))
+    ap.add_argument("--conf", help="the conf to splice (default: the shipped one)")
+    ap.add_argument("--record", help="the record to write (default: the shipped one)")
+    ap.add_argument("--fir-dir", help="the FIR set the th is computed from (default: the boot venue's)")
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--write", action="store_true", help="rewrite the conf block and the record")
+    g.add_argument("--check", action="store_true", help="exit 1 if they are not current")
+    g.add_argument("--fmax-json", metavar="DIR",
+                   help="print the 4 speaker slots' f_max of DIR as JSON (a generation's meta)")
+    a = ap.parse_args(argv)
+    if a.fmax_json:
+        d = Path(a.fmax_json)
+        out = {}
+        for n, *_ in SLOTS:
+            v = fir_f_max(str(d / n))
+            out[n] = None if v is None else round(v, 1)
+        print(json.dumps(out, sort_keys=True))
+        return 0
+    root = Path(a.root)
+    res = boot_result(root, Path(a.fir_dir) if a.fir_dir else None)
+    for f in res["findings"]:
+        print("FINDING:", f)
+    conf_p = Path(a.conf) if a.conf else root / CONF
+    rec_p = Path(a.record) if a.record else root / RECORD
+    new_conf = splice(conf_p.read_text(), render_conf_block(res))
+    new_rec = json.dumps(record(res, BOOT_PROFILE), indent=1, sort_keys=True) + "\n"
+    if a.write:
+        conf_p.write_text(new_conf)
+        rec_p.write_text(new_rec)
+        return 0
+    stale = [str(p) for p, new in ((conf_p, new_conf), (rec_p, new_rec))
+             if not p.exists() or p.read_text() != new]
+    for s in stale:
+        print("STALE:", s)
+    return 1 if stale else 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    raise SystemExit(main())

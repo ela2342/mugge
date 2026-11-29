@@ -60,15 +60,9 @@ def invalidate_pw_dump_cache() -> None:
     global _pw_dump_cache_time
     _pw_dump_cache_time = 0.0
 
-# Default path to the filter-chain SPA config on the Pi.
-_DEFAULT_SPA_CONFIG = pathlib.Path(
-    os.environ.get(
-        "PI4AUDIO_SPA_CONFIG",
-        "/home/ela/.config/pipewire/pipewire.conf.d/30-filter-chain-convolver.conf",
-    )
-)
-
-# Fallback: repo-local config for development/testing.
+# F-581 D5: the real graph reads the filter-chain config PipeWire actually
+# LOADED (the module's args in pw-dump), never a guessed file path. The repo
+# copy is used only by the mock topology (development).
 _REPO_SPA_CONFIG = (
     pathlib.Path(__file__).resolve().parents[3]
     / "configs/pipewire/30-filter-chain-convolver.conf"
@@ -77,28 +71,54 @@ _REPO_SPA_CONFIG = (
 router = APIRouter(prefix="/api/v1/graph", tags=["graph"])
 
 
-def _find_spa_config_path() -> pathlib.Path | None:
-    """Return the SPA config path, checking Pi path then repo fallback."""
-    if _DEFAULT_SPA_CONFIG.is_file():
-        return _DEFAULT_SPA_CONFIG
-    if _REPO_SPA_CONFIG.is_file():
-        return _REPO_SPA_CONFIG
+_FILTER_CHAIN_MODULE = "libpipewire-module-filter-chain"
+
+
+def loaded_convolver_args(pw_data: list) -> str | None:
+    """The args text of the loaded filter-chain module that creates the
+    convolver (pw-dump Module objects), or None."""
+    for obj in pw_data or []:
+        if obj.get("type") != "PipeWire:Interface:Module":
+            continue
+        info = obj.get("info") or {}
+        args = info.get("args")
+        if (info.get("name") == _FILTER_CHAIN_MODULE and isinstance(args, str)
+                and CONVOLVER_NODE_NAME in args):
+            return args
     return None
 
 
-def _read_spa_topology() -> dict | None:
-    """Parse the filter-chain SPA config and extract internal topology."""
-    path = _find_spa_config_path()
-    if path is None:
-        log.warning("SPA config not found at %s or %s",
-                    _DEFAULT_SPA_CONFIG, _REPO_SPA_CONFIG)
-        return None
+def _parse_module_args(args: str) -> dict:
+    """Parse a module's args text ("{ ... }") into the topology."""
+    text = args.strip()
+    if text.startswith("{") and text.endswith("}"):
+        text = text[1:-1]
+    parsed = parse_spa_config(text)
+    return extract_filter_chain_topology({"context.modules": [{"args": parsed}]})
+
+
+def _read_spa_topology(pw_data: list | None = None) -> dict | None:
+    """Internal filter-chain topology.
+
+    Real mode: from the loaded module's args in ``pw_data`` (F-581 D5).
+    Mock mode (``pw_data`` None): from the repo config.
+    """
+    if pw_data is not None:
+        args = loaded_convolver_args(pw_data)
+        if args is None:
+            log.warning("No loaded %s module with %s in pw-dump",
+                        _FILTER_CHAIN_MODULE, CONVOLVER_NODE_NAME)
+            return None
+        try:
+            return _parse_module_args(args)
+        except Exception as exc:
+            log.warning("Failed to parse the loaded filter-chain args: %s", exc)
+            return None
     try:
-        text = path.read_text()
-        parsed = parse_spa_config(text)
+        parsed = parse_spa_config(_REPO_SPA_CONFIG.read_text())
         return extract_filter_chain_topology(parsed)
     except Exception as exc:
-        log.warning("Failed to parse SPA config %s: %s", path, exc)
+        log.warning("Failed to parse SPA config %s: %s", _REPO_SPA_CONFIG, exc)
         return None
 
 
@@ -264,8 +284,9 @@ async def get_topology(request: Request):
     links = _extract_links(pw_data, gm_state)
     devices = _extract_devices(gm_state)
 
-    # Parse and attach filter-chain internal structure.
-    spa_topology = _read_spa_topology()
+    # Parse and attach filter-chain internal structure (F-581 D5: from the
+    # config PipeWire loaded).
+    spa_topology = _read_spa_topology(pw_data)
     _attach_internal_topology(nodes, spa_topology)
 
     return {

@@ -154,7 +154,12 @@ class TestGateControls:
 
     def test_gate_open_close_via_api_reflected_in_browser(
             self, config_page, local_demo_url):
-        """Gate state changes via API are reflected in the browser UI."""
+        """Gate state changes via API are reflected in the browser UI.
+
+        A REAL check (no skip): the Config tab's indicator follows the gate
+        state on /ws/system, so a change made elsewhere (here: the API) shows
+        within seconds (the QE #93 C1 item; it skipped before because
+        venue.js only reacted to gate events that never arrive)."""
         _wait_for_ws_data(config_page)
 
         # Select and open gate via API
@@ -162,12 +167,11 @@ class TestGateControls:
             _api_post(local_demo_url, "/api/v1/venue/select",
                       {"venue": VENUE_NAME})
             _api_post(local_demo_url, "/api/v1/venue/gate/open")
-        except Exception:
-            pytest.skip("Could not open gate via API")
+        except Exception as exc:
+            pytest.fail(f"Open Gate via the API failed: {exc}")
 
-        # Gate indicator updates via WS event (gate_opened) which may
-        # take several seconds to propagate in local-demo. Poll instead
-        # of using a flat timeout.
+        # The indicator follows gate.state on /ws/system (GM polled about
+        # every 0.5 s, pushed on change). Poll instead of a flat timeout.
         try:
             config_page.wait_for_function(
                 """() => {
@@ -177,9 +181,14 @@ class TestGateControls:
                 timeout=10_000,
             )
         except Exception:
-            pytest.skip(
-                "Gate indicator did not update to OPEN — "
-                "local-demo may not propagate gate events via WebSocket")
+            # Never leave the gate open for the next test (it made
+            # TestGateOpenShowsVenueGains find the gate already open).
+            try:
+                _api_post(local_demo_url, "/api/v1/venue/gate/close")
+            except Exception:
+                pass
+            pytest.fail("the Config tab's gate indicator did not show OPEN "
+                        "within 10 s of an API-made Open Gate")
 
         # Close gate via API
         try:
@@ -196,6 +205,71 @@ class TestGateControls:
                 timeout=10_000,
             )
         except Exception:
-            pytest.skip(
-                "Gate indicator did not update to CLOSED — "
-                "local-demo may not propagate gate events via WebSocket")
+            pytest.fail("the Config tab's gate indicator did not show CLOSED "
+                        "within 10 s of an API-made Close Gate")
+
+
+def _api_get(base_url, path, timeout=10):
+    resp = urllib.request.urlopen(f"{base_url}{path}", timeout=timeout)
+    return json.loads(resp.read())
+
+
+def _mult_to_db_text(mult):
+    """Python twin of config.js multToDb() + " dB"."""
+    import math
+    if mult <= 0:
+        return "-INF dB"
+    db = 20 * math.log10(mult)
+    if db <= -100:
+        return "-INF dB"
+    return f"{db:.1f} dB"
+
+
+class TestGateOpenShowsVenueGains:
+    """F-566 QE (b): after Open Gate on local-demo, the Config tab's gain
+    readouts equal the venue's values (never a stale -INF)."""
+
+    def test_open_gate_displays_venue_gains(self, config_page, local_demo_url):
+        # Start from a closed gate whatever an earlier test left behind; the
+        # venue select then reports gate_open false and enables Open Gate.
+        _api_post(local_demo_url, "/api/v1/venue/gate/close")
+        _wait_for_ws_data(config_page)
+        detail = _api_get(local_demo_url,
+                          f"/api/v1/venue/detail?name={VENUE_NAME}")
+        expected = {ch["gain_node"]: _mult_to_db_text(ch["gain_mult"])
+                    for ch in detail["channels"]}
+        assert expected and all(v != "-INF dB" for v in expected.values()), (
+            f"local-demo venue has no finite gains: {expected}")
+
+        config_page.wait_for_function(
+            "(v) => !!document.querySelector("
+            "'#venue-select option[value=\"' + v + '\"]')",
+            arg=VENUE_NAME, timeout=WS_DATA_TIMEOUT_MS)
+        config_page.locator("#venue-select").select_option(VENUE_NAME)
+        config_page.locator("#venue-apply-btn").click()
+        open_btn = config_page.locator("#gate-open-btn")
+        expect(open_btn).to_be_enabled(timeout=GATE_TIMEOUT_MS)
+
+        config_page.once("dialog", lambda d: d.accept())
+        open_btn.click()
+        try:
+            expect(config_page.locator("#gate-indicator")).to_have_text(
+                re.compile(r"OPEN", re.I), timeout=GATE_TIMEOUT_MS)
+            config_page.wait_for_function(
+                """(exp) => Object.entries(exp).every(([n, t]) => {
+                    const el = document.getElementById('cfg-gain-value-' + n);
+                    return el && el.textContent.trim() === t;
+                })""",
+                arg=expected, timeout=GATE_TIMEOUT_MS)
+        except Exception:
+            shown = config_page.evaluate(
+                """(names) => Object.fromEntries(names.map(n => {
+                    const el = document.getElementById('cfg-gain-value-' + n);
+                    return [n, el ? el.textContent.trim() : null];
+                }))""", list(expected))
+            pytest.fail(f"displayed gains {shown} != venue gains {expected}")
+        finally:
+            try:
+                _api_post(local_demo_url, "/api/v1/venue/gate/close")
+            except Exception:
+                pass

@@ -35,9 +35,10 @@ class TestProductionFilterChainConfig(unittest.TestCase):
     def test_has_filter_chain_module(self):
         self.assertIn("libpipewire-module-filter-chain", self.config)
 
-    def test_has_four_convolvers(self):
+    def test_has_eight_convolvers(self):
+        """D-063: all 8 channels go through a convolver (HP/IEM = dirac)."""
         count = self.config.count("label  = convolver")
-        self.assertEqual(count, 4, f"Expected 4 convolvers, found {count}")
+        self.assertEqual(count, 8, f"Expected 8 convolvers, found {count}")
 
     def test_convolver_names_match_speaker_pipeline(self):
         self.assertIn("conv_left_hp", self.config)
@@ -45,20 +46,26 @@ class TestProductionFilterChainConfig(unittest.TestCase):
         self.assertIn("conv_sub1_lp", self.config)
         self.assertIn("conv_sub2_lp", self.config)
 
-    def test_four_channel_io(self):
-        """Filter-chain must be 4ch (HP/IEM bypass via GraphManager)."""
+    def test_eight_channel_io(self):
+        """D-063: capture and playback are both 8ch (no bypass links)."""
         self.assertEqual(self.config.count("audio.channels"), 2)
-        # Both capture and playback should be 4ch
         lines = [l.strip() for l in self.config.splitlines()
                  if "audio.channels" in l]
         for line in lines:
-            self.assertIn("4", line)
+            self.assertTrue(line.endswith("= 8"), line)
 
     def test_coefficient_paths(self):
-        self.assertIn("/etc/pi4audio/coeffs/combined_left_hp.wav", self.config)
-        self.assertIn("/etc/pi4audio/coeffs/combined_right_hp.wav", self.config)
-        self.assertIn("/etc/pi4audio/coeffs/combined_sub1_lp.wav", self.config)
-        self.assertIn("/etc/pi4audio/coeffs/combined_sub2_lp.wav", self.config)
+        """F-581: every filename points through the coefficient store's
+        `current` link; nothing reads /etc/pi4audio/coeffs any more."""
+        import re
+        names = re.findall(r'filename\s*=\s*"([^"]+)"', self.config)
+        self.assertEqual(len(names), 8)
+        base = "/var/lib/mugge/coeffs/current/"
+        self.assertEqual(names[:4], [base + n for n in (
+            "combined_left_hp.wav", "combined_right_hp.wav",
+            "combined_sub1_lp.wav", "combined_sub2_lp.wav")])
+        self.assertEqual(names[4:], [base + "dirac.wav"] * 4)
+        self.assertNotIn("/etc/pi4audio/coeffs", self.config)
 
     def test_no_template_placeholders(self):
         """Production config must not have template placeholders."""
@@ -76,8 +83,10 @@ class TestProductionFilterChainConfig(unittest.TestCase):
         self.assertGreaterEqual(count, 2,
                                 "Both capture and playback need node.autoconnect")
 
-    def test_playback_passive(self):
-        self.assertIn("node.passive", self.config)
+    def test_playback_not_passive(self):
+        """F-587: the convolver output must run without a meter pulling on it."""
+        import re
+        self.assertIsNone(re.search(r"^\s*node\.passive\s*=", self.config, re.M))
 
     def test_no_suspend_on_idle(self):
         count = self.config.count("session.suspend-timeout-seconds")
@@ -109,7 +118,7 @@ class TestProductionFilterChainConfig(unittest.TestCase):
         self.assertNotIn("bq_lowshelf", lower)
 
     def test_linear_gain_nodes_exist(self):
-        """Config must have exactly 4 linear builtin nodes (PW 1.4.9 workaround).
+        """Config must have exactly 8 linear builtin nodes (PW 1.4.9 workaround).
 
         Each convolver output is chained through a linear node for persistent
         attenuation: conv_X:Out -> gain_X:In.  The linear builtin computes
@@ -119,24 +128,22 @@ class TestProductionFilterChainConfig(unittest.TestCase):
 
         # Count linear nodes.
         linear_count = len(re.findall(r'label\s*=\s*linear', self.config))
-        self.assertEqual(linear_count, 4,
-                         f"Expected 4 linear gain nodes, found {linear_count}")
+        self.assertEqual(linear_count, 8,
+                         f"Expected 8 linear gain nodes, found {linear_count}")
 
         # Verify each linear node has Mult <= 1.0 (attenuation only).
         mult_values = re.findall(r'"Mult"\s*=\s*([\d.]+)', self.config)
-        self.assertEqual(len(mult_values), 4,
-                         f"Expected 4 Mult values, found {len(mult_values)}")
+        self.assertEqual(len(mult_values), 8,
+                         f"Expected 8 Mult values, found {len(mult_values)}")
         for val_str in mult_values:
-            val = float(val_str)
-            self.assertLessEqual(val, 1.0,
-                                 f"D-009: Mult={val} exceeds 1.0 (would boost signal)")
-            self.assertGreater(val, 0.0,
-                               f"Mult={val} is zero or negative (would mute or invert)")
+            # D-063 universal audio gate: every gain boots at exactly 0.0.
+            self.assertEqual(float(val_str), 0.0,
+                             f"D-063: boot Mult must be 0.0, got {val_str}")
 
         # Verify Add = 0.0 on all linear nodes (no DC offset).
         add_values = re.findall(r'"Add"\s*=\s*([\d.]+)', self.config)
-        self.assertEqual(len(add_values), 4,
-                         f"Expected 4 Add values, found {len(add_values)}")
+        self.assertEqual(len(add_values), 8,
+                         f"Expected 8 Add values, found {len(add_values)}")
         for val_str in add_values:
             self.assertEqual(float(val_str), 0.0,
                              f"Add must be 0.0, got {val_str}")
@@ -155,20 +162,15 @@ class TestProductionFilterChainConfig(unittest.TestCase):
             self.assertIn(input_, self.config,
                           f"Missing internal link input: {input_}")
 
-    def test_outputs_are_linear_nodes(self):
-        """Filter-chain outputs must come from linear gain nodes, not convolvers.
-
-        This ensures all audio passes through the attenuation stage before
-        reaching the USBStreamer."""
-        expected_outputs = [
-            "gain_left_hp:Out",
-            "gain_right_hp:Out",
-            "gain_sub1_lp:Out",
-            "gain_sub2_lp:Out",
-        ]
-        for out in expected_outputs:
-            self.assertIn(out, self.config,
-                          f"Output {out} not found -- audio may bypass attenuation")
+    def test_outputs_after_the_limiters(self):
+        """Limiter r4: speaker outputs come from the backstop clamps after
+        the limiters (gain -> limiter -> clamp); HP/IEM from their gains."""
+        import re
+        block = re.search(r"outputs\s*=\s*\[(.*?)\]", self.config, re.S).group(1)
+        outs = re.findall(r'"([^"]+)"', block)
+        self.assertEqual(outs, [
+            "clamp_left_hp:Out", "clamp_right_hp:Out", "clamp_sub1_lp:Out", "clamp_sub2_lp:Out",
+            "gain_hp_l:Out", "gain_hp_r:Out", "gain_iem_l:Out", "gain_iem_r:Out"])
 
     def test_capture_is_audio_sink(self):
         self.assertIn("Audio/Sink", self.config)

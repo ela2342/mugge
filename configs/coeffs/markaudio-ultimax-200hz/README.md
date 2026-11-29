@@ -1,10 +1,12 @@
 # markaudio-ultimax-200hz: crossover-only FIR coefficients (US-173 M2)
 
 Venue source set. These are the committed source files for the first DJ
-venue; they are not the live coefficient layout on the Pi. The convolver
-loads the flat files `/etc/pi4audio/coeffs/combined_*.wav`, and the
-US-174d deploy path installs a source set there. Until 174d lands, the
-install is a CM CHANGE that copies these exact bytes into place.
+venue; they are not the live coefficient layout on the Pi. Since F-581 the
+convolver loads `/var/lib/mugge/coeffs/current/combined_*.wav`, the
+coefficient generation PipeWire starts with (`current` -> `g<N>/`). On the
+first boot without a `current`, these exact bytes become `g1` (the seed,
+AE-reviewed by sha); later sets arrive through the web UI's filter deploy,
+which validates them and publishes a new generation.
 
 Crossover-only, minimum-phase FIR filters for the Markaudio CHN-50P mains
 and one Dayton Ultimax UMII18-22 sub at 200 Hz (venue
@@ -43,6 +45,8 @@ Only the three generated WAVs were copied in; combined_sub2_lp.wav is
   04f31e3f8c9438de1b1827e38ec0c1b260af2abd96ab94cd3766417522f7948e
 - `configs/speakers/identities/dayton-ultimax-umii18-22-sealed-120l.yml`:
   9cdc93f1a0a78123508280871c424c78ab523bb4aca9d7faf7576794abd1f97c
+  (the file at generation time; since then only `max_power_watts` changed,
+  500 -> 1200 W, which the crossover generator does not read)
 
 ## Hashes
 

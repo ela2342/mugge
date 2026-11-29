@@ -1,7 +1,7 @@
 """Spare channel mute of the 200 Hz CHN-50P/UMII18-22 venues (US-173 M2).
 
 Ch 4 (sub 2, AUX3) is unused at these venues. Its mute is the FIR itself.
-The convolver always loads /etc/pi4audio/coeffs/combined_sub2_lp.wav
+The convolver always loads /var/lib/mugge/coeffs/current/combined_sub2_lp.wav
 (30-filter-chain-convolver.conf); the venue `coefficients:` field is
 metadata only. So two things must hold: the venue names zero.wav, and the
 venue WAV set ships combined_sub2_lp.wav as the canonical all-zero bytes.

@@ -81,6 +81,8 @@ def _denied_dirs() -> List[str]:
             os.environ.get("PI4AUDIO_COEFFS_DIR"),
             os.path.join(home, ".config", "pipewire", "pipewire.conf.d"),
             "/etc/pi4audio/coeffs",
+            os.environ.get("MUGGE_COEFFS_DIR"),
+            "/var/lib/mugge/coeffs",  # F-581: the coefficient generations
             os.path.join(home, ".config", "pipewire"),
             "/etc/pipewire",
             "/usr/share/pipewire"]
@@ -1300,6 +1302,9 @@ class MeasurementSession:
 
         F-348: skipped unconditionally, in mock and real mode alike. The
         code below the skip stays for US-174d to re-enable behind its gate.
+        F-581: that re-enable must deploy through filter_routes' path
+        (room_correction.coeffs_store: validate, publish, restart), never
+        deploy_pw_config (a second conf = two convolvers) or reload_convolver.
         """
         self._check_abort("CP-6")
         self._transition(MeasurementState.DEPLOY)
