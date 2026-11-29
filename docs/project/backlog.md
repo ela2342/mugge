@@ -42,6 +42,10 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- AMPS-ON LIST (v389): row 24 added (F-604, the on-Pi limiter-guard
+  refusal test at the owner's first session on the #93 build); the
+  list has 20 rows, 1-14 and 19-24. PI STATE: 1b boot 81fa2f99,
+  checked clean at 01:58Z; morning summary r6 (c16574e6).
 - MERGED 2026-11-29 (v388): #94 (the patched native Mixxx: F-595 fix +
   F-584) is in main as 6f4feb58. The Pi default is UNCHANGED (1b,
   Mixxx 2.5); the owner decides the Mixxx default. F-595 stays OPEN
@@ -4220,6 +4224,49 @@ priority!"
     WS-A part 3; the F-595 cold series (owner-gated); F-587
     understanding; F-599; F-601; F-602 (draft); F-603; F-593 cables.
     The amps-on state (header) applies. Others as in v387.
+  - v388 PUSHED (CM): 168440b3f270ac4644cdf15759591ff24b82fd99. v389
+    bases on it and consumes PM addendum 198
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v389-add198-20261129.txt,
+    sha256
+    f676a9d7feb6a5a66fe8c5d635d1ecbf5cb35618348a780c7a6cb0b55c491606).
+    Built for AUDIO SAFETY: the amps-on row 24 mirror (F-604); plus
+    the 1b reboot after C2.
+  - PM CORRECTION (team-lead, per the AE; supersedes v388's "CLOSED:
+    F-584" and "F-584 CLOSED"): F-584 is FIXED IN MAIN (#94, 6f4feb58)
+    and CLOSES only when the Pi's DEFAULT boot runs the patched build.
+  - PI RESULT: the C2 run (CM-CHG-89-PR94-C2) CLOSED. End: libraries
+    restored (.main-schema40 5e62787a; the copies .test-copy-main +
+    .test-copy-main-c2 kept); config.txt 7c357e3a; no tryboot.txt; the
+    lswt gcroot removed. A plain reboot into 1b -> boot
+    81fa2f99-1ed5-4dda-b19d-e3cf163d983b, the web UI at +61 s; the
+    tell at uptime 302 s (01:58Z) + 30 s PASS (all 16 speaker links
+    active, the chain R on the USBStreamer with a Format, speaker-path
+    ERR 0). Evidence worker-5 runs/pr94-c2/end/ (SUMS b6e4a8de).
+  - #93: final head 77c8d0c0 (main incl. #94 + the TW's post-#94 docs;
+    confirmed by the AE + team-lead); ARM build 98x6hpa8 (run
+    46213473709); CI running; the Pi-check kit in draft (must end
+    before 05:00Z or wait). AE RULING: #93's merge condition C1 = the
+    limiter readback == the record + equal reported latency + the
+    F-587 acceptance + P1-P9 on the Pi (form 727d57cb), WITHOUT on-Pi
+    guard negatives (the refusal logic is tested by CI + local-demo);
+    the one on-Pi refusal test MOVES to the amps-on precondition row
+    24 = F-604. Team-lead: no Open Gate calls on the Pi tonight.
+  - MORNING SUMMARY: r6
+    live/project-manager/owner-morning-summary-20261129-r6.md
+    (c16574e67f64facc6c2cb2525d6e740d19ee17529de4aa7860937a922ef8f496)
+    is FINAL (r5 fc77921f VOID); top line "1b boot checked clean at
+    01:58Z (02:58 CET), after the last overnight test"; decision 1
+    adds: the fix for (a) is merged into main (#94), so choosing it
+    needs only the default switch + the library rename. r7 follows
+    #93's Pi check (adds the owner task: the live gate-refusal test
+    before the first amps-on session on the #93 build, amps off, owner
+    OK and present, about 5 minutes).
+  - OPEN TRACKING (v389; supersedes v388's line): #93 (CI, the Pi
+    check); F-604 (row 24) at the owner's first session on the #93
+    build; the owner's morning decisions; WS-A part 3; the F-595 cold
+    series; F-584 closes with the default switch; F-587 understanding;
+    F-599; F-601; F-602 (draft); F-603; F-593 cables. The amps-on
+    state (header) applies. Others as in v388.
 
 ## Reserved IDs
 
@@ -4511,6 +4558,8 @@ Next free (v386; supersedes the line above; F-596 to F-600 filed in
 this version): F-601, US-184, D-110, T66.
 Next free (v387; supersedes the line above; F-601 to F-603 filed in
 this version): F-604, US-184, D-110, T66.
+Next free (v389; supersedes the line above; F-604 filed in this
+version): F-605, US-184, D-110, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -5848,6 +5897,23 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P1
 
+- **F-604** P1, AMPS-ON PRECONDITION = amps-on row 24 (AE owner; text:
+  the TW r3 36ac8f52, mirrored in the amps-on list): the on-Pi
+  limiter-guard refusal test at the owner's FIRST session on the #93
+  build, amps OFF, the owner present and OK, BEFORE that session's
+  first real Open Gate with the amps on: `current` re-pointed to
+  another generation without a PipeWire restart -> Open Gate refused
+  with the guard's reason, the gate reads closed, 16/16 = 0; then
+  `current` pointed back. If it fails (the gate opens): close the gate
+  at once; no amps-on on that build. Closes when it passes on the Pi.
+  Moved here from #93's merge condition (AE). Dup check: the guard
+  negatives were only a #93 merge-condition line. Related: D-109, #93,
+  F-581.
+
+- **F-584 STATUS (v389; supersedes v388's "F-584 CLOSED"):** fixed in
+  main (#94, 6f4feb58); CLOSES when the Pi's default boot runs the
+  patched build (AE).
+
 - **F-584 CLOSED + F-595 UPDATE (v388):** F-584 fixed in main by #94
   (6f4feb58): the gig build runs native PW without --developer. F-595
   fixed in main for the warm-boot (TB5 5/5) and Mixxx-restart (C2 5/5)
@@ -6986,6 +7052,25 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      the Pi (B1), so a venue select alone cannot exceed the mains'
      limit; a gain edit can. Owner ruling: accepted for home-lab
      amps-on use, not for gigs (D-070)"
+  24. F-604 (MIRRORED v389 from the TW final text r3, the AE's
+     wording, AE-OK, 2026-11-29,
+     /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/../technical-writer/row24/safety-row24-limiter-guard-r3.md
+     36ac8f5294b261211a7572a20ff95ad01e27b53d7e1187ffb2d83bd010b64629;
+     supersedes r1 b6089dcb and r2 660ca841; lands in safety.md in a
+     later docs commit, not #93), verbatim: "The on-Pi limiter-guard
+     refusal test passed on the #93 build: with the amps OFF, the
+     filter set PipeWire is running is made to differ from the
+     published one (`/var/lib/mugge/coeffs/current` re-pointed to
+     another generation, with no PipeWire restart). Open Gate is then
+     refused with the guard's reason, the gate reads closed and all 16
+     gain values read 0. `current` is then pointed back. It runs once,
+     at the owner's first session on that build, with the owner
+     present and OK, before that session's first real Open Gate with
+     the amps on. If it fails (the gate opens), close the gate at
+     once; no amps-on on that build."
+     Count after it lands (AE-OK): "The list has 20 rows: 1-14 and
+     19-24"; "rows 1-3, 5-14 and 19-24 must ALL hold"; the Gate rule
+     "Pi 5 row (1-3, 5-14, 19-24)".
   LEAD-IN AND GATE RULE (MIRRORED v316 from safety.md blob 4bec2343;
      SUPERSEDE every earlier lead-in and Gate rule text in this list).
      Lead-in, verbatim: "The list has 17 rows: 1-14 and 19-21 (rows
