@@ -76,13 +76,30 @@ appropriate crossover and protection filters.
     speaker identities it references.
 
 13. Press **Activate**. Activating a profile first mutes all outputs (closes
-    the audio gate and sets every channel gain to zero), then applies the
-    profile. Outputs stay muted afterwards: the red 'AUDIO GATE CLOSED' banner
-    is shown until you press OPEN GATE in the Audio Gate section. Outputs then
-    step straight to venue gain, with no fade-in (F-315). If the mute cannot be
-    confirmed, activation is aborted and the profile is not applied: the
-    previous profile stays active, and some outputs may be silent while others
-    are still live (see step 33 for what to do).
+    the audio gate and sets every channel gain to zero), then stores the
+    profile as a new filter generation (F-348). The profile's status line
+    reads (amber): "Stored <profile name> as <generation>. It takes effect
+    after the audio engine restart (see Filters below). The gate is closed."
+    The profile does not run yet. If the mute cannot be confirmed, nothing is
+    stored: the previous profile stays active, and some outputs may be silent
+    while others are still live (see step 33 for what to do).
+
+    The page scrolls to Config > Filters, where the restart box reads: "Amps
+    off? New filters take effect when the audio engine restarts. The restart
+    resets the USBStreamer, which can thump through the amps. The gate stays
+    closed afterwards; open it again when you are ready." Turn the amps off,
+    tick "The amps are off" (the button stays disabled until you do), and
+    press **RESTART AUDIO ENGINE**. The status reads "Closing the gate and
+    restarting the audio engine..." and then, on success (green): "Audio
+    engine restarted with the new filters. The gate is closed; open it when
+    ready." The profile now runs, with the red 'AUDIO GATE CLOSED' banner
+    shown until you press OPEN GATE in the Audio Gate section. Outputs then
+    step straight to venue gain, with no fade-in (F-315). Opening the gate
+    afterwards applies the venue's levels with the new profile's limits. If
+    the restart does
+    not happen, the status starts with "Not restarted:", "Restart
+    unavailable:", "Reload failed:" or "Reload request failed:", followed by
+    the reason.
 
 14. After activation, confirm in the Config tab that the active profile name
     matches what you selected and the channel assignments look correct.
