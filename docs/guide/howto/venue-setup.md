@@ -46,15 +46,14 @@ These steps happen before the Pi is powered on.
    is present.
 
 8. Go to the **Config** tab. Confirm the current quantum value is displayed.
-   For DJ mode set it to 1024 (press the 1024 button and Apply). For live
-   vocal mode set it to 256.
+   On the Pi 5 it is 256 in every mode, DJ included (D-108); leave it there.
 
 9. Check the gain values. The Config tab shows per-channel gain sliders for
-   the four speaker channels (left, right, sub 1, sub 2). Production defaults
-   are deep attenuation (around -60 dB for mains, -64 dB for subs). Do not
-   change these until measurement is complete.
+   the four speaker channels (left, right, sub 1, sub 2). Since D-063 every
+   gain node boots at Mult 0 (silent), and the gate is closed. Do not change
+   these until measurement is complete.
 
-10. Turn on the amplifier. Because the gain nodes are at deep attenuation and
+10. Turn on the amplifier. Because every gain node is at Mult 0 with the gate closed (D-063) and
     no audio application is running, the speakers are silent. This is the safe
     moment to power the amp.
 
@@ -267,7 +266,9 @@ reports only the static filter-generation checks from 4e.
 
 26. Go to the **Dashboard** tab. The level meters and spectrum analyzer are
     now live. Start your audio application:
-    - DJ mode: Launch Mixxx via `pw-jack mixxx` (or the launch script)
+    - DJ mode: on the Pi 5, Mixxx starts by itself after boot, full-screen
+      (US-183; see `nixos-upgrade.md` Section 8.8). On the Pi 4: launch Mixxx
+      via `pw-jack mixxx` (or the launch script).
     - Live mode: Launch Reaper
 
 27. Play a familiar test track at low volume. Watch the Dashboard:

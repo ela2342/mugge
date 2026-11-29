@@ -515,3 +515,39 @@ before, to confirm that the Pi really booted again.
   installer-hop pin was most likely not in effect for nixos-anywhere's own
   connections. This affects only the throwaway installer hop and is on the
   backlog.
+
+### 8.8 Mixxx autostart (US-183)
+
+After a plain boot, greetd starts labwc, and labwc's autostart starts the user unit `mixxx`
+(`nix/nixos/dj-autostart.nix`). Mixxx comes up full-screen with no dialog. GraphManager is
+already in DJ mode at quantum 256 (D-108) and links Mixxx into the convolver by its dj table.
+The gate stays closed and every gain stays at 0 until the owner opens the gate.
+
+- **Which Mixxx.** By default the Pi 5 runs Mixxx main with its native PipeWire backend
+  (`mugge.dj.autostart.mixxx.nativePipewire`, D-080), started with
+  `--developer --log-level warning` (F-584, gig-blocking; see safety.md, Pi 5 Platform
+  Status). Mixxx main is a development build. The fallback is `nativePipewire = false`:
+  Mixxx 2.5 under `pw-jack`, linked by the same dj table.
+- **Managed settings.** Before every Mixxx start, `mixxx-preseed` replaces `soundconfig.xml`,
+  sets the keys listed in `configs/mixxx/mixxx-managed.cfg` (full-screen, library rescan off,
+  the Hercules DJControl Mix Ultra mapping) and creates the library database only if it is
+  absent. Hand edits to those managed keys are overwritten at the next start; every other
+  Mixxx preference is kept. No level, gain, volume, EQ or crossfader key is managed (AE).
+- **Library database.** Mixxx main migrates `~/.mixxx/mixxxdb.sqlite` to a newer schema that
+  Mixxx 2.5.3 cannot read. Before going back to a Mixxx 2.5 generation, move that file (and
+  its `-wal`/`-shm` files) aside; Mixxx 2.5 then starts on a fresh database (rollback to #88,
+  2026-11-29).
+- **Restarts.** Restart Mixxx with `systemctl --user restart mixxx`. After 3 starts within
+  120 s the unit stays failed (crash-loop guard); find the cause before you reset it. The
+  unit is bound to PipeWire: `systemctl --user restart pipewire` restarts Mixxx too, and if
+  PipeWire crashes, Mixxx stays stopped until it is started again. The level and PCM bridges
+  and signal-gen are bound to PipeWire in the same way (F-587), so they come back with it.
+  A lost PipeWire connection while PipeWire keeps running is not recovered (F-592).
+- **Known issue F-595.** On main `b58e1368` (2026-11-29) Mixxx main hung at start (splash
+  screen, the links never finished connecting); a Mixxx-only restart did not recover it.
+  Until it is fixed, a test generation proves Mixxx's start before it becomes the default.
+- Safety (AE): the D-063 gate and the ±1.0 clamp do NOT protect a direct Mixxx -> USBStreamer link; such a link would bypass every gain node. With Mixxx on native PipeWire (D-080), three things prevent it: Mixxx makes no links of its own ([App] pipewire_patchbay_sync = 1, a pinned managed key, drift-tested); its node is set node.autoconnect = false by the 85-mugge-mixxx-never-driver client rule, so the PipeWire client library does not auto-link it; and WirePlumber links nothing (F-551), with the null sink, not the USBStreamer, as the default sink. GraphManager's stray-link removal only mitigates (it removes such a link, with an unmeasured delay). The JACK policy jack.self-connect-mode = ignore-external (F-318) still covers any JACK client, including the Mixxx 2.5 + pw-jack fallback. The gig-blocking item F-545 / US-175 remains open.
+- **Before the first Open Gate (AE advice, F-541).** Mixxx can import the Hercules
+  controller's hardware fader and knob positions when it starts, so the first Open Gate can
+  be louder than expected. The AE advises: master, both channel faders and the headphone
+  knob at minimum, the crossfader at centre, and the EQ and gain knobs at 12 o'clock.
