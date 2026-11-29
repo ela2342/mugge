@@ -6,15 +6,15 @@ worst current state (most serious first):
     peak      1  the backstop caught a peak (red "L PEAK 2"), until cleared
     missing   2  the limiter is missing (red "L ✕"); GM keeps the gate closed
     mismatch  3  the limiter does not match the profile or filters (red "L ≠")
-    failsafe  5b a fail-safe ceiling is in use (amber "↓" on all four)
+    failsafe  5b a fail-safe ceiling is in use (amber "L ↓" on all four)
     normal    6  grey "L"
     unknown   7  grey "L ?": the limiter state can't be read
 
 State 4 (gate refused for another reason) leaves the chips as they are; the
-Config refusal line shows GM's reason. State 5 (limiter acting, dB taken
-off) has no source: PipeWire 1.6.2 does not list the LSP gain-reduction
-output controls in the convolver's Props (#93 Pi check), so it is not
-shown (open question to the Architect/AE).
+Config refusal line shows GM's reason. State 5 (limiter acting) and the
+Dashboard gain-reduction bars are not built (owner: "Hide until PW
+upgrade"): PipeWire 1.6.2 does not list the LSP gain-reduction output
+controls in the convolver's Props (#93 Pi check).
 
 Sources:
     - GM ``get_state.limiter`` (limiter_guard::status_json): the record's
@@ -60,9 +60,12 @@ WORDS = {
                 "{what}.",
     "failsafe": "Safe but quieter: every speaker is limited to the level of "
                 "the most fragile one until the data is fixed.",
-    "normal": "Limiter ready, not acting.",
+    "normal": "Limiter ready.",  # UX 9d38c226 (a)
     "unknown": "Limiter state can't be read.",
 }
+# UX 9d38c226 (c), verbatim: the stereo mains instance limits both.
+MAINS_MISSING = ("Gate not opened: the mains limiter (Left and Right) is missing, "
+                 "so Left and Right are not protected.")
 WHAT_PROFILE = "the speaker profile"
 WHAT_FILTERS = "the loaded filters"
 
@@ -151,13 +154,12 @@ def chips(gm_limiter: dict | None, detector: BackstopDetector | None) -> dict:
             state, what = "failsafe", None
         else:
             state, what = "normal", None
-        out[chip] = {
-            "state": state,
-            "count": count,
-            "words": WORDS[state].format(name=name, count=count,
-                                         times="time" if count == 1 else "times",
-                                         what=what),
-        }
+        words = WORDS[state].format(name=name, count=count,
+                                    times="time" if count == 1 else "times",
+                                    what=what)
+        if state == "missing" and fault[1] == {"L", "R"}:
+            words = MAINS_MISSING
+        out[chip] = {"state": state, "count": count, "words": words}
     return {"chips": out}
 
 
@@ -169,6 +171,8 @@ def refusal_message(reason: str) -> tuple[str, str] | None:
     state, which, what = fault
     names = [CHIPS[c][3] for c in CHIPS if c in which]
     name = " and ".join(names) if len(names) <= 2 else "every speaker"
+    if state == "missing" and which == {"L", "R"}:
+        return "limiter_missing", MAINS_MISSING
     if state == "missing":
         verb = "is" if len(names) == 1 else "are"
         text = (f"Gate not opened: the {name} limiter is missing, so {name} "

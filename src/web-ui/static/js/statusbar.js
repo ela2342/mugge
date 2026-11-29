@@ -432,7 +432,7 @@
             case "peak": return chip + " PEAK " + c.count;
             case "missing": return chip + " \u2715";
             case "mismatch": return chip + " \u2260";
-            case "failsafe": return "\u2193";
+            case "failsafe": return chip + " \u2193";  // UX 9d38c226 (b)
             case "normal": return chip;
             default: return chip + " ?";
         }

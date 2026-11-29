@@ -105,7 +105,7 @@ class TestLimiterChips:
         for chip in li.CHIPS:
             expect(_chip(pg, chip)).to_have_text(chip, timeout=UI_TIMEOUT_MS)
             expect(_chip(pg, chip)).to_have_class(GREY)
-        expect(_chip(pg, "L")).to_have_attribute("title", "Limiter ready, not acting.")
+        expect(_chip(pg, "L")).to_have_attribute("title", "Limiter ready.")
 
     def test_missing_and_mismatch(self, open_page):
         pg = open_page(section(ok=False, reason="limiter missing: limiter_mains (x)"))
@@ -114,7 +114,8 @@ class TestLimiterChips:
             expect(_chip(pg, chip)).to_have_class(RED)
         expect(_chip(pg, "S1")).to_have_text("S1")
         expect(_chip(pg, "R")).to_have_attribute(
-            "title", "Gate not opened: the Right limiter is missing, so Right is not protected.")
+            "title", "Gate not opened: the mains limiter (Left and Right) is missing, "
+                     "so Left and Right are not protected.")
         _set(pg, section(ok=False, reason="limiter mismatch: limiter_sub1 th 1 vs record 0.18"))
         expect(_chip(pg, "S1")).to_have_text("S1 ≠", timeout=UI_TIMEOUT_MS)
         expect(_chip(pg, "S1")).to_have_class(RED)
@@ -123,7 +124,7 @@ class TestLimiterChips:
     def test_failsafe_amber_on_all_four(self, open_page):
         pg = open_page(section(failsafe=True))
         for chip in li.CHIPS:
-            expect(_chip(pg, chip)).to_have_text("↓", timeout=UI_TIMEOUT_MS)
+            expect(_chip(pg, chip)).to_have_text(f"{chip} ↓", timeout=UI_TIMEOUT_MS)
             expect(_chip(pg, chip)).to_have_class(AMBER)
 
     def test_peak_click_clears(self, open_page):
