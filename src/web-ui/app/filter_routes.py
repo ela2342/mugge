@@ -34,6 +34,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 
 from . import gain_guard
+from .names import check_profile_name
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +100,12 @@ class FilterGenerateRequest(BaseModel):
     n_taps: int = DEFAULT_N_TAPS
     sample_rate: int = DEFAULT_SAMPLE_RATE
     generate_pw_conf: bool = True
+
+    @field_validator("profile")
+    @classmethod
+    def validate_profile(cls, v):
+        # F-596: the name is joined into filesystem paths.
+        return check_profile_name(v)
 
     @field_validator("mode")
     @classmethod
