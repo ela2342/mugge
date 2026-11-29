@@ -28,8 +28,11 @@ def test_activate_shows_the_restart_prompt(page):
     btn = page.locator("#spk-activate-btn")
     expect(btn).to_be_visible(timeout=UI_TIMEOUT_MS)
     btn.click()
-    expect(page.locator("#spk-detail-status")).to_have_text(re.compile(r"^Activated: P$"),
-                                                             timeout=UI_TIMEOUT_MS)
+    status = page.locator("#spk-detail-status")
+    expect(status).to_have_text(       # UX F1 (#99), verbatim
+        "Stored P as g9. It takes effect after the audio engine restart (see Filters "
+        "below). The gate is closed.", timeout=UI_TIMEOUT_MS)
+    expect(status).to_have_class(re.compile(r"\bc-warning\b"))
     section = page.locator("#fir-reload-section")
     expect(section).not_to_have_class(re.compile(r"\bhidden\b"), timeout=UI_TIMEOUT_MS)
     expect(section).to_contain_text("Amps off? New filters take effect when the audio engine restarts.")

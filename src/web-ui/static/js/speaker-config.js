@@ -1062,7 +1062,10 @@
                             // F-348: a new filter generation; it takes effect at the
                             // audio-engine restart (team-lead default: the existing
                             // Filters "Amps off? + restart" prompt, shown below).
-                            setDetailStatus("Activated: " + (resp.body.display_name || name), "c-safe");
+                            // UX F1 (#99): not active until the restart, so amber.
+                            setDetailStatus("Stored " + (resp.body.display_name || name) + " as " +
+                                resp.body.generation + ". It takes effect after the audio engine " +
+                                "restart (see Filters below). The gate is closed.", "c-warning");
                             document.dispatchEvent(new CustomEvent("pi-audio-gains-changed"));
                             document.dispatchEvent(new CustomEvent("pi-audio-filters-changed",
                                 { detail: { generation: resp.body.generation } }));

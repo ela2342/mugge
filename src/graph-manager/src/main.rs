@@ -112,6 +112,14 @@ struct Args {
     #[arg(long)]
     coeffs_loaded: Option<String>,
 
+    /// DEV STACKS ONLY (F-348, AE N1): allow open_gate without a limiter
+    /// record and coefficient store. Without this flag a GM started without
+    /// them refuses every open_gate. The Pi never passes it (graph-manager.nix
+    /// always passes --limiter-record + --coeffs-*; board-guard asserts both
+    /// and the absence of this flag).
+    #[arg(long)]
+    no_limiter_guard: bool,
+
     /// Write the actual bound port to this file after binding.
     /// Used by orchestration scripts when --listen uses port 0.
     #[arg(long)]
@@ -1097,6 +1105,35 @@ const PW_DUMP_TIMEOUT_OPEN_GATE: std::time::Duration = std::time::Duration::from
 #[cfg(feature = "pipewire-backend")]
 const PW_DUMP_TIMEOUT_GAIN_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// F-348 (AE N1): a GM without the limiter record or the coefficient store
+/// refuses open_gate (an Err record) unless `no_limiter_guard` (dev stacks).
+fn guard_config(
+    record: Option<Result<limiter_guard::LimiterRecord, String>>,
+    have_coeffs: bool,
+    no_limiter_guard: bool,
+) -> Option<Result<limiter_guard::LimiterRecord, String>> {
+    if no_limiter_guard {
+        if record.is_none() || !have_coeffs {
+            log::warn!("--no-limiter-guard: open_gate without the full limiter guard (DEV ONLY)");
+        }
+        return record;
+    }
+    let missing = match (&record, have_coeffs) {
+        (None, _) => Some("no --limiter-record"),
+        (Some(_), false) => Some("no --coeffs-dir/--coeffs-loaded"),
+        _ => None,
+    };
+    match missing {
+        Some(m) => {
+            let e = format!("{}: the limiter guard is not configured, open_gate refused \
+                             (--no-limiter-guard is for dev stacks only)", m);
+            log::error!("{}", e);
+            Some(Err(e))
+        }
+        None => record,
+    }
+}
+
 /// The limiter guard on one pw-dump (limiter r4 §4 + F-581 G1/G2): Ok when
 /// GM has no record (no guard configured). The first problem otherwise.
 #[cfg(feature = "pipewire-backend")]
@@ -1737,9 +1774,6 @@ fn main() {
         }
         r
     });
-    if limiter_record.is_none() {
-        log::warn!("No --limiter-record: the limiter gate guard is off");
-    }
     let coeffs = match (args.coeffs_dir.as_deref(), args.coeffs_loaded.as_deref()) {
         (Some(d), Some(m)) => {
             info!("Limiter guard filters: {} (loaded marker {})", d, m);
@@ -1751,6 +1785,10 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // F-348 (AE N1): the open_gate path without a record or store is a dev
+    // path only. Without --no-limiter-guard it is unreachable: the missing
+    // piece becomes an unreadable record, so every open_gate is refused.
+    let limiter_record = guard_config(limiter_record, coeffs.is_some(), args.no_limiter_guard);
 
     run_pipewire(initial_mode, speaker_layout, mixxx_ports, limiter_record, coeffs, cmd_rx, event_tx, shutdown);
 
@@ -1802,6 +1840,20 @@ mod tests {
             "the gain check, the open_gate guard, the gate-zero read-back, zero_every_gain's \
              discovery (F-348 add-2) and the open_gate read-back (F-348 e), each with a timeout");
         assert!(m > q_fn, "pw-metadata spawn lives in set_quantum_for_mode");
+    }
+
+    #[test]
+    fn without_record_or_store_open_gate_is_refused_unless_dev_flag() {
+        let rec = || Some(limiter_guard::LimiterRecord::parse(
+            include_str!("../tests/fixtures/limiter-record.json")));
+        // The Pi: record + store -> the record as is.
+        assert!(matches!(guard_config(rec(), true, false), Some(Ok(_))));
+        // No record, or a record without the store: an Err record (refused).
+        assert!(guard_config(None, true, false).unwrap().unwrap_err().starts_with("no --limiter-record"));
+        assert!(guard_config(rec(), false, false).unwrap().unwrap_err().starts_with("no --coeffs-dir"));
+        // Dev stacks only: the flag keeps the old behaviour.
+        assert!(guard_config(None, false, true).is_none());
+        assert!(matches!(guard_config(rec(), false, true), Some(Ok(_))));
     }
 
     #[test]
