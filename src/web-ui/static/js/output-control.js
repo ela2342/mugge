@@ -75,6 +75,12 @@
     };
     // A failed MUTE here: the button stays MUTE until a reading says closed.
     var localFailed = false;
+    // After this tab's own Apply, a /ws/system reading taken just before GM
+    // opened the gate (GM is polled ~0.5 s) must not show MUTED while the
+    // outputs play: for this long a "closed" reading still shows MUTE (the
+    // safe direction: a press then mutes). A later frame corrects it.
+    var OWN_APPLY_HOLD_MS = 1500;
+    var holdOpenUntil = 0;
     var lastKind = null;
     var dialog = null;
 
@@ -113,6 +119,7 @@
     // -- MUTE (always acts, whatever the screen shows; AE) --
 
     function mute() {
+        holdOpenUntil = 0;
         var ctl = new AbortController();
         var timer = setTimeout(function () { ctl.abort(); }, MUTE_TIMEOUT_MS);
         return fetch("/api/v1/audio/mute", { method: "POST", signal: ctl.signal })
@@ -318,6 +325,7 @@
                 d.busy = false;
                 if (data && data.ok) {
                     sys.state = "open";
+                    holdOpenUntil = Date.now() + OWN_APPLY_HOLD_MS;
                     localFailed = false;
                     notify();
                     gainsChanged();
@@ -374,6 +382,7 @@
                 if (!data.stale && st === "closed" && gate.mute_unverified !== true) {
                     localFailed = false;
                 }
+                if (st === "closed" && Date.now() < holdOpenUntil) st = "open";
                 sys.state = st;
                 sys.muting = gate.mute_in_progress === true;
                 sys.unverified = gate.mute_unverified === true;
