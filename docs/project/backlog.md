@@ -42,6 +42,13 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- PI STATE 2026-11-29 (v382; supersedes "The Pi is down after crash 2"
+  in the line below): back on the default #88 (9v245cbq) after the
+  owner's power cycle; safe: gate closed, 16/16 gains 0, all units
+  active, USBStreamer clock valid, 69.4 C. Crash 2 = F-593 (a cable
+  touch: xhci glitch + Ethernet link down; not power). Owner hardware
+  advice: check / replace the Ethernet and USBStreamer USB cables at
+  the Pi, with strain relief.
 - MERGED 2026-11-29 (v381): #92 (1c-native: native-PW Mixxx main,
   q256) is in main as b58e1368. The Pi still boots #88 (9v245cbq) by
   default; a deploy of main is not yet scheduled. The Pi is down after
@@ -3753,6 +3760,29 @@ priority!"
     F-582; the profile-activation owner question; the AC13 restatement
     at q256 (PO, D-108); the per-coil idea (owner). The amps-on state
     (header) applies. Others as in v380.
+  - v381 PUSHED (CM): 898a3234e1751184d2041b789d29dc9bd8afab66. v382
+    bases on it and consumes PM addendum 191
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v382-add191-20261129.txt,
+    sha256
+    6a3620d653981a80c271731c53332bdd77567a334943d123d894945e8f21243f).
+    Built at MILESTONE: the crash 2 Pi readings.
+  - PI RESULT, CRASH 2 READS (worker-5, runs/wsa-1c-dev-crash2/, SUMS
+    816c675e; grant ended): NOT a crash, NOT power. On the owner's
+    cable touch (about 00:06Z): xhci bus 1 (USBStreamer + Hercules)
+    "Frame ID ... beyond range" x3 -> Mixxx "no transport" -> +62 ms
+    Ethernet "Link is Down" (DHCP lost); the Pi ran on, unreachable,
+    until the owner's power cycle. No undervoltage, over-current, USB
+    disconnect or panic; the APC mini was absent. Filed as F-593.
+    After the power cycle: the default #88 (9v245cbq) up; gate closed,
+    16/16 = 0, all units active, USBStreamer clock valid, 69.4 C; 8080
+    200; 443 not on #88 (D-098 not in #88).
+  - OPEN TRACKING (v382; supersedes v381's line): F-593 (owner cables;
+    the Ethernet no-recovery question); the DISK STOP (owner); the
+    next WS-A PR (ws/A-1c-filters + ws/A-2-f587-units); a deploy of
+    main to the Pi (not scheduled); F-582; the profile-activation
+    owner question; the AC13 restatement at q256 (PO, D-108); the
+    per-coil idea (owner). The amps-on state (header) applies. Others
+    as in v381.
 
 ## Reserved IDs
 
@@ -4036,6 +4066,8 @@ filed in this version): F-593, US-184, D-109, T66.
 Next free (v380; supersedes the line above; D-108 re-assigned to the
 single quantum, D-109 to the limiter resume): F-593, US-184, D-110,
 T66.
+Next free (v382; supersedes the line above; F-593 filed in this
+version): F-594, US-184, D-110, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -5372,6 +5404,23 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-593** P1, gig-relevant (Architect + AE; owner hardware action):
+  a CABLE TOUCH during play (crash 2, about 00:06Z 2026-11-29) hit USB
+  and Ethernet together: xhci bus 1 (USBStreamer + Hercules) "Frame ID
+  ... beyond range" x3 -> Mixxx "no transport" -> +62 ms Ethernet
+  "Link is Down" (DHCP lost); the Pi kept running but was unreachable
+  until a power cycle. NOT power: no undervoltage, over-current, USB
+  disconnect or panic; the APC mini was absent. Evidence: worker-5
+  runs/wsa-1c-dev-crash2/ (SUMS 816c675e). OPEN: why the Ethernet link
+  does not come back without a power cycle (the same symptom as the P2
+  "Pi 5 eth0 NO-CARRIER ... 2026-10-24" item; its EEE hypothesis is
+  unverified). Owner hardware advice (D-100): check / replace the
+  Ethernet and USBStreamer USB cables at the Pi, with strain relief.
+  For this event, F-576's APC-trigger theory is weaker and F-575
+  (power) is not indicated. Dup check: none of F-373 / F-575 / F-576 /
+  the eth0 item records a cable-touch event. Related: F-373, F-575,
+  F-576, F-587.
 
 - **F-580 + F-583 CLOSED (v381):** F-580 RESOLVED by #92's green
   PR-event run 46203500433 (QE C1); F-583 fixed in #92 (merged
