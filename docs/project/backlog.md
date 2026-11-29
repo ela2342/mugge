@@ -4529,6 +4529,30 @@ priority!"
     venue-profile refusal; F-602 upstream (worker-6 drafting); F-612;
     the F-595 cold series. The amps-on state (header) applies. Others
     as in v391.
+  - v392 PUSHED (CM): 65925761654e9a739f91aa8db17a05f82e92dc48. v393
+    bases on it and consumes PM addendum 202
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v393-add202-20261129.txt,
+    sha256
+    f08a3cfb0931ff2305e8f2dde0d4228a28b1f9af0dcd992a3e00fbdfc2cc682a).
+    Built to ALIGN a safety-test priority with the QE's ruling
+    (team-lead + the CM).
+  - F-612 RE-RATED HIGH by the QE (supersedes v392's "P2"):
+    test_gate_api_confirms_closed's `except Exception:` WRAPS THE
+    ASSERT, so a D-063 safety failure (the gate open at boot) would
+    show as a SKIP; and its endpoint (/api/v1/venue/gate/status) seems
+    NOT TO EXIST, so the test can never run. In WS-A PART 3 as item G
+    (worker-10): query the real gate state; no try / except around the
+    assert; a missing endpoint = FAIL.
+  - F-613 FILED (P1, the QE's broad-except audit): every `except
+    Exception: ... pytest.skip(...)` in tests/e2e and
+    tests/service-integration at main 35719367 checked for the same
+    assert-swallowing pattern; output a list file + sha (test, line,
+    swallows-an-assert y / n, fix proposal). WHO / WHEN (PM call): the
+    QE, now, in parallel (read-only). Small fixes ride with WS-A part
+    3 (after the CM confirms scope); larger ones get their own items.
+  - OPEN TRACKING (v393; supersedes v392's line): as v392, plus F-612
+    (part 3 item G) and F-613 (the QE audit). The amps-on state
+    (header) applies. Others as in v392.
 
 ## Reserved IDs
 
@@ -4826,6 +4850,8 @@ Next free (v391; supersedes the line above; F-605 to F-611, US-184 and
 D-110 to D-116 filed in this version): F-612, US-185, D-117, T66.
 Next free (v392; supersedes the line above; F-612 and D-117 to D-120
 filed in this version): F-613, US-185, D-121, T66.
+Next free (v393; supersedes the line above; F-613 filed in this
+version): F-614, US-185, D-121, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -6162,6 +6188,26 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-612** HIGH (QE; WS-A part 3 item G, worker-10; supersedes the P2
+  entry under P2):
+  test_gate_closed_e2e.py::TestGateStartsClosed::test_gate_api_confirms_closed
+  SKIPS with "Gate status API not available" (l.137): its `except
+  Exception:` wraps the assert, so a D-063 failure (the gate open at
+  boot) would read as SKIP, and the endpoint
+  (/api/v1/venue/gate/status) seems not to exist. Fix: query the real
+  gate state; the assert outside any try; a missing endpoint = FAIL.
+  Related: F-606, F-613, D-063.
+
+- **F-613** P1 (QE owner; read-only audit; now): every `except
+  Exception: ... pytest.skip(...)` in tests/e2e and
+  tests/service-integration at main 35719367 checked for the
+  assert-swallowing pattern (an assert or safety check inside the try,
+  so a real failure reads as SKIP). Output: a list file + sha (test,
+  line, swallows-an-assert y / n, fix proposal). Small fixes ride with
+  WS-A part 3; larger ones get their own items. Dup check: F-362 is
+  the ImportError module-skip pattern (different); F-606 / F-612 are
+  single tests. Related: F-362, F-606, F-612.
 
 - **F-348 UPDATE (v392; D-117):** now a FIX TO BUILD and GIG-BLOCKING:
   Activate profile adds a SECOND chain with the same node names (no
