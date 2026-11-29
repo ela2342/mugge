@@ -42,6 +42,13 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- PI STATE 2026-11-29 morning (v387; supersedes the v386 Pi-state line
+  below): DEFAULT 1b, boot 9996d8ed (one announced reboot overnight),
+  checked CLEAN at 182 s and 302 s uptime (SUMS faa94b9f). After a
+  boot, the team's ready check (all speaker links active, errors flat;
+  2-5 min tonight) gates the pre-amps-on checks; the passive chain
+  (F-587, fixed in #93) can settle slowly. #94 (the patched native
+  Mixxx) has 7/7; #93 follows it. Owner morning summary r5 (fc77921f).
 - PI STATE 2026-11-29 morning (v386; supersedes the v385 Pi-state line
   below): the DEFAULT stays 1b (lxfvf6k4, Mixxx 2.5). The patched
   native Mixxx (9jhxl5ym, head 26f53b02) passed TB5: 5 of 5 CLEAN (5
@@ -4076,6 +4083,92 @@ priority!"
     the Pi check; WS-A part 3; the cold series for F-595
     (owner-gated); F-599 (CM + QE); F-593 cables; F-594; F-582. The
     amps-on state (header) applies. Others as in v385.
+  - v386 PUSHED (CM): 33fc502740ad0964c29d0e16947a95594ad2a034. v387
+    bases on it and consumes PM addendum 196
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v387-add196-20261129.txt,
+    sha256
+    5cac39849d49de8c0221ccaade88f66ff1ec9bc4502f8a9c79089dbd95a8ffb5).
+    Built at MILESTONE: the 1b reboot result (a Pi result) + #94 at
+    7/7.
+  - #94 OPEN (ws/A-mixxx-f595-patch 26f53b02, base main b58e1368):
+    F-595 + F-584; bundle pr94-review-26f53b02 (078e45b8). 7/7 APPROVE
+    at 26f53b02 (all posted): Architect (cites 459ba8b5), SecSpec
+    5fe59596, UX 1872427d, AE 665c6f42, QE 8635f3cc, TW 0c326535, AD
+    f90377b9. MERGE GATE: (C1) the PR-event CI green by name incl.
+    mixxx-preseed; (C2, QE) 5 mixxx.service-only restarts on ONE boot
+    of 9jhxl5ym (amps off), each with the lswt window + GL fd + no
+    hang + GM links + 0 Mixxx -> USBStreamer within 60 s; these COUNT
+    as acceptance (the restart reproduced F-595 on main); TB5 counts
+    for the boot path. Merging does NOT change the Pi default. MERGE
+    ORDER: #94 first, #93 second (#93 takes main incl. #94; its Pi
+    check runs on that build; the TW's F-584 / F-595 docs go on #93
+    then). QE: TB5 "5 of 5 clean (5 warm tryboots, 0 cold)" STANDS;
+    cold and default (flag 0) boots unproven. AD N2 / AE: F-595 stays
+    OPEN; this Mixxx is NOT gig-ready until a COLD series on the
+    default boot passes; before the owner plays it on the PA, the AE's
+    P1-P9 on that boot.
+  - FACTS (D-100; team-lead wording): AD #94 N1: "Turning on 'force
+    buffer size' or 'force sample rate' in Mixxx's preferences can
+    bring the startup freeze back until the next boot, when the
+    managed settings reset them." (also in F-598). F-602 SCOPE: DRAFT
+    the Mixxx upstream report + patch only; filing = OWNER DECISION
+    (it publishes under the owner's name / account).
+  - F-549 OPEN OBSERVATION (AE; worker-5
+    runs/mixxx-f595-tb5/00/NOTE-usbstreamer-err-per-boot.txt): the
+    USBStreamer driver ERR 1 on 4 of 5 TB5 boots, before the first
+    read, then flat; Mixxx ERR 0; not an audio-safety finding (gate
+    closed, gains 0); not gig-blocking. Placement: the Architect
+    wanted its own item; the PM follows the AE (the audio owner; CM
+    agrees); its own ID if the next Pi run's journal timestamps show
+    it at a node join (then a click with the gate open). AC13
+    (Architect): ERR is counted in-window after settling (ebed9a84
+    Section 4 D1).
+  - 1b BOOT 132f1849: first read as a STALL (Architect r1 e5b03062 +
+    addendum-1 f95954d6, AE co-sign 68eb7be0; worker-5 end/ SUMS
+    b08048bf), then REVISED by the Architect: a SLOW START-UP SETTLE
+    (completed between 97 s and 288 s; the read-only tell
+    CM-OBS-.89-1B-STALL-TELL e6fc0644, runs/1b-stall-tell/ SUMS
+    c9ccbef0, CLEAN at 288 s and 361 s: all 24 speaker-path links
+    active, Format present, all R, ERR 0). The tell: all convolver-out
+    -> USBStreamer and Mixxx -> convolver links active; convolver /
+    convolver-out R under the USBStreamer; ERR flat over 30 s.
+    pcm-bridge-capture's own pw-top row = an async follower in the
+    USBStreamer group (driver-id 33), not a second driver (D-087
+    holds).
+  - 1b REBOOT (team-lead; CM-CHG-.89-1B-REBOOT-TELL 5a21ef5e; the void
+    crossed, one reboot done): boot
+    9996d8ed-dc49-4128-9816-5d71a021fa49; tell PASS at uptime 182 s
+    (+30 s) and 302 s (+30 s): all 16 speaker-path links active
+    (convolver-out -> USBStreamer 8, Mixxx -> convolver 8); the chain
+    R on driver 33 with a Format; speaker-path ERR 0 -> 0;
+    pcm-bridge-capture ERR 121 flat (a follower); gate closed; 16/16 =
+    0; the Mixxx 2.5 UI; no failed units; 443 / 8080 at +61 s.
+    Evidence runs/1b-reboot-tell/boot1/ (SUMS faa94b9f). Stopped per
+    the grant; lock released; config.txt untouched.
+  - OWNER WORDING (AE; the Architect agrees: the check, not the clock,
+    is the gate): "After the Pi boots, wait until the team's ready
+    check passes (all speaker links active, errors flat; it took about
+    2-5 minutes tonight). Only then the pre-amps-on checks, and amps
+    on only if both pass. If the ready check still fails after 5
+    minutes: amps off, one plain reboot, check again." P1-P9 stand.
+    The TEAM does NOT open the gate (a gain increase, owner-only;
+    D-063, D-078); the team's readiness check = links, format and
+    errors with the gate CLOSED; the owner's own line: "When you open
+    the gate and play with the amps still off, the output meters
+    should move; if they don't, keep the amps off and tell us."
+  - MORNING SUMMARY: r5
+    live/project-manager/owner-morning-summary-20261129-r5.md
+    (fc77921f3f2e316d9080e622dde7e32fd486cf23fc917bc084459fb129f94e6b)
+    is FINAL; r3 b83dae19 and r4 17aaf2c3 VOID. Top line: "1b boot
+    checked clean at 01:32Z (02:32 CET), after one planned reboot
+    overnight."
+  - OPEN TRACKING (v387; supersedes v386's line): the owner's morning
+    decisions (summary r5); #94 merge (C1 CI, C2 restarts); then #93
+    (CI + the Pi check); WS-A part 3 (worker-10); the F-595 cold
+    series (owner-gated); F-587 understanding (AE: why the links
+    churn; settling after a mid-gig PW restart); F-599 (CM + QE);
+    F-601; F-603; F-593 cables. The amps-on state (header) applies.
+    Others as in v386.
 
 ## Reserved IDs
 
@@ -4365,6 +4458,8 @@ Next free (v383; supersedes the line above; F-594 and F-595 filed in
 this version): F-596, US-184, D-110, T66.
 Next free (v386; supersedes the line above; F-596 to F-600 filed in
 this version): F-601, US-184, D-110, T66.
+Next free (v387; supersedes the line above; F-601 to F-603 filed in
+this version): F-604, US-184, D-110, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -5701,6 +5796,16 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-587 UPDATE (v387):** the passive chain also delays START-UP: on
+  1b, time-to-all-active was > 100 s on boot 132f1849 (settled between
+  97 s and 288 s; first misread as a stall), <= 182 s on boot
+  9996d8ed, and 82 s on the 00:43 boot; #93 removes it, and #93's
+  cold-boot acceptance records time-to-all-active. AE (not
+  gig-blocking, but must be understood before a gig): why the links
+  churn, and whether the same settling follows a PW restart mid-gig.
+  Owner wording: wait for the team's ready check after a boot (see the
+  changelog).
 
 - **F-595 UPDATE (v384; supersedes "candidate" and the "unproven"
   hypotheses in the entry below):** GIG-BLOCKING (AE). Cause
@@ -18794,6 +18899,28 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-601** P3 (QE; kit tooling): the Mixxx test kit's classifier
+  needs UI-gate fixtures before its next use: lswt window = 0 ->
+  UI-HANG; gl = 0 -> FAIL (after the r3a classifier bug 4c995fcd;
+  fixture proof 3eb311dd). Dup check: no backlog hit. Related: F-595,
+  F-599.
+
+- **F-602** P3 (worker-6 + Architect): DRAFT the Mixxx upstream report
+  for the F-595 startup deadlock (native PW backend:
+  pw_filter_update_properties called from the RT callback under the
+  main-loop lock when the Mixxx buffer differs from the graph quantum;
+  fae4009a pipewireenumerator.cpp; the AD's fix direction: do the
+  update off the RT thread) with mugge's patch (#94, 26f53b02). FILING
+  upstream = OWNER DECISION (it publishes under the owner's name /
+  account). Dup check: no backlog hit. Related: F-595, F-584, D-080.
+
+- **F-603** P3 (QE): track the scoped libsecret doCheck = false in the
+  Mixxx build (#94; the flaky test-collection D-Bus NoReply SIGTRAP;
+  cache.nixos.org lacks an aarch64 libsecret 0.21.7). Remove it when
+  the upstream test is fixed or the cache gains the build. Dup check:
+  recorded before only as the kept fallback 787b2717. Related: F-583,
+  F-595.
 
 - **F-596** P3 LOW (SecSpec 827f395b): POST /filters/generate joins
   the profile name into filesystem paths. FIX (WS-A part 3,
