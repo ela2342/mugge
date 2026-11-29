@@ -463,8 +463,9 @@ let
           (builtins.attrNames limChains); }
     { name = "GM gets the shipped limiter record (the gate guard)"; ok =
         lib.hasInfix (noCtx " --limiter-record ${../../configs/pipewire/limiter-record.json}") (noCtx gm); }
-    { name = "PipeWire LV2_PATH has the LSP plugins"; ok =
-        lib.hasInfix "-lsp-plugins-" lv2 && lib.hasSuffix "/lib/lv2" lv2; }
+    { name = "PipeWire gets the LSP plugins (extraLv2Packages -> LV2_PATH)"; ok =
+        builtins.any (p: (p.pname or "") == "lsp-plugins") c.services.pipewire.extraLv2Packages
+        && lib.hasSuffix "/lib/lv2" lv2; }
   ];
 
   # F-587 (Arch r2): the convolver output is not passive; the speaker path
