@@ -300,69 +300,84 @@
 
     function buildInternalColumn(internal, parentX, parentY, parentW) {
         // internal = {nodes, links, inputs, outputs}
-        // Build two sub-columns within the DSP column:
-        //   convolver nodes (left) and gain nodes (right)
+        // Sub-columns within the DSP column, in signal order:
+        //   convolvers -> gains -> limiters (lv2) -> backstop clamps
+        // (F-597, limiter r4). Older confs: convolvers -> clamps -> gains
+        // (US-183) or convolvers -> gains.
         var convolvers = [];
         var gains = [];
-        var clamps = [];   // US-183 (AE e3fd355e 4): conv -> clamp -> gain on the speaker channels
-        var nodesByName = {};
+        var clamps = [];
+        var limiters = [];
 
         for (var i = 0; i < internal.nodes.length; i++) {
             var n = internal.nodes[i];
-            nodesByName[n.name] = n;
             if (n.label === "convolver") {
                 convolvers.push(n);
             } else if (n.label === "linear") {
                 gains.push(n);
             } else if (n.label === "clamp") {
                 clamps.push(n);
+            } else if (n.type === "lv2") {
+                limiters.push(n);
             }
         }
 
-        // Layout: convolvers left, clamps (US-183) middle, gains right. With
-        // clamps present the three sub-columns are narrow and wider apart.
+        var hasLimiters = limiters.length > 0;
         var hasClamps = clamps.length > 0;
-        var subColGap = hasClamps ? 130 : 160;
-        var convX = hasClamps ? parentX - subColGap : parentX - subColGap / 2;
-        var clampX = parentX;
-        var gainX = hasClamps ? parentX + subColGap : parentX + subColGap / 2;
+        var narrow = hasClamps || hasLimiters;
+        var convX, gainX, limX, clampX;
+        if (hasLimiters) {
+            var gap4 = NODE_W_NARROW + 16;   // 4 narrow columns, no overlap
+            convX = parentX - 1.5 * gap4;
+            gainX = parentX - 0.5 * gap4;
+            limX = parentX + 0.5 * gap4;
+            clampX = parentX + 1.5 * gap4;
+        } else if (hasClamps) {
+            convX = parentX - 130;
+            clampX = parentX;
+            gainX = parentX + 130;
+        } else {
+            convX = parentX - 80;
+            gainX = parentX + 80;
+        }
 
-        var builtConvs = [];
-        var builtGains = [];
-
-        // Stack convolvers vertically
-        var convTotalH = convolvers.length * (HEADER_H + PORT_PAD + PORT_ROW_H + PORT_PAD) +
-                         (convolvers.length - 1) * NODE_GAP;
+        var ROW = HEADER_H + PORT_PAD + PORT_ROW_H + PORT_PAD + NODE_GAP;
+        var convTotalH = convolvers.length * (ROW - NODE_GAP) + (convolvers.length - 1) * NODE_GAP;
         var convStartY = parentY - convTotalH / 2;
 
+        var builtConvs = [];
+        var rowOf = {};   // channel suffix (e.g. "left_hp") -> row y
         for (var c = 0; c < convolvers.length; c++) {
-            var cy = convStartY + c * (HEADER_H + PORT_PAD + PORT_ROW_H + PORT_PAD + NODE_GAP);
+            var cy = convStartY + c * ROW;
+            var suffixC = convolvers[c].name.replace("conv_", "");
+            rowOf[suffixC] = cy;
             var cn = buildNode({
                 id: "gv-int-" + convolvers[c].name,
-                label: convolvers[c].name.replace("conv_", "").replace("_", " "),
+                label: suffixC.replace("_", " "),
                 colorKey: "dsp",
                 x: convX, y: cy,
                 inputs: ["In"], outputs: ["Out"],
-                narrow: hasClamps,
+                narrow: narrow,
                 state: "active",
                 gm_managed: true
             });
             builtConvs.push({ node: cn, name: convolvers[c].name, y: cy });
         }
 
-        // Clamp nodes, each on the row of its convolver (clamp_X <-> conv_X).
+        function dbfs(x) {
+            return x > 0 ? (20 * Math.log10(x)).toFixed(1) + " dBFS" : "-inf";
+        }
+
+        // Clamps on the row of their channel.
         var builtClamps = [];
         for (var k = 0; k < clamps.length; k++) {
             var suffix = clamps[k].name.replace("clamp_", "");
-            var row = null;
-            for (var r = 0; r < builtConvs.length; r++) {
-                if (builtConvs[r].name === "conv_" + suffix) { row = builtConvs[r]; break; }
-            }
-            var ky = row ? row.y : convStartY + k * (HEADER_H + PORT_PAD + PORT_ROW_H + PORT_PAD + NODE_GAP);
+            var ky = rowOf[suffix] !== undefined ? rowOf[suffix] : convStartY + k * ROW;
+            var max = clamps[k].control && clamps[k].control.Max;
             var kn = buildNode({
                 id: "gv-int-" + clamps[k].name,
                 label: "clamp " + suffix.replace("_", " "),
-                sublabel: "\u00b11.0",
+                sublabel: typeof max === "number" ? "±" + dbfs(max) : "",
                 colorKey: "dsp",
                 x: clampX, y: ky,
                 inputs: ["In"], outputs: ["Out"],
@@ -373,26 +388,19 @@
             builtClamps.push({ node: kn, name: clamps[k].name });
         }
 
-        // Stack gains vertically (same y positions as convolvers)
-        var gainTotalH = gains.length * (HEADER_H + PORT_PAD + PORT_ROW_H + PORT_PAD) +
-                         (gains.length - 1) * NODE_GAP;
-        var gainStartY = parentY - gainTotalH / 2;
-
+        // Gains: the same rows as their convolvers.
+        var builtGains = [];
         for (var g = 0; g < gains.length; g++) {
-            var gy = gainStartY + g * (HEADER_H + PORT_PAD + PORT_ROW_H + PORT_PAD + NODE_GAP);
+            var suffixG = gains[g].name.replace("gain_", "");
+            var gy = rowOf[suffixG] !== undefined ? rowOf[suffixG] : convStartY + g * ROW;
             var mult = "";
             if (gains[g].control && gains[g].control.Mult !== undefined) {
                 var multVal = gains[g].control.Mult;
-                if (multVal > 0) {
-                    var db = 20 * Math.log10(multVal);
-                    mult = db.toFixed(1) + " dB";
-                } else {
-                    mult = "-inf dB";
-                }
+                mult = multVal > 0 ? (20 * Math.log10(multVal)).toFixed(1) + " dB" : "-inf dB";
             }
             var gn = buildNode({
                 id: "gv-int-" + gains[g].name,
-                label: gains[g].name.replace("gain_", "").replace("_", " "),
+                label: suffixG.replace("_", " "),
                 sublabel: mult,
                 colorKey: "gain",
                 x: gainX, y: gy,
@@ -404,14 +412,45 @@
             builtGains.push({ node: gn, name: gains[g].name });
         }
 
-        // Build internal links (convolver Out -> gain In; on the speaker
-        // channels convolver -> clamp -> gain, every link drawn).
+        // Limiters: ports from the links, placed on the rows of the
+        // channels whose clamps they feed (the mains instance spans L + R).
+        var builtLimiters = [];
+        for (var m = 0; m < limiters.length; m++) {
+            var lname = limiters[m].name;
+            var ins = [], outs = [], rows = [];
+            for (var q = 0; q < internal.links.length; q++) {
+                var lk = internal.links[q];
+                if (lk.input_node === lname && ins.indexOf(lk.input_port) < 0) ins.push(lk.input_port);
+                if (lk.output_node === lname) {
+                    if (outs.indexOf(lk.output_port) < 0) outs.push(lk.output_port);
+                    var fed = lk.input_node.replace("clamp_", "");
+                    if (rowOf[fed] !== undefined) rows.push(rowOf[fed]);
+                }
+            }
+            var ly = rows.length ? rows.reduce(function (a, b) { return a + b; }, 0) / rows.length
+                                 : convStartY + m * ROW;
+            var th = limiters[m].control && limiters[m].control.th;
+            var ln = buildNode({
+                id: "gv-int-" + lname,
+                label: "limiter " + lname.replace("limiter_", ""),
+                sublabel: typeof th === "number" ? "th " + dbfs(th) : "",
+                colorKey: "dsp",
+                x: limX, y: ly,
+                inputs: ins.length ? ins : ["in"], outputs: outs.length ? outs : ["out"],
+                narrow: true,
+                state: "active",
+                gm_managed: true
+            });
+            builtLimiters.push({ node: ln, name: lname });
+        }
+
+        // Internal links: every hop drawn.
+        var allBuilt = builtGains.concat(builtClamps, builtLimiters);
         var intLinks = [];
-        var builtGainsAndClamps = builtGains.concat(builtClamps);
         for (var li = 0; li < internal.links.length; li++) {
             var lnk = internal.links[li];
-            var srcBuilt = findBuiltNode(builtConvs, builtGainsAndClamps, lnk.output_node);
-            var dstBuilt = findBuiltNode(builtConvs, builtGainsAndClamps, lnk.input_node);
+            var srcBuilt = findBuiltNode(builtConvs, allBuilt, lnk.output_node);
+            var dstBuilt = findBuiltNode(builtConvs, allBuilt, lnk.input_node);
             if (srcBuilt && dstBuilt) {
                 var outPort = findPort(srcBuilt.node.outputPorts, lnk.output_port);
                 var inPort = findPort(dstBuilt.node.inputPorts, lnk.input_port);
@@ -425,21 +464,22 @@
             }
         }
 
-        // Build entry/exit port maps for link routing
-        var entryPorts = {};  // port index -> input port of first convolver node
+        // Entry/exit port maps for link routing. F-597: the speaker exits
+        // leave from the backstop clamps, so look in every internal node.
+        var entryPorts = {};
         for (var ei = 0; ei < internal.inputs.length; ei++) {
             var inp = internal.inputs[ei];
-            var entryBuilt = findBuiltNode(builtConvs, builtGains, inp.node);
+            var entryBuilt = findBuiltNode(builtConvs, allBuilt, inp.node);
             if (entryBuilt) {
                 var ep = findPort(entryBuilt.node.inputPorts, inp.port);
                 if (ep) entryPorts[ei] = ep;
             }
         }
 
-        var exitPorts = {};  // port index -> output port of last gain node
+        var exitPorts = {};
         for (var xi = 0; xi < internal.outputs.length; xi++) {
             var outp = internal.outputs[xi];
-            var exitBuilt = findBuiltNode(builtConvs, builtGains, outp.node);
+            var exitBuilt = findBuiltNode(builtConvs, allBuilt, outp.node);
             if (exitBuilt) {
                 var xp = findPort(exitBuilt.node.outputPorts, outp.port);
                 if (xp) exitPorts[xi] = xp;
@@ -450,6 +490,7 @@
             convNodes: builtConvs,
             gainNodes: builtGains,
             clampNodes: builtClamps,
+            limiterNodes: builtLimiters,
             internalLinks: intLinks,
             entryPorts: entryPorts,
             exitPorts: exitPorts,
@@ -590,12 +631,22 @@
 
         // Calculate column X positions
         var hasInternal = false;
+        var hasLimiterInternal = false;
         for (var di = 0; di < dspNodes.length; di++) {
-            if (dspNodes[di].internal) { hasInternal = true; break; }
+            if (dspNodes[di].internal) {
+                hasInternal = true;
+                var inodes = dspNodes[di].internal.nodes || [];
+                for (var dj = 0; dj < inodes.length; dj++) {
+                    if (inodes[dj].type === "lv2") hasLimiterInternal = true;
+                }
+            }
         }
 
         var colX;
-        if (hasInternal) {
+        if (hasLimiterInternal) {
+            // F-597: conv, gain, limiter, clamp need 4 narrow sub-columns.
+            colX = [80, 330, 590, 920];
+        } else if (hasInternal) {
             // 4 sub-columns: source, conv, gain, output
             colX = [80, 280, 440, 640];
         } else {
@@ -785,6 +836,9 @@
                     group.appendChild(ie.convNodes[ic].node.g);
                 }
                 // Clamp nodes (US-183)
+                for (var il = 0; il < ie.limiterNodes.length; il++) {
+                    group.appendChild(ie.limiterNodes[il].node.g);
+                }
                 for (var ik = 0; ik < ie.clampNodes.length; ik++) {
                     group.appendChild(ie.clampNodes[ik].node.g);
                 }
@@ -991,8 +1045,10 @@
             var bbox = svgEl.getBBox();
             if (bbox.width > 0 && bbox.height > 0) {
                 var pad = 16;
-                curVB.x = Math.max(0, bbox.x - pad);
-                curVB.y = Math.max(0, bbox.y - pad);
+                // F-597: no floor at 0. The DSP column (8 rows + limiters)
+                // can start above y = 0; FIT must show it.
+                curVB.x = bbox.x - pad;
+                curVB.y = bbox.y - pad;
                 curVB.w = bbox.width + pad * 2;
                 curVB.h = bbox.height + pad * 2;
                 fitVB.w = curVB.w;
