@@ -1523,6 +1523,29 @@ pub fn start_rpc_thread(
     })
 }
 
+/// F-320 E: right after a GM crash, the old process's sockets on the fixed
+/// RPC port may still be closing; retry the bind for a while instead of
+/// running without RPC.
+const BIND_RETRY_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+const BIND_RETRY_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
+fn bind_with_retry(addr: &str, retry_for: std::time::Duration, every: std::time::Duration)
+    -> std::io::Result<TcpListener>
+{
+    let deadline = std::time::Instant::now() + retry_for;
+    loop {
+        match TcpListener::bind(addr) {
+            Ok(l) => return Ok(l),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse
+                && std::time::Instant::now() < deadline => {
+                log::warn!("RPC bind {}: {}; retrying", addr, e);
+                std::thread::sleep(every);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 fn run_rpc_server(
     addr: &str,
     initial_mode: &str,
@@ -1531,7 +1554,7 @@ fn run_rpc_server(
     shutdown: Arc<AtomicBool>,
     port_file: Option<&str>,
 ) {
-    let listener = match TcpListener::bind(addr) {
+    let listener = match bind_with_retry(addr, BIND_RETRY_FOR, BIND_RETRY_EVERY) {
         Ok(l) => l,
         Err(e) => {
             error!("RPC server failed to bind {}: {}", addr, e);
@@ -2668,6 +2691,27 @@ mod tests {
             }
             _ => panic!("Expected ResponseJson for get_gate"),
         }
+    }
+
+    #[test]
+    fn bind_retries_while_the_port_is_taken() {
+        let held = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = held.local_addr().unwrap().to_string();
+        let a2 = addr.clone();
+        let t = std::thread::spawn(move || {
+            bind_with_retry(&a2, std::time::Duration::from_secs(5),
+                            std::time::Duration::from_millis(20))
+        });
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        drop(held);
+        let l = t.join().unwrap().expect("bind after the port was freed");
+        assert_eq!(l.local_addr().unwrap().to_string(), addr);
+        // Still taken at the deadline: the error, not a hang.
+        let held = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = held.local_addr().unwrap().to_string();
+        let e = bind_with_retry(&addr, std::time::Duration::from_millis(100),
+                                std::time::Duration::from_millis(20)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AddrInUse);
     }
 
     #[test]

@@ -36,20 +36,38 @@ fn temp_dir() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
+/// How many names `create_out` tries before it gives up.
+const CREATE_TRIES: u32 = 64;
+
+/// Create a NEW output file `.gm-<program>-<pid>-<seq>.out` under `dir`.
+/// create_new = O_EXCL (Arch N1): never reuse or follow an existing path. A
+/// name that exists (e.g. left behind by a killed process with a reused
+/// pid) is skipped and left untouched; the next sequence number is tried.
+fn create_out(dir: &Path, program: &str, mut next_seq: impl FnMut() -> u64)
+    -> Result<(PathBuf, File), String>
+{
+    let stem = program.rsplit('/').next().unwrap_or("child");
+    let mut last = String::new();
+    for _ in 0..CREATE_TRIES {
+        let path = dir.join(format!(".gm-{}-{}-{}.out", stem, std::process::id(), next_seq()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(f) => return Ok((path, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                last = format!("{} exists", path.display());
+            }
+            Err(e) => return Err(format!("{}: temp file {}: {}", program, path.display(), e)),
+        }
+    }
+    Err(format!("{}: no free temp file name in {} ({})", program, dir.display(), last))
+}
+
 /// Run `program args...` with its stdout in a temp file under `dir`; return
 /// the stdout, or an error: not startable, "<program> timeout" (killed and
 /// reaped at `timeout`), or a non-zero exit.
 pub fn output_with_timeout_in(dir: &Path, program: &str, args: &[&str], timeout: Duration)
     -> Result<Vec<u8>, String>
 {
-    let path = dir.join(format!(".gm-{}-{}-{}.out", program.rsplit('/').next().unwrap_or("child"),
-        std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
-    // create_new = O_EXCL: never reuse or follow an existing path (Arch N1).
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .map_err(|e| format!("{}: temp file {}: {}", program, path.display(), e))?;
+    let (path, file) = create_out(dir, program, || SEQ.fetch_add(1, Ordering::Relaxed))?;
     let _guard = TempOut(path.clone());
     let mut child = Command::new(program)
         .args(args)
@@ -133,6 +151,42 @@ mod tests {
         assert_eq!(e, "sh timeout");
         assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
         assert_eq!(leftovers(&d), 0);
+    }
+
+    #[test]
+    fn leftover_temp_file_is_skipped_and_untouched() {
+        // A file with the next name already exists (a killed GM's leftover,
+        // or a planted path): O_EXCL refuses it, the next name is used, and
+        // the leftover keeps its content (never truncated or followed).
+        let d = dir();
+        let name = |seq: u64| d.join(format!(".gm-sh-{}-{}.out", std::process::id(), seq));
+        std::fs::write(name(0), b"left behind").unwrap();
+        std::fs::write(name(1), b"left behind").unwrap();
+        let mut seq = 0u64;
+        let (path, _f) = create_out(&d, "sh", || { seq += 1; seq - 1 }).unwrap();
+        assert_eq!(path, name(2));
+        assert_eq!(std::fs::read(name(0)).unwrap(), b"left behind");
+        assert_eq!(std::fs::read(name(1)).unwrap(), b"left behind");
+    }
+
+    #[test]
+    fn every_name_taken_is_an_error_not_a_hang() {
+        let d = dir();
+        for seq in 0..u64::from(CREATE_TRIES) {
+            std::fs::write(d.join(format!(".gm-sh-{}-{}.out", std::process::id(), seq)), b"x").unwrap();
+        }
+        let mut seq = 0u64;
+        let e = create_out(&d, "sh", || { seq += 1; seq - 1 }).unwrap_err();
+        assert!(e.contains("no free temp file name"), "{}", e);
+    }
+
+    #[test]
+    fn a_leftover_in_the_dir_does_not_break_a_run() {
+        let d = dir();
+        std::fs::write(d.join(".gm-sh-1-0.out"), b"old").unwrap();
+        let out = output_with_timeout_in(&d, "sh", &["-c", "printf ok"], Duration::from_secs(5)).unwrap();
+        assert_eq!(out, b"ok");
+        assert_eq!(leftovers(&d), 1); // only the old file; ours was removed
     }
 
     #[test]

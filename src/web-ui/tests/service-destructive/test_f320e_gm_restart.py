@@ -156,6 +156,28 @@ def _virtual_stack_only():
         pytest.fail(f"Refusing to kill GraphManager: {refusal}", pytrace=False)
 
 
+def _port_sockets(port: int) -> list[str]:
+    """Sockets on 127.0.0.1:<port> from /proc/net/tcp (state hex, e.g. 0A = LISTEN)."""
+    out = []
+    for line in Path("/proc/net/tcp").read_text().splitlines()[1:]:
+        f = line.split()
+        if f[1].endswith(f":{port:04X}"):
+            out.append(f"{f[1]} -> {f[2]} state {f[3]}")
+    return out
+
+
+def _diagnose(respawned_gms, log_path: Path) -> str:
+    """Why the restarted GM did not answer (the CI job log has no GM log)."""
+    p = respawned_gms[-1] if respawned_gms else None
+    rc = None if p is None else p.poll()
+    try:
+        tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+    except OSError as e:
+        tail = f"(no log: {e})"
+    return (f"new GM pid {p and p.pid} exit {rc}; sockets on port {GM_PORT}: "
+            f"{_port_sockets(GM_PORT)}\n--- restarted GM log (tail) ---\n{tail}")
+
+
 def _restart_gm(respawned_gms, log_path: Path) -> None:
     pid = _find_gm()
     argv, env, cwd = _gm_launch(pid)
@@ -183,7 +205,9 @@ def test_gm_restart_with_open_gate_zeroes_the_gains(respawned_gms, local_demo_ur
     assert live, "gate open, but no gain reads non-zero: the test would prove nothing"
     print(f"F-320E: live gains before the GM kill: {live}")
 
-    _restart_gm(respawned_gms, tmp_path / "gm-restarted.log")
+    print(f"F-320E: sockets on port {GM_PORT} before the kill: {_port_sockets(GM_PORT)}")
+    log_path = tmp_path / "gm-restarted.log"
+    _restart_gm(respawned_gms, log_path)
 
     # Never "open" after the restart; "closed" only once confirmed.
     seen = []
@@ -198,7 +222,8 @@ def test_gm_restart_with_open_gate_zeroes_the_gains(respawned_gms, local_demo_ur
         return g.get("gate_state") == "closed" and g
 
     gate = _wait(confirmed, CONFIRM_TIMEOUT_S)
-    assert gate, f"gate state not closed {CONFIRM_TIMEOUT_S} s after the restart: {seen[-5:]}"
+    assert gate, (f"gate state not closed {CONFIRM_TIMEOUT_S} s after the restart: "
+                  f"{seen[-5:]}\n{_diagnose(respawned_gms, log_path)}")
     print(f"F-320E: gate states after the restart: {seen}")
 
     gains = _read_gains()
