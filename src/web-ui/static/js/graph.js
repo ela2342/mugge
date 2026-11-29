@@ -369,9 +369,6 @@
             builtConvs.push({ node: cn, name: convolvers[c].name, y: cy });
         }
 
-        // F-597 (UX): short titles that fit ("clamp L", "clamp sub1").
-        var SHORT_CH = { left_hp: "L", right_hp: "R", sub1_lp: "sub1", sub2_lp: "sub2" };
-
         function dbfs(x) {
             return x > 0 ? (20 * Math.log10(x)).toFixed(1) + " dBFS" : "-inf";
         }
@@ -384,8 +381,8 @@
             var max = clamps[k].control && clamps[k].control.Max;
             var kn = buildNode({
                 id: "gv-int-" + clamps[k].name,
-                label: "clamp " + (SHORT_CH[suffix] || suffix.replace("_", " ")),
-                sublabel: typeof max === "number" ? "clip at " + dbfs(max) : "",
+                label: "clamp " + suffix.replace("_", " "),
+                sublabel: typeof max === "number" ? "clip " + dbfs(max) : "",
                 subRow: hasLimiters,
                 colorKey: "dsp",
                 x: clampX, y: ky,
@@ -443,7 +440,7 @@
             var lsuffix = lname.replace("limiter_", "");
             var ln = buildNode({
                 id: "gv-int-" + lname,
-                label: "limiter " + (lsuffix === "mains" ? "L+R" : lsuffix),
+                label: "limiter " + lsuffix,
                 sublabel: typeof th === "number" ? "limit " + dbfs(th) : "",
                 subRow: true,
                 colorKey: "dsp",
