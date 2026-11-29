@@ -200,6 +200,13 @@ start_stack
 # instead of skipping.
 export PI4AUDIO_REQUIRE_STACK=1
 
+# SCRATCH NEGATIVE (scratch/f614-neg-c1, never for main): point the tests at
+# a dead port, so the stack looks down to them. Expected: the service-
+# integration and e2e steps stop with "local-demo stack not reachable ...
+# the runner requires the stack" and the job goes RED.
+export LOCAL_DEMO_URL=http://127.0.0.1:1
+export E2E_STACK_TIMEOUT=5
+
 # ---- 3. Run service-integration tests (no browser) ----
 
 log "Running service-integration tests..."
