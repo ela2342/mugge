@@ -384,8 +384,8 @@ US-172, not a regression. The security specialist rates the Bluetooth part
 LOW: the mugge RT kernel is built without Bluetooth, and the system runs no
 Bluetooth service (SecSpec acb8fb17 F4,
 `secspec-US172-layout-04d8b687-F4-E3devmem-r1.md`).
-Right after the layout switch, gen 6 (`a11skqm2`) is such a pre-L1s
-rollback target, until it is pruned (QE c639203e).
+Gen 6 (`a11skqm2`) was such a pre-L1s rollback target; `g/MAP.txt` lists
+it as pruned (read in the D-110 deploy, 2026-11-29).
 
 **Recovery with a card reader** (the Pi does not boot). You need a machine
 with an SD card reader. If `config.txt` is missing or truncated (step 3),
