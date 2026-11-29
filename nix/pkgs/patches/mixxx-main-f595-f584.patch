@@ -1,0 +1,59 @@
+diff --git a/src/soundio/pipewireenumerator.cpp b/src/soundio/pipewireenumerator.cpp
+index a4cb837..d68e3d3 100644
+--- a/src/soundio/pipewireenumerator.cpp
++++ b/src/soundio/pipewireenumerator.cpp
+@@ -800,7 +800,12 @@ void PipewireEnumerator::callback(const spa_io_position* pos) {
+         m_bufferSize = configBufferSize;
+     }
+ 
+-    if (forceChanged || latencyParamsChanged) {
++    // mugge F-595: pw_filter_update_properties needs the thread-loop lock,
++    // and taking it here, in the RT callback, can deadlock against the
++    // loop thread (seen at startup when the graph quantum != 1024). Only do
++    // it when a force is set or was just changed; otherwise the new
++    // size/rate is only recorded above.
++    if (forceChanged || ((m_forceQuantum || m_forceSamplerate) && latencyParamsChanged)) {
+         std::string rate = m_forceSamplerate ? std::to_string(m_samplerate) : "";
+         std::string quantum = m_forceQuantum ? std::to_string(m_bufferSize) : "";
+ 
+@@ -815,12 +820,8 @@ void PipewireEnumerator::callback(const spa_io_position* pos) {
+         int res = pw_filter_update_properties(m_pPwFilter, nullptr, &properties);
+         pw_thread_loop_unlock(m_pPwThreadLoop);
+ 
+-        if (res < 0) {
+-            qDebug() << "PipewireEnumerator::setLatency "
+-                        "pw_filter_update_properties failed:"
+-                     << spa_strerror(res);
+-            qDebug() << "Unable to set requested samplerate";
+-        }
++        // mugge F-595: no logging from the RT callback.
++        (void)res;
+ 
+         const bool bufferSizeMismatch = m_forceQuantum && (framesPerBuffer != m_bufferSize);
+         const bool samplerateMismatch = m_forceSamplerate && (sampleRate != m_samplerate);
+@@ -828,10 +829,7 @@ void PipewireEnumerator::callback(const spa_io_position* pos) {
+     }
+ 
+     if (sampleRate != engineSamplerate || framesPerBuffer != engineBufferSize) {
+-        qDebug() << "PipewireEnumerator::callback requested"
+-                 << m_samplerate << "samples at" << m_bufferSize << "hz, provided"
+-                 << sampleRate << "samples at" << framesPerBuffer << "hz";
+-
++        // mugge F-595: no logging from the RT callback (was a qDebug here).
+         m_coOutputLatencyMs.set(framesPerBuffer * 1000 / sampleRate);
+         m_coSamplerate.set(sampleRate);
+         m_coBufferSize.set(framesPerBuffer);
+diff --git a/src/soundio/soundmanager.h b/src/soundio/soundmanager.h
+index 4b704e5..161b025 100644
+--- a/src/soundio/soundmanager.h
++++ b/src/soundio/soundmanager.h
+@@ -122,7 +122,8 @@ class SoundManager : public QObject {
+     void updateDeviceChannels(SoundDevicePointer pDevice);
+     bool isPipewireSelected() {
+ #ifdef __PIPEWIRE__
+-        return CmdlineArgs::Instance().getDeveloper() && m_pipewireEnabled;
++        // mugge F-584: no --developer gate; [App] pipewire alone selects it.
++        return m_pipewireEnabled;
+ #else
+         return false;
+ #endif
