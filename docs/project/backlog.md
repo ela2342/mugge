@@ -42,6 +42,11 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- MERGED 2026-11-29 (v388): #94 (the patched native Mixxx: F-595 fix +
+  F-584) is in main as 6f4feb58. The Pi default is UNCHANGED (1b,
+  Mixxx 2.5); the owner decides the Mixxx default. F-595 stays OPEN
+  until the cold series on the default boot. Next: #93 takes main
+  incl. #94.
 - PI STATE 2026-11-29 morning (v387; supersedes the v386 Pi-state line
   below): DEFAULT 1b, boot 9996d8ed (one announced reboot overnight),
   checked CLEAN at 182 s and 302 s uptime (SUMS faa94b9f). After a
@@ -4169,6 +4174,52 @@ priority!"
     churn; settling after a mid-gig PW restart); F-599 (CM + QE);
     F-601; F-603; F-593 cables. The amps-on state (header) applies.
     Others as in v386.
+  - v387 PUSHED (CM): 631495be58b6fc71b0a8e0275b68434c7689229f. v388
+    bases on it and consumes PM addendum 197
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v388-add197-20261129.txt,
+    sha256
+    698962eb4421553facb54adcdc0df337ea4215b32144428c61cf9149504c8546).
+    Built at MILESTONE: #94 merged.
+  - #94 MERGED into main as 6f4feb58a87c1e8864e70d19277350a9ddcc3028
+    (a merge commit of head 26f53b02). Gate: 7/7 (all posted); PR CI
+    46211032767 green incl. mixxx-preseed; the Pi check = TB5 (5/5
+    warm boots) + QE C2 (worker-5 runs/pr94-c2/: the test boot
+    476ef87e CLEAN, then 5 of 5 mixxx.service-only restarts CLEAN, UI
+    + SINK READY at +5-6 s each, no hold; CLASS SUMS 7f35a73f /
+    5927a621 / 91861dc6 / 2ed55e59 / c505e958), QE "C2 MET"; the
+    owner's standing merge consent. CLOSED: F-584 (fixed in main).
+    F-595 fixed in main for the warm-boot + restart paths; stays OPEN
+    until the cold series on the default boot (AD / AE). F-603 (the
+    scoped libsecret doCheck = false) is now in main (tracking stays
+    open). The Pi default UNCHANGED (1b); the owner decides (summary
+    decision 1). The TW's #94-related doc lines (the F-584 paragraph,
+    Section 8.8 without --developer) go onto #93. End of the C2 run:
+    S2 verified (fdaadef2); the Pi reboots into 1b; the ready tell
+    pending.
+  - F-549 FINDING (AE): LOW, GIG-RELEVANT, NOT gig-blocking, NOT
+    #94-blocking: every Mixxx restart costs exactly +2 xruns on the
+    USBStreamer driver (2 -> 4 -> ... -> 12), then flat; the convolver
+    chain stays 0. With the gate open: up to 2 short clicks on all
+    outputs during a Mixxx restart, capped by the venue gain + the
+    limiter, within the crash-pop risk the owner accepted. Placement
+    under F-549, no new ID (the AE; supersedes the PM's earlier "own
+    ID if a node join"; the same counter and mechanism as the TB5
+    start-up ERR 1). DOCS FACT (F-598; a stated risk, not a UI rule):
+    "Closing the gate before restarting Mixxx avoids the 2 clicks."
+    OPEN for the Architect (not urgent): is +2 per node join / leave a
+    graph-reconfiguration xrun in IRQ mode (D-087)? Does 1b do the
+    same? Does a bridge restart?
+  - #93: CI failures (worker-10): limiter-offline SIGSEGV, graph_real
+    counts, watchdog_unlatch; under diagnosis. WS-A PART 3 complete at
+    af2f47cf (ws/A-part3), waits for #93. NEXT: worker-10 merges main
+    (incl. #94) into #93 -> the TW's post-#94 docs commit -> #93's Pi
+    check.
+  - OPEN TRACKING (v388; supersedes v387's line): #93 (CI failures,
+    the main merge, the post-#94 docs, the Pi check); the 1b ready
+    tell after the C2 run; the owner's morning decisions (summary r5);
+    WS-A part 3; the F-595 cold series (owner-gated); F-587
+    understanding; F-599; F-601; F-602 (draft); F-603; F-593 cables.
+    The amps-on state (header) applies. Others as in v387.
 
 ## Reserved IDs
 
@@ -5796,6 +5847,12 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-584 CLOSED + F-595 UPDATE (v388):** F-584 fixed in main by #94
+  (6f4feb58): the gig build runs native PW without --developer. F-595
+  fixed in main for the warm-boot (TB5 5/5) and Mixxx-restart (C2 5/5)
+  paths; stays OPEN (gig-blocking) until a COLD series on the default
+  boot passes, then the AE's P1-P9 before PA use.
 
 - **F-587 UPDATE (v387):** the passive chain also delays START-UP: on
   1b, time-to-all-active was > 100 s on boot 132f1849 (settled between
