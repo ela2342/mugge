@@ -42,6 +42,16 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- OWNER DECISIONS 2026-11-29 morning (v391): D-110 move to the patched
+  native Mixxx (ignore the old library; the CM executes); D-111 F-320
+  E option 1, silent on a GM crash ("Play it safe here"); D-112 MUTE +
+  Close Gate always working, yes in principle (UX explains the
+  difference first); D-113 limiter warning lights a must (layout
+  open); D-114 profile activation: show a warning for now; D-115
+  hardware is the owner's (no reminders, not in summaries); D-116 no
+  stricter profile-name rule. New story US-184 (a per-channel
+  transfer-function view; design to the owner first). WS-A PART 3 must
+  merge before any amps-on on #93's build.
 - HARD ORDERING CONDITION (team-lead + the CM): amps-on row 24 (F-604)
   must be in safety.md on MAIN before #93's build is used for ANY
   amps-on session. It rides with WS-A part 3 (the TW commits it on
@@ -4299,6 +4309,86 @@ priority!"
     on the #93 build; the owner's morning decisions; the F-595 cold
     series; F-584 closes with the default switch. The amps-on state
     (header) applies. Others as in v389.
+  - v390 PUSHED (CM): 41e67d01955bccc1ebbac600e37d6552f0842659. v391
+    bases on it and consumes PM addendum 200
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v391-add200-20261129.txt,
+    sha256
+    dbcf3fc70b8c5db98a7750a6024f39a03fe99c8b48a52a6b874109654eab6746).
+    Built at MILESTONE: owner decisions D-110 to D-116 + the owner's
+    backlog-hygiene sweep ("Make sure all our open work items are
+    managed by PM with proper entries in the appropriate list.").
+  - OWNER DECISIONS 2026-11-29 (via team-lead; words as relayed):
+    D-110: move to the PATCHED NATIVE Mixxx and ignore the old
+    library; the CM executes (then F-584 / F-587 / F-595's
+    default-boot conditions apply). D-111: F-320 E OPTION 1, go silent
+    on a GraphManager crash; owner: "Play it safe here." (unholds the
+    build, ws/A-part3). D-112: MUTE + Close Gate always working: YES
+    IN PRINCIPLE; the owner asks what the difference between the two
+    is, so UX thinks it through BEFORE the build. D-113: the limiter
+    warning lights are a MUST (D-109); the layout (chips only, or
+    chips + Dashboard bars; UX r2 b8717e63) was not stated: OPEN.
+    D-114: profile activation: for now just SHOW A WARNING. D-115:
+    hardware is the OWNER's: no reminders; dropped from the summaries;
+    the items stay in the backlog as OWNER-OWNED (F-593, F-575, the
+    power strip, F-562). D-116: the SecSpec's stricter profile-name
+    rule is NOT ADOPTED (the owner wants a reason; the SecSpec said
+    the path check alone closes the risk; dropped unless someone
+    argues otherwise). PENDING: the Mixxx upstream report (F-602): the
+    owner asked which bug; team-lead explains.
+  - US-184 (NEW STORY, owner request via the PO; the PO writes it): a
+    UI component that shows exactly what the setup does, for both
+    profile activation and filters, "like a transfer function, one
+    graph with a line per channel". The design goes to the OWNER
+    before any build.
+  - #93: the Pi check (CM-CHG-89-PR93-PICHECK f749b89f; worker-5
+    runs/pr93-picheck/, 10 SUMS verify, root d77f6484) on 98x6hpa8
+    (head 77c8d0c0): A1, B1 (36 controls + 4 clamps == the record),
+    B-coeffs, B4 OK; B3 = the F-587 ACCEPTANCE 3/3 CLEAN (back by
+    themselves in <= 6 s). AE verdict babbff54: C1 MET (B2 equal by
+    construction: lk 2.0 ms, ovs 0, mode 1, alr 0 on all 3 instances =
+    96 samples); QE C3 met by the same reads. End: 1b boot 5cb3773f,
+    tell PASS at 303 s (~02:24Z). CI 46213460850 at 77c8d0c0 SUCCESS,
+    with the gate E2E skip (F-606) and limiter-offline substituted
+    from cachix (QE C1 call). AD: no objection to the delta since
+    1e13a1a4 (786e394e); all 7 have seen the post-reconfirm code; the
+    AD CLOSES their #92 A1 (US-172 AC13 P0 / P1 at q256, any ERR =
+    FAIL). PLAN (team-lead): merge at 4d20ed93 if CI is green with the
+    named tests; the follow-ups move to WS-A part 3. F-549 record
+    across the restarts: 0 -> 1, 1 -> 1, 1 -> 1.
+  - F-320 E (worker-10's finding H, b4c98d5b; NOT a new ID): the joint
+    ruling RECORD is the AE's r3
+    (live/audio-engineer/ae-arch-F-H-gm-restart-gate-ruling-r3.txt,
+    8004d044a157af367cd7ae8eaef69afc3c2bba8844c157eaf845c3afd7e8f53a;
+    Architect released, checked at 4d20ed93 statusbar.js l.634-638,
+    venue.js l.77); 1bb6a353, e5cca4d8 and r2 29991ed2 VOID. The AE's
+    1b plain fact (d33af9a8): on 1b, #88 and #93, after a GM restart
+    with the gate open the speakers keep playing at the venue level
+    while every display shows CLOSED; MUTE shows MUTED and only jumps
+    to the Config tab; Close Gate is greyed out; Open Gate then Close
+    Gate silences them (no increase); Mixxx's volume and the amps
+    work; a PW restart does not cause it. CORRECTION: the earlier
+    "MUTE / Close Gate still zero all 8 in state H" was WRONG for the
+    web UI. Owner chose option 1 (D-111).
+  - WS-DROP RULING: the AE's r3
+    (live/audio-engineer/ae-arch-ws-drop-gate-displays-ruling-r3.txt,
+    43091753b2479b1e2fe914bb0daa5fab0447138684251ecf523994032661e5f9;
+    Architect released; r1 01200f17, r2 c641198f VOID): O1 + O3 =
+    F-608; O2 folded into the MUTE-always option (D-112, F-609). OWNER
+    OPTION file (UX, AE co-author):
+    live/ux-specialist/owner-option-mute-always-acts-r1.txt
+    (f221bf46).
+  - AMPS-ON: row 5 (F2) text changed (the AE's cell; TW 79678d26) and
+    MIRRORED in this version; the safety.md side of rows 5 and 24
+    lands on main with WS-A part 3 (TW branch docs/wsa3-row24, now
+    bd575f63). Morning summaries: r6 c16574e6 (final, sent); r7
+    drafted (the owner has since decided; r7 not sent).
+  - OPEN TRACKING (v391; supersedes v390's line): D-110 execution (the
+    default switch to the patched native Mixxx: then F-584 / F-587
+    closure + the F-595 cold series); #93 merge at 4d20ed93; WS-A part
+    3 (its list in P1); F-609 UX design; F-611 layout (owner); US-184
+    (PO); F-602 (owner); F-606 classification (worker-10); the QE N-1
+    / N-2 contents (PM gap). The amps-on state (header) applies.
+    Others as in v390.
 
 ## Reserved IDs
 
@@ -4592,6 +4682,8 @@ Next free (v387; supersedes the line above; F-601 to F-603 filed in
 this version): F-604, US-184, D-110, T66.
 Next free (v389; supersedes the line above; F-604 filed in this
 version): F-605, US-184, D-110, T66.
+Next free (v391; supersedes the line above; F-605 to F-611, US-184 and
+D-110 to D-116 filed in this version): F-612, US-185, D-117, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -5929,6 +6021,84 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P1
 
+- **WS-A PART 3** (tracking entry, v391; worker-10, ws/A-part3, last
+  head af2f47cf + the TW docs bd575f63; a PR after #93 merges; MUST
+  MERGE BEFORE any amps-on on #93's build, the hard ordering
+  condition): F-590 (94b6aeb6, pw-dump timeouts, both calls); F-596
+  (4dca8a05 + the fix: path containment only, D-116); F-597
+  non-wording (dde1445a: limiter nodes + speaker exit lines); F-607
+  (pin enabled / extsc / scp / slink); F-608 (ws-drop O1 + O3);
+  worker-10's local 112c8d67 (UX F1: MUTING in red; no reading yet =
+  UNKNOWN); QE N-1 / N-2; the TW docs (rows 5 + 24 in safety.md, the
+  F-584 / F-595 lines); now also F-320 E (D-111) and, after the UX
+  design, F-609 (D-112). F-600 (fullmatch) and F-610 (the
+  profile-activation warning) can ride with it.
+
+- **F-320 E** P1, GIG-BLOCKING (on the Pi before the first amps-on on
+  #93's build; not a #93 merge blocker), OWNER CHOSE OPTION 1 (D-111,
+  "Play it safe here."): a GM-only restart (crash, about 3 s, or
+  manual) while the gate is open leaves the gains live while every
+  display shows CLOSED; in that state the web UI cannot silence the PA
+  (MUTE only jumps to the Config tab; Close Gate greyed out; Open Gate
+  then Close Gate works). Fix (AE r3 8004d044, Architect released): on
+  startup GM writes Mult 0 + Add 0 on all 8 gain_* via the close_gate
+  path and READS BACK all 8 = 0 before reporting "closed" (until then
+  "unknown", open_gate refused); the 30-s check re-zeroes any non-zero
+  Mult / Add while the gate is closed and logs it. Tests: a fake graph
+  with live non-zero Mults at startup -> all zeroed + read back; the
+  30-s check with one Mult 0.01 -> zeroed + logged. INTERIM TEAM / KIT
+  RULE: no GM-only restart while the gate may be open; restart
+  PipeWire instead. Present on 1b, #88, main and #93. Dup of
+  worker-10's finding H (b4c98d5b). Related: F-320 D, US-159 G5 / G5a,
+  O-12, D-063, F-609.
+
+- **F-607** P1, BEFORE the first amps-on on #93's build (in WS-A part
+  3; AE; worker-10): the limiter record does not pin `enabled` (0 =
+  bypassed), `extsc`, `scp` (it shifts the effective threshold) or
+  `slink`; correct live (1 / 0 / 1 / 100) but the guard would not
+  catch a change. Fix: add them to limiter_ceilings.py's pinned set +
+  a unit test "enabled 0 -> refused". No own amps-on row (AE): instead
+  the AE's pre-amps-on reads add "the running limiter-record.json
+  lists enabled, extsc, scp and slink; else no amps-on on this build".
+  Related: D-109, F-604.
+
+- **F-608** P1, BEFORE the first amps-on on #93's build (in WS-A part
+  3; AE r3 43091753, Architect released): ws-drop O1: show the
+  "connection lost" overlay at 3 s of /ws/system silence (the 10 s
+  force-close stays); O3: a synthetic gate "unknown" at the same 3 s
+  mark (existing UNKNOWN UI). No own amps-on row; no owner decision.
+  Fact: with the gate showing unknown, MUTE runs the real sweep. Test:
+  stop the frames -> the overlay within 3-4 s. Related: F-606, F-609,
+  F-439.
+
+- **F-609** P1 (D-112, owner yes in principle; UX + AE; in WS-A part 3
+  after the UX design): MUTE and Close Gate always silence the PA,
+  whatever the display shows (owner option file f221bf46: (a) MUTE
+  always sends a real mute, (b) Close Gate never greyed out, (c) both;
+  UX recommended (c), AE: (a) is the minimum). The owner asks what the
+  DIFFERENCE between MUTE and Close Gate is: UX explains it to the
+  owner before the build. Includes MUTE clickable above the
+  "connection lost" overlay (O2, folded). Safety (AE): a press never
+  depends on the display, never writes a non-zero gain, reports
+  failure as today. Related: F-320 E, F-608, F-439.
+
+- **F-611** P1 (D-113, a MUST; part of D-109): the per-speaker limiter
+  warning lights (UX r2 b8717e63: status-bar chips L / R / S1 / S2,
+  grey / amber / red; refusal reasons in the Audio Gate line, incl. UX
+  U2 raw GM strings). OPEN: the layout (chips only, or chips + "dB
+  taken off" bars on the Dashboard) was not stated by the owner.
+  Related: D-109, F-597.
+
+- **F-595 + F-549 UPDATE (v391):** F-595 (fixed in main by #94) still
+  needs the COLD power-on series on the DEFAULT boot (owner-gated, up
+  to 5 power cycles; the AD / AE) and then the AE's P1-P9 before PA
+  use; D-110 makes the patched native Mixxx the default, so the series
+  runs on that boot. F-549: the AE's finding (LOW, gig-relevant, not
+  gig-blocking): every Mixxx restart costs exactly +2 USBStreamer
+  xruns, then flat; "Closing the gate before restarting Mixxx avoids
+  the 2 clicks" (F-598 gig-ops line); open for the Architect: graph
+  reconfiguration in IRQ mode? 1b too? a bridge restart?
+
 - **F-604** P1, AMPS-ON PRECONDITION = amps-on row 24 (AE owner; text:
   the TW r3 36ac8f52, mirrored in the amps-on list): the on-Pi
   limiter-guard refusal test at the owner's FIRST session on the #93
@@ -7084,6 +7254,19 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      the Pi (B1), so a venue select alone cannot exceed the mains'
      limit; a gain edit can. Owner ruling: accepted for home-lab
      amps-on use, not for gigs (D-070)"
+  5. F2 (v391; MIRRORED from the TW's safety.md on branch
+     docs/wsa3-row24, commit 79678d26afd740f70c450bc1d06029f7a8842065,
+     l.49; the AE's new cell; SUPERSEDES the row 5 text "F2:
+     pcm-bridge/level-bridge PW nodes back after a PW restart ... or
+     the INTERIM RULE" above; lands on main with WS-A part 3, the same
+     gap and ordering condition as row 24; the row count is
+     unchanged), verbatim: "Metering bridge nodes come back after a
+     PipeWire restart. Holds since F-587 (bridges BindsTo/PartOf
+     pipewire), verified on the Pi 5 (#93 Pi check: 3 of 3 restarts,
+     back within 6 s). The F2 rule's checks (meters live, gate closed,
+     signal-gen idle) still run after every restart. A bridge losing
+     its connection while PipeWire keeps running (F-592) is not
+     covered by this row and stays under the F2 rule's manual step."
   24. F-604 (MIRRORED v389 from the TW final text r3, the AE's
      wording, AE-OK, 2026-11-29,
      /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/../technical-writer/row24/safety-row24-limiter-guard-r3.md
@@ -18505,6 +18688,23 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P2
 
+- **F-606** P2 (QE + worker-10): the E2E
+  test_gate_open_close_via_api_reflected_in_browser SKIPS in CI at
+  77c8d0c0 ("Gate indicator did not update to OPEN - local-demo may
+  not propagate gate events via WebSocket"). AE rule: DEMO-ONLY ->
+  merge with xfail(strict); REAL -> the REAL fix (the UI shows the
+  actual gate state, a bug fix) before the first amps-on on that
+  build. worker-10's code reading decides. Dup check: F-580 was a
+  different E2E. Related: F-580, F-608, F-362.
+
+- **F-610** P2 (D-114; WS-A part 3 or the next WS-A PR; UX wording):
+  "Activate profile" shows a WARNING before it acts, stating the fact:
+  it writes a second filter config without the limiters; after the
+  next PipeWire start there would be two filter chains, the second
+  without limiters. For now a warning only (the owner); the
+  Architect's (a) "stop writing it" and the workflow model stay open.
+  Related: F-581, D-106, US-184.
+
 - **F-598** P2, before gigs (TW docs; AD N2 + N3 on #93): a gig-ops
   document: (N2) the limiter guard fails closed, so at a gig a name
   change or a damaged store means NO PA; name the symptom and the
@@ -19083,6 +19283,17 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-605** P3 (Architect + AE): PW 1.6.2 does not expose LV2 output
+  controls (out_latency, grlm) in Props, so the limiter latency
+  equality rests on B1's pinned lk / ovs, not on a read. Optional,
+  off-Pi: worker-10's lv2host prints each instance's out_latency
+  (expected 96). Recheck after the D-083 PW bump. Related: D-109, #93.
+
+- **F-596 / F-602 UPDATE (v391):** F-596: the stricter profile-name
+  rule is NOT ADOPTED (D-116); the fix is the path check only. F-602:
+  filing the upstream report is still the OWNER's call; the owner
+  asked which bug (team-lead explains).
 
 - **F-601** P3 (QE; kit tooling): the Mixxx test kit's classifier
   needs UI-gate fixtures before its next use: lswt window = 0 ->
