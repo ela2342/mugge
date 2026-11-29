@@ -587,6 +587,8 @@ CI runs these jobs:
 - `browser` and `e2e`: webui, gm, bridges, rc or other. The local-demo stack and the E2E runner live in `scripts/` and `tests/`, and the web UI app bundles the room-correction code and runs it (filter-chain conf generation, measurement, filter deploy).
 - Docs-only PRs select no suite: only `nixos-eval` and `ci-gate` run.
 
+**Draft PRs (F-624).** A draft PR runs no suites: only `ci-gate` runs, and it fails with "draft PR, CI is not run on drafts", so a draft never shows a passing gate. Marking the PR ready for review (`ready_for_review`) fires the one full run; later pushes to a non-draft PR run as usual.
+
 **Manual runs.** `workflow_dispatch` with `full: true` (the default) runs every suite whatever changed. `run_e2e: false` leaves E2E out.
 
 T3 (the SD image build) runs only in `release.yml`, for releases (tag `v*` or
