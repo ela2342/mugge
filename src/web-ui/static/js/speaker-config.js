@@ -1059,8 +1059,13 @@
                     .then(function (resp) {
                         activateBtn.disabled = false;
                         if (resp.body.activated) {
+                            // F-348: a new filter generation; it takes effect at the
+                            // audio-engine restart (team-lead default: the existing
+                            // Filters "Amps off? + restart" prompt, shown below).
                             setDetailStatus("Activated: " + (resp.body.display_name || name), "c-safe");
                             document.dispatchEvent(new CustomEvent("pi-audio-gains-changed"));
+                            document.dispatchEvent(new CustomEvent("pi-audio-filters-changed",
+                                { detail: { generation: resp.body.generation } }));
                         } else if (resp.body.error === "mute_failed") {
                             // F-439 W4 (UX 695b493d): nothing was applied.
                             setDetailStatus(MUTE_FAILED_TEXT, "c-danger");

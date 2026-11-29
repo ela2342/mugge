@@ -549,6 +549,16 @@
     // -- Event binding --
 
     function bindEvents() {
+        // F-348: a profile activation published a new generation; show the
+        // existing "Amps off? + restart" prompt (via the active-filters read).
+        document.addEventListener("pi-audio-filters-changed", function () {
+            deployedButNotReloaded = true;
+            showReloadSection(true);
+            loadActiveFilters();
+            var sec = $("fir-reload-section");
+            if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: "nearest" });
+        });
+
         var btn = $("fir-generate-btn");
         if (btn) btn.addEventListener("click", generateFilters);
 
