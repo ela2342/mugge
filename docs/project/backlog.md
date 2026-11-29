@@ -4613,6 +4613,44 @@ priority!"
     workflow model (incl. the human check and the venue-profile
     refusal); F-602 upstream (worker-6). The amps-on state (header)
     applies. Others as in v393.
+  - v394 PUSHED (CM): e71ec995da6147827078f57ec7cf8f8121cd36e1. v395
+    bases on it and consumes PM addendum 204
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v395-add204-20261129.txt,
+    sha256
+    e9dcfe207869fb3c9e9db7f3046e5f057f3296dfbb8e8eb8a4c072b2d895e404).
+    Built at MILESTONE: F-584 + F-587 CLOSED.
+  - F-584 + F-587 CLOSED on the QE's closure file
+    live/quality-engineer/qe-F584-F587-closure-d110-c5b0208c-r1.md
+    (daa530f28bf85ecc5efbbff94a565932de6c3280fcc05a66c9a1d38d4786047f),
+    D-110 boot c5b0208c (team-lead ruling + the AE explicitly aligned;
+    supersedes the AE's a6289050 "not yet" and the e85d7ba1
+    conditions). F-584: the default runs the patched build without
+    --developer (the D-110 ready check R2). F-587: the combined
+    evidence: the #93 Pi check (3/3 PW restarts, C3), main's
+    board-guard asserting bindsTo / partOf / not-passive at 35719367
+    (CI green), and this boot's clean tell; meters / signal-gen are
+    re-read in the AE's pre-amps-on reads anyway; no PW restart
+    needed.
+  - D-110 RECORDS: owner note r3
+    live/project-manager/owner-note-decisions-recorded-20261129-r3.md
+    (324e95c436a672f3236343c59f0b1e2d109b146baf9477acd4665f2a8bd8a633;
+    supersedes r2 81a8ff0c). EVIDENCE CORRECTION (the CM's error): the
+    d110 TOP-dir SUMS is
+    9b54eb2540b7f5373762999730b381d0ecc703c779890fd62e895a1d05fdc4c3
+    (replaces 8f8bd066; worker-5 added one line to
+    NOTE-shell-slip.txt); 00 / ready / end unchanged; the stray line
+    in the released pr93 RUN-LOG is line 10 from byte 488; `head -c
+    488` hashes to ae06ea00 = the entry in the released SUMS d77f6484,
+    so the original is provable (a process note, no F-ID). The DOUBLE
+    gains read in the D-110 ready output (worker-5 facts 71eb8ed9) =
+    ONE convolver node (id 52) with two Props entries, the first
+    without gain / limiter keys; the same on 1b and #88 in every run:
+    NOT the F-348 two-chain state; the judge is unaffected. worker-5's
+    OBSERVE reads (6ff292fe: meters, signal-gen, node list) still run
+    as extra evidence.
+  - OPEN TRACKING (v395; supersedes v394's line): as v394 minus F-584
+    / F-587 (CLOSED). The amps-on state (header) applies. Others as in
+    v394.
 
 ## Reserved IDs
 
@@ -6250,6 +6288,14 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-584 + F-587 CLOSED (v395):** on the QE's daa530f2 (the AE
+  aligned), D-110 boot c5b0208c: F-584 (no --developer on the default
+  boot); F-587 (#93's 3/3 restarts + main's board-guard + this boot's
+  clean tell). The F-587 / F-579 entries above are history. Still OPEN
+  from that family: F-592 (a bridge losing its connection while PW
+  keeps running; the F2 rule's manual step) and F-595 (the cold
+  power-on series).
 
 - **F-584 / F-587 / F-595 STATUS (v394):** the Pi DEFAULT now runs
   main 35719367 (D-110, boot c5b0208c). F-584: condition met -> CLOSED
