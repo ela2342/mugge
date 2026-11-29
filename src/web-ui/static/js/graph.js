@@ -32,6 +32,7 @@
     var PORT_R = 6;
     var NODE_R = 6;
     var NODE_GAP = 24;
+    var SUB_ROW_H = 14;        // F-597: a sublabel line of its own
     var COL_GAP = 180;   // horizontal gap between columns
 
     var NS = "http://www.w3.org/2000/svg";
@@ -131,7 +132,10 @@
             opts.outputs ? opts.outputs.length : 0
         );
         var portAreaH = maxPorts > 0 ? PORT_PAD + maxPorts * PORT_ROW_H + PORT_PAD : 40;
-        var h = HEADER_H + portAreaH;
+        // F-597 (UX): opts.subRow puts the sublabel on its own line under the
+        // title, so it never sits on the port labels.
+        var subRowH = (opts.subRow && opts.sublabel) ? SUB_ROW_H : 0;
+        var h = HEADER_H + subRowH + portAreaH;
         var x = opts.x - w / 2;
         var y = opts.y;
 
@@ -184,7 +188,7 @@
             if (displaySub.length > subMax) {
                 displaySub = displaySub.substring(0, subMax - 1) + "\u2026";
             }
-            var subEl = svgText(w / 2, HEADER_H + 14, displaySub, "gv-node-sublabel");
+            var subEl = svgText(w / 2, HEADER_H + (subRowH ? SUB_ROW_H / 2 + 4 : 14), displaySub, "gv-node-sublabel");
             if (displaySub !== opts.sublabel) {
                 var subTitle = svgCreate("title");
                 subTitle.textContent = opts.sublabel;
@@ -196,7 +200,7 @@
         // Ports
         var inputPorts = [];
         var outputPorts = [];
-        var portStartY = HEADER_H + PORT_PAD;
+        var portStartY = HEADER_H + subRowH + PORT_PAD;
 
         if (opts.inputs && opts.inputs.length > 0) {
             var inOffset = 0;
@@ -365,6 +369,9 @@
             builtConvs.push({ node: cn, name: convolvers[c].name, y: cy });
         }
 
+        // F-597 (UX): short titles that fit ("clamp L", "clamp sub1").
+        var SHORT_CH = { left_hp: "L", right_hp: "R", sub1_lp: "sub1", sub2_lp: "sub2" };
+
         function dbfs(x) {
             return x > 0 ? (20 * Math.log10(x)).toFixed(1) + " dBFS" : "-inf";
         }
@@ -377,8 +384,9 @@
             var max = clamps[k].control && clamps[k].control.Max;
             var kn = buildNode({
                 id: "gv-int-" + clamps[k].name,
-                label: "clamp " + suffix.replace("_", " "),
-                sublabel: typeof max === "number" ? "±" + dbfs(max) : "",
+                label: "clamp " + (SHORT_CH[suffix] || suffix.replace("_", " ")),
+                sublabel: typeof max === "number" ? "clip at " + dbfs(max) : "",
+                subRow: hasLimiters,
                 colorKey: "dsp",
                 x: clampX, y: ky,
                 inputs: ["In"], outputs: ["Out"],
@@ -432,10 +440,12 @@
             var ly = rows.length ? rows.reduce(function (a, b) { return a + b; }, 0) / rows.length
                                  : convStartY + m * ROW;
             var th = limiters[m].control && limiters[m].control.th;
+            var lsuffix = lname.replace("limiter_", "");
             var ln = buildNode({
                 id: "gv-int-" + lname,
-                label: "limiter " + lname.replace("limiter_", ""),
-                sublabel: typeof th === "number" ? dbfs(th) : "",
+                label: "limiter " + (lsuffix === "mains" ? "L+R" : lsuffix),
+                sublabel: typeof th === "number" ? "limit " + dbfs(th) : "",
+                subRow: true,
                 colorKey: "dsp",
                 x: limX, y: ly,
                 inputs: ins.length ? ins : ["in"], outputs: outs.length ? outs : ["out"],
