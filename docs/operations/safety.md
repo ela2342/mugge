@@ -46,7 +46,7 @@ alternative (rows 14 and 21).
 | 2 | F-341 AC3 | The pre-flight `nc` commands (Section 5, checks #3 and #6) are verified on the Pi 5 NixOS image. Until then, no signal-gen measurement session on the Pi 5 |
 | 3 | US-172 | The HiFiBerry block is back to three working layers: layer (a) (`force_eeprom_read=0`) is verified to take effect, or the AE re-rules. The two-layer state is accepted only while nothing is connected to the HAT output (see "Outputs" below) |
 | 4 | US-170 | Pi 4 only (N/A on the Pi 5): the F-358 runtime check on the Pi 4 before any Pi 4 audio use |
-| 5 | F2 | Metering bridge nodes come back after a PipeWire restart. Until then, the F2 rule below |
+| 5 | F2 | Metering bridge nodes come back after a PipeWire restart. Holds since F-587 (bridges BindsTo/PartOf pipewire), verified on the Pi 5 (#93 Pi check: 3 of 3 restarts, back within 6 s). The F2 rule's checks (meters live, gate closed, signal-gen idle) still run after every restart. A bridge losing its connection while PipeWire keeps running (F-592) is not covered by this row and stays under the F2 rule's manual step. |
 | 6 | F-037 | Web UI on 8080 has no authentication. It is open on the LAN by owner ruling, accepted only while nothing is connected to any Pi output |
 | 7 | F-361 | The link audit protects only ports named `playback_AUX0..7` |
 | 8 | F-373 | After a USB re-enumeration the USBStreamer sink recovers without a PipeWire restart. The fix is re-tested with a physical replug: afterwards the USBStreamer hardware mixer reads no higher than before, all 16 gain values are 0, read as in "Gains at boot" (node state logged, F-395) and the gate is closed (AE) |
