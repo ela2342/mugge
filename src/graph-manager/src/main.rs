@@ -265,6 +265,10 @@ fn run_pipewire(
     // limits were last applied or checked (the indicators' ceilings).
     let pending_open: Rc<RefCell<Option<PendingOpen>>> = Rc::new(RefCell::new(None));
     let limiter_gen: Rc<RefCell<Option<open_guard::Generation>>> = Rc::new(RefCell::new(None));
+    // F-348 (Arch): what GM last wrote at open_gate, with the convolver node
+    // id it went to; the 30-s check compares the running values with it (a
+    // new node = the conf's boot values again).
+    let last_writes: Rc<RefCell<Option<(u32, Vec<open_guard::Write>)>>> = Rc::new(RefCell::new(None));
 
     // US-140: Settlement epoch counters (deterministic reconciler settlement).
     // Both live on the PW main loop thread — Cell<u64> is sufficient (no sync needed).
@@ -371,6 +375,7 @@ fn run_pipewire(
         let close_reason = close_reason.clone();
         let pending_open = pending_open.clone();
         let limiter_gen = limiter_gen.clone();
+        let last_writes = last_writes.clone();
         move |_expirations| {
             // Drain all pending commands.
             while let Ok(cmd) = cmd_rx.try_recv() {
@@ -412,7 +417,7 @@ fn run_pipewire(
             }
             // F-348 (e)+(f): a pending open_gate's read-back.
             poll_pending_open(&pending_open, &reg_handle, &gate_open, &close_reason,
-                              &active_venue, &event_tx, &limiter_check, &limiter_gen);
+                              &active_venue, &event_tx, &limiter_check, &limiter_gen, &last_writes);
         }
     });
     _rpc_timer
@@ -470,6 +475,7 @@ fn run_pipewire(
         let limiter_check = limiter_check.clone();
         let close_reason = close_reason.clone();
         let limiter_gen = limiter_gen.clone();
+        let last_writes = last_writes.clone();
         move |_expirations| {
             run_gain_integrity_check(
                 &gain_integrity_state,
@@ -479,7 +485,7 @@ fn run_pipewire(
                 &graph,
                 &gate_open,
                 &gate_zero,
-                (&limiter_record, &coeffs, &limiter_check, &limiter_gen),
+                (&limiter_record, &coeffs, &limiter_check, &limiter_gen, &last_writes),
                 &close_reason,
             );
         }
@@ -1185,6 +1191,7 @@ fn poll_pending_open(
     event_tx: &std::sync::mpsc::Sender<rpc::GraphEvent>,
     limiter_check: &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
     limiter_gen: &std::rc::Rc<std::cell::RefCell<Option<open_guard::Generation>>>,
+    last_writes: &std::rc::Rc<std::cell::RefCell<Option<(u32, Vec<open_guard::Write>)>>>,
 ) {
     let now = std::time::Instant::now();
     if pending.borrow().as_ref().map_or(true, |p| now < p.next_read) {
@@ -1216,6 +1223,7 @@ fn poll_pending_open(
           p.plan.writes.len(), p.plan.gen.name, p.plan.gen.source);
     *limiter_check.borrow_mut() = Some(Ok(()));
     *limiter_gen.borrow_mut() = Some(p.plan.gen.clone());
+    *last_writes.borrow_mut() = Some((p.convolver_id, p.plan.writes.clone()));
     write_gains_and_open(reg_handle, p.convolver_id, &p.gains, gate_open, close_reason, active_venue, event_tx);
     let _ = p.reply.send(rpc::RpcResult::Ok);
 }
@@ -1364,6 +1372,7 @@ fn run_gain_integrity_check(
         &Option<(std::path::PathBuf, std::path::PathBuf)>,
         &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
         &std::rc::Rc<std::cell::RefCell<Option<open_guard::Generation>>>,
+        &std::rc::Rc<std::cell::RefCell<Option<(u32, Vec<open_guard::Write>)>>>,
     ),
     close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
 ) {
@@ -1383,11 +1392,25 @@ fn run_gain_integrity_check(
 
     // UX r2 b8717e63 indicators: the limiter guard on the same read, so the
     // web UI shows a missing or mismatched limiter without an Open attempt.
-    let (limiter_record, coeffs, limiter_check, limiter_gen) = limiter;
+    let (limiter_record, coeffs, limiter_check, limiter_gen, last_writes) = limiter;
     if limiter_record.is_some() {
         match limiter_verdict(limiter_record, coeffs, json_str) {
             Ok(plan) => {
-                *limiter_check.borrow_mut() = Some(Ok(()));
+                // F-348 (Arch): no writes here; the running th/clamp/delay
+                // must still be what GM last wrote (or the boot values).
+                let drift = match (limiter_record, limiter_guard::parse_pw_dump_params(json_str)) {
+                    (Some(Ok(shipped)), Ok(v)) => {
+                        let params: std::collections::BTreeMap<String, f64> = v.into_iter().collect();
+                        let cid = graph.borrow().node_by_name(watchdog::CONVOLVER_NODE_NAME).map(|c| c.id);
+                        let expected = match (&*last_writes.borrow(), cid) {
+                            (Some((id, w)), Some(c)) if *id == c => w.clone(),
+                            _ => open_guard::boot_writes(shipped, &params),
+                        };
+                        open_guard::check_drift(&expected, &params)
+                    }
+                    _ => Ok(()),
+                };
+                *limiter_check.borrow_mut() = Some(drift);
                 if let Some(p) = plan {
                     *limiter_gen.borrow_mut() = Some(p.gen);
                 }

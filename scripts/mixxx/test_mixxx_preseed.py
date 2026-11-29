@@ -273,7 +273,10 @@ class SpeakerLimiter(unittest.TestCase):
 
     def test_chain(self):
         for c, (lim, pin, pout) in self.CH.items():
-            self.assertIn((f"conv_{c}:Out", f"gain_{c}:In"), self.links)
+            # F-348 C5: conv -> delay -> gain on every speaker channel.
+            self.assertIn((f"conv_{c}:Out", f"delay_{c}:In"), self.links)
+            self.assertIn((f"delay_{c}:Out", f"gain_{c}:In"), self.links)
+            self.assertNotIn((f"conv_{c}:Out", f"gain_{c}:In"), self.links)
             self.assertIn((f"gain_{c}:Out", f"{lim}:{pin}"), self.links)
             self.assertIn((f"{lim}:{pout}", f"clamp_{c}:In"), self.links)
             into_clamp = [o for o, i in self.links if i == f"clamp_{c}:In"]

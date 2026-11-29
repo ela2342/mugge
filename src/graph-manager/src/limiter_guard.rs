@@ -53,6 +53,9 @@ pub struct LimiterRecord {
     pub caps: BTreeMap<String, Caps>,
     /// F-348 add-3: "amp_chain" | "shipped_speakers" (the shipped record only).
     pub cap_source: Option<String>,
+    /// F-348 C5 (the shipped record only): `delay_<node>` -> its numeric
+    /// settings (max_delay_s, boot "Delay (s)", pinned Feedback/Feedforward).
+    pub delays: BTreeMap<String, BTreeMap<String, f64>>,
 }
 
 /// F-348 add-3: one speaker channel's caps in the shipped record (linear).
@@ -156,7 +159,17 @@ impl LimiterRecord {
             }
         }
         let cap_source = v.get("cap_source").and_then(|c| c.as_str()).map(|s| s.to_string());
-        Ok(LimiterRecord { profile, instances, f_max_hz, slots: slot_info, backstop, fir_sha256, caps, cap_source })
+        let mut delays = BTreeMap::new();
+        if let Some(d) = v.get("delays").and_then(|d| d.as_object()) {
+            for (node, e) in d {
+                let m: BTreeMap<String, f64> = e
+                    .as_object()
+                    .map(|o| o.iter().filter_map(|(k, x)| x.as_f64().map(|f| (k.clone(), f))).collect())
+                    .unwrap_or_default();
+                delays.insert(node.clone(), m);
+            }
+        }
+        Ok(LimiterRecord { profile, instances, f_max_hz, slots: slot_info, backstop, fir_sha256, caps, cap_source, delays })
     }
 
     pub fn load(path: &str) -> Result<Self, String> {

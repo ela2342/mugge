@@ -182,6 +182,13 @@ PINNED = {"ovs": 0, "lk": 2.0, "at": 2.0, "rt": 20.0, "mode": 1, "knee": 1.0,
           "enabled": 1, "extsc": 0, "scp": 1.0}
 PINNED_STEREO = {"slink": 100.0}
 BACKSTOP_DB = 0.5
+# F-348 r2 §4 C5 (AE 2e316366): one builtin delay per speaker channel,
+# conv -> delay -> gain -> limiter -> clamp. "Delay (s)" in SECONDS (PW 1.6.2
+# plugin_builtin.c), boot 0; GM writes the generation's delays.json at
+# open_gate. Feedback/Feedforward pinned 0 (else a comb filter), guard-checked.
+MAX_DELAY_S = 0.05
+DELAY_PINNED = {"Feedback": 0.0, "Feedforward": 0.0}
+DELAY_BOOT = {"Delay (s)": 0.0, **DELAY_PINNED}
 # instance -> (plugin, the slots it limits, its ports per slot)
 INSTANCES = {
     "limiter_mains": (LSP_STEREO, ("combined_left_hp.wav", "combined_right_hp.wav"),
@@ -227,6 +234,12 @@ def render_conf_block(result: dict, indent: str = " " * 16) -> str:
         dbfs = round(_db(float(_fmt(th[inst]))), 2)
         lines += [f"# {inst}: th {dbfs} dBFS ({', '.join(result['slots'][n]['limit'] for n in slots)})",
                   "{", "    type    = lv2", f"    name    = {inst}", f'    plugin  = "{plugin}"',
+                  f"    control = {{ {ctl} }}", "}"]
+    for _, _, _, node in SLOTS:
+        ctl = " ".join(f'"{k}" = {_fmt(v)}' for k, v in DELAY_BOOT.items())
+        lines += [f"# delay_{node}: the generation's delays.json, written by GM at open_gate (boot 0 s)",
+                  "{", "    type    = builtin", f"    name    = delay_{node}", "    label   = delay",
+                  f'    config  = {{ "max-delay" = {_fmt(MAX_DELAY_S)} }}',
                   f"    control = {{ {ctl} }}", "}"]
     for node, lim in backstop(result).items():
         lines += [f"# backstop clamp_{node}: limiter th + {BACKSTOP_DB} dB; it should never act",
@@ -295,6 +308,8 @@ def shipped_record(result: dict, profile_name: str, cap_source: str = CAP_SOURCE
                     "shipped_ceiling": float(_fmt(th[inst_of[n]]))}
         for n, e in result["slots"].items()}
     rec["cap_source"] = cap_source
+    rec["delays"] = {f"delay_{node}": {"max_delay_s": MAX_DELAY_S, **DELAY_BOOT}
+                     for _, _, _, node in SLOTS}
     return rec
 
 

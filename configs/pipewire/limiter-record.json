@@ -28,6 +28,32 @@
    "shipped_ceiling": 0.180444
   }
  },
+ "delays": {
+  "delay_left_hp": {
+   "Delay (s)": 0.0,
+   "Feedback": 0.0,
+   "Feedforward": 0.0,
+   "max_delay_s": 0.05
+  },
+  "delay_right_hp": {
+   "Delay (s)": 0.0,
+   "Feedback": 0.0,
+   "Feedforward": 0.0,
+   "max_delay_s": 0.05
+  },
+  "delay_sub1_lp": {
+   "Delay (s)": 0.0,
+   "Feedback": 0.0,
+   "Feedforward": 0.0,
+   "max_delay_s": 0.05
+  },
+  "delay_sub2_lp": {
+   "Delay (s)": 0.0,
+   "Feedback": 0.0,
+   "Feedforward": 0.0,
+   "max_delay_s": 0.05
+  }
+ },
  "fir_sha256": {
   "combined_left_hp.wav": "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6",
   "combined_right_hp.wav": "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6",

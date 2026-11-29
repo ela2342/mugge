@@ -272,7 +272,58 @@ pub fn check_pinned(shipped: &LimiterRecord, params: &BTreeMap<String, f64>) -> 
             }
         }
     }
+    // F-348 C5 (AE 2e316366): the delays' pinned Feedback/Feedforward.
+    for (node, ctl) in &shipped.delays {
+        if !params.contains_key(&format!("{}:Delay (s)", node)) {
+            return Err(format!("delay missing: {} (not in the running convolver)", node));
+        }
+        for k in ["Feedback", "Feedforward"] {
+            let want = ctl.get(k).copied().unwrap_or(0.0);
+            match params.get(&format!("{}:{}", node, k)) {
+                Some(v) if (v - want).abs() <= TOL => {}
+                Some(v) => return Err(format!("delay mismatch: {} {} {} vs record {}", node, k, v, want)),
+                None => return Err(format!("delay mismatch: {} {} not readable", node, k)),
+            }
+        }
+    }
     Ok(())
+}
+
+/// What the conf boots with (the shipped record): every limiter's boot th,
+/// the boot clamps, the boot delays. The values GM "last wrote" before its
+/// first open_gate (Arch: the 30-s check compares the running ones to these).
+pub fn boot_writes(shipped: &LimiterRecord, params: &BTreeMap<String, f64>) -> Vec<Write> {
+    let mut w = Vec::new();
+    for (inst, ctl) in &shipped.instances {
+        if let Some(th) = ctl.get("th") {
+            w.push(Write { key: format!("{}:th", inst), value: *th, kind: WriteKind::Level });
+        }
+    }
+    for (clamp, v) in &shipped.backstop {
+        w.push(Write { key: format!("{}:Min", clamp), value: -v, kind: WriteKind::Level });
+        w.push(Write { key: format!("{}:Max", clamp), value: *v, kind: WriteKind::Level });
+    }
+    for (node, ctl) in &shipped.delays {
+        let key = format!("{}:Delay (s)", node);
+        if params.contains_key(&key) {
+            w.push(Write { key, value: ctl.get("Delay (s)").copied().unwrap_or(0.0), kind: WriteKind::Delay });
+        }
+    }
+    w
+}
+
+/// The 30-s drift check (Arch): the running th/clamp/delay = what GM last
+/// wrote (or the boot values). A difference names the control.
+pub fn check_drift(expected: &[Write], params: &BTreeMap<String, f64>) -> Result<(), String> {
+    check_readback(expected, params).map_err(|e| {
+        let inst = expected
+            .iter()
+            .find(|w| e.contains(&w.key))
+            .map(|w| w.key.split(':').next().unwrap_or("").to_string())
+            .unwrap_or_default();
+        // limiter_<x> keeps the indicators' "limiter mismatch: <instance>".
+        format!("limiter mismatch: {} drifted from what GM last wrote ({})", inst, e)
+    })
 }
 
 /// The cap for one node from the shipped record's selector.
@@ -435,9 +486,47 @@ mod tests {
         if with_delays {
             for (n, _) in NODES {
                 p.insert(format!("delay_{}:Delay (s)", n), 0.0);
+                p.insert(format!("delay_{}:Feedback", n), 0.0);
+                p.insert(format!("delay_{}:Feedforward", n), 0.0);
             }
         }
         p
+    }
+
+    #[test]
+    fn delay_pins_from_the_shipped_record() {
+        let s = shipped();
+        let mut p = running(true);
+        assert_eq!(check_pinned(&s, &p), Ok(()));
+        p.insert("delay_sub1_lp:Feedback".into(), 0.5);
+        assert_eq!(check_pinned(&s, &p).unwrap_err(), "delay mismatch: delay_sub1_lp Feedback 0.5 vs record 0");
+        let mut q = running(false);
+        assert!(check_pinned(&s, &q).unwrap_err().starts_with("delay missing: delay_"));
+        q.clear();
+        assert!(check_pinned(&s, &q).is_err());
+    }
+
+    #[test]
+    fn drift_against_the_boot_values_and_the_last_writes() {
+        let s = shipped();
+        let mut p = running(true);
+        for (clamp, v) in &s.backstop {
+            p.insert(format!("{}:Min", clamp), -v);
+            p.insert(format!("{}:Max", clamp), *v);
+        }
+        let boot = boot_writes(&s, &p);
+        assert_eq!(check_drift(&boot, &p), Ok(()));         // at boot: no red chips
+        let mut q = p.clone();
+        q.insert("limiter_sub1:th".into(), 0.5);
+        let e = check_drift(&boot, &q).unwrap_err();
+        assert!(e.starts_with("limiter mismatch: limiter_sub1 drifted"), "{}", e);
+        // After an open: the plan's writes are what GM last wrote.
+        let w = plan_writes(&s, &seed_gen(), &p).unwrap();
+        let after: BTreeMap<String, f64> = w.iter().map(|w| (w.key.clone(), w.value)).collect();
+        let mut r = p.clone();
+        r.extend(after);
+        assert_eq!(check_drift(&w, &r), Ok(()));
+        assert!(check_drift(&boot, &r).is_err(), "the opened values are not the boot values");
     }
 
     #[test]
@@ -459,15 +548,15 @@ mod tests {
     #[test]
     fn b_pinned_from_the_shipped_record() {
         let s = shipped();
-        let mut p = running(false);
+        let mut p = running(true);
         assert_eq!(check_pinned(&s, &p), Ok(()));
         p.insert("limiter_sub1:enabled".into(), 0.0);
         assert_eq!(check_pinned(&s, &p).unwrap_err(), "limiter mismatch: limiter_sub1 enabled 0 vs record 1");
-        let mut p = running(false);
+        let mut p = running(true);
         p.remove("limiter_mains:th");
         assert!(check_pinned(&s, &p).unwrap_err().starts_with("limiter missing: limiter_mains"));
         // A running th other than the boot th is fine here: (e) checks it.
-        let mut p = running(false);
+        let mut p = running(true);
         p.insert("limiter_sub1:th".into(), 0.5);
         assert_eq!(check_pinned(&s, &p), Ok(()));
     }
