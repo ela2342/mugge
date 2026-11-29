@@ -42,6 +42,16 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- MERGED 2026-11-29 (v392): #93 (WS-A part 2: limiters, F-587, F-581
+  filters) is in main as 35719367. AMPS-ON ORDER (team-lead + AE
+  7819d171): HOME play on #93's build needs row 24 in safety.md on
+  MAIN (WS-A part 3 or a docs-only PR first), the F-604 guard test
+  once and the AE's limiter-control read; the rest of part 3 and the
+  F-348 / Activate fix (D-117) are GIG-blocking. Later owner
+  decisions: D-117 (fix Activate properly; supersedes D-114), D-118
+  (one mute / gate control; supersedes D-112's "both"), D-119 (the
+  Mixxx upstream issue + PR, authorised), D-120 (Mac disk stop line 2
+  GiB).
 - OWNER DECISIONS 2026-11-29 morning (v391): D-110 move to the patched
   native Mixxx (ignore the old library; the CM executes); D-111 F-320
   E option 1, silent on a GM crash ("Play it safe here"); D-112 MUTE +
@@ -4389,6 +4399,136 @@ priority!"
     (PO); F-602 (owner); F-606 classification (worker-10); the QE N-1
     / N-2 contents (PM gap). The amps-on state (header) applies.
     Others as in v390.
+  - v391 PUSHED (CM): dcdf694830201179015ce35e9067675db850ca6f. v392
+    bases on it and consumes PM addendum 201
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v392-add201-20261129.txt,
+    sha256
+    0b1eeefa692879043b6a514ce91e8b3fc0a16725d9705e97f815b8274bdac385).
+    Built at MILESTONE: #93 merged + owner decisions D-117 to D-120.
+  - #93 MERGED (by head sha 4d20ed93) as main
+    35719367d126a5599a1002732ef662b6431b5f9a; CI 46217221650 attempt 2
+    GREEN (attempt 1's e2e cancelled externally, cause unknown); QE C1
+    met by name. Verdicts at 4d20ed93: UX 08ce623a + interim r2
+    f6c4e3e3, AE 155fb237, QE 5601f188, Architect f2ca2a2d, SecSpec
+    12575eea, TW d4b9e6ed, AD de2cf12a. With it on main: the F-606 fix
+    (the gate E2E runs again; F-606 was REAL, worker-10 6fd50eb3 /
+    b4c98d5b); the AC13 q256 story text (r16b) CLOSED. F-587: fixed in
+    main, CLOSES only when the default boot runs a build with #93 + F2
+    + the tell pass (AE). NEXT: worker-10 starts WS-A part 3 (main
+    merged in); the D-110 Pi build runs (run 46257050374), then kit
+    r2b (r1 e77afe6e with the Architect + AE; pinned to #93's merge
+    toplevel).
+  - LATER OWNER DECISIONS 2026-11-29 (via team-lead / the CM): D-117
+    ACTIVATE PROFILE, verbatim: "No wait. Activating a profile should
+    do the right thing. Actually fix this, that behaviour is a bug."
+    SUPERSEDES D-114; F-610 (the warning; UX r1 debf88b6, r2 833ce9b6)
+    DROPPED, not built. F-348 becomes a FIX: activation produces the
+    SAME protected chain as the shipped one (no second conf.d chain;
+    limiters + clamps; gains booting at 0; gate and guard intact;
+    ideally via the versioned store / deploy path). The flow stays as
+    today; team-lead accepts the "Amps off?" step + the restart (the
+    owner told). Own branch after #93; GIG-BLOCKING (AE 9f3bc7f3).
+    D-118 MUTE vs GATE, verbatim: "Unless you explain to me the
+    semantic difference, mute and gate closed is the same thing, and
+    we should lose one. Probably the open/close gate." SUPERSEDES
+    D-112's "keep both" (f377dbe3 option (c) overtaken); ONE control,
+    UX with the AE, a mock-up before the build (design r1 0fa7ae34, AE
+    released, with team-lead for the owner). D-119: the Mixxx upstream
+    issue + PR for the F-595 fix (+ F-584 if separate) AUTHORISED:
+    very professional, tests where possible, AI assistance DISCLOSED,
+    team-reviewed + a fresh-context readability review; worker-6
+    drafts; the CM files from ela2342 after all reviews. D-120,
+    verbatim: "Lower your build limit to 2GB." The Mac stop line = 2
+    GiB free (was 5, D-086); the hold LIFTED (5.2 GiB); unchanged:
+    heavy builds prefer the GH ARM runner, one heavy local job at a
+    time with the CM's go, GC / store deletes / qcow2 compaction need
+    the owner's OK, new starts stop near 3 GiB (team-lead told); the
+    8.5 GiB drop likely a staged macOS update (unverified; install /
+    postpone = the owner).
+  - AMPS-ON ORDERING (AE correction
+    7819d171cb5a899679168e77d7b525a46cda4e86e1d203c18ee8fe8a3b023566 +
+    team-lead; supersedes v390 / v391 "part 3 before any amps-on on
+    #93's build" for everything except row 24): F-607, the F-320 E fix
+    and F-608 (O1 / O3), F-609 and the TW lines block a GIG, NOT home
+    play (#93's build is safer than 1b in every respect; F-320 E and
+    the ws-drop gap exist on 1b too). HOME play on #93's build is
+    allowed like on 1b PLUS (a) the F-604 guard test once (amps off,
+    owner OK) and (b) the AE's read of the live limiter controls
+    (enabled 1, extsc 0, scp 1, slink 100). The ROW-24 DOCS CONDITION
+    STAYS (team-lead): row 24 in safety.md on MAIN before the FIRST
+    HOME amps-on on #93's build (it IS the guard test): part 3 merges
+    first, or the TW's row-24 commit goes in as a tiny docs-only PR.
+    D-110 config confirmed by the AE (same file), with three
+    ready-check reads: (R1) force-quantum and USBStreamer QUANT 256;
+    (R2) Mixxx not a driver, 0 links to the USBStreamer, no
+    --developer; (R3) the effective mixxx.cfg RG 0, both boosts 0,
+    pipewire 1, force_buffer_size 0. D-110 meaning: keep the FRESH
+    library; main-schema40 is NOT renamed back.
+  - F-348 (the Activate bug, D-117): the AE's facts: Activate writes
+    ~/.config/.../30-filter-chain-convolver.conf with no limiters, no
+    clamps and the profile gains as defaults; at the next PW restart
+    those NON-ZERO gains go LIVE WITHOUT Open Gate. The Architect:
+    PipeWire loads BOTH conf.d fragments, so Activate adds a SECOND
+    chain with the SAME node names (observed on this Pi 2026-11-28:
+    two USBStreamer nodes); which chain GM links into is undefined.
+    The AE
+    (9f3bc7f30d5197ca561b65ef0193310c898f2c889a3f37eb05a35ef42ffa8009,
+    code at 4d20ed93): every gate component (GM open / close /
+    watchdog, the planned F-320 E zeroing, the limiter guard, the
+    web-UI MUTE sweep) then acts on only ONE chain, whichever it finds
+    first, so MUTE may zero the chain that is not reaching the
+    speakers; only the amps' switch is certain: GIG-BLOCKING until
+    fixed. FIX DESIGN CLEARED for after #93: Architect r1 818936d6 +
+    addendum-1 55ba9a09; SecSpec APPROVE 21bb1d21; AE FINAL verdict
+    APPROVE with conditions
+    2dd2d56a08e3453cc926e6deddcfdb127e8e7f9031d96c4c4fc060f8c6a27ec3
+    (supersedes 06193473; the SecSpec's per-channel cap at the shipped
+    maximum = the AE's C2; the validator recomputes limiter.json;
+    clamps at th + 0.5 dB read back; order guard -> th / clamp / delay
+    -> read-back -> gains; delays in seconds, range-checked, written
+    only with the gate closed). TEAM-LEAD CARVE-OUT (owner decisions,
+    out of the build until the owner rules): (a) C1's second half,
+    refusing speaker identities neither shipped nor AE-reviewed (= the
+    "human check before amps-on" question); (b) a venue for profile X
+    opened on profile Y (the AE recommends GM refuses). Implementer
+    brief: the Architect's r1 34b890f7 still has the carved-out
+    refusal; r2 requested. IMPLEMENTER: worker-10, SEQUENCED (WS-A
+    part 3 first, then F-348 from main after #93; in parallel only if
+    the CM confirms disjoint files).
+  - US-184 RELEASED (PO):
+    live/product-owner/US-184-story-po-r1-20261129.md
+    (daf160cd6226e2a6e123c096bc09dab964a5b1e395d89ae308266ad92d8316f3);
+    AC1 owner design approval before any build; AC2 one graph 20 Hz -
+    20 kHz, one line per channel = the loaded FIR x the channel gain,
+    the delay in the legend; AC3 from what is loaded on the Pi, naming
+    the generation / filter set / venue; AC4 gate closed -> "no sound"
+    + the lines Open Gate would give; AC5 a current-vs-proposed
+    overlay before Activate / a filter deploy, the existing confirm
+    stays; AC6 limiter thresholds per channel; AC7 correctness tests;
+    AC8 read-only, desktop + phone; placement depends on b671a1f4; out
+    of scope the measured response (US-120). UX design r1
+    live/ux-specialist/US-184-design-r1.txt
+    (89151e3fb48dc4bd648a91ce17b58df18ed572bf0b713f77bd544ecd4b9282c5;
+    AE facts 7d0251e2) with team-lead for the OWNER.
+  - OTHER RECORDS: QE N-1 / N-2 (qe-PR93-C1-4d20ed93-r1.md, 5601f188):
+    N-1 no test for the MUTING display (rides with UX F1 in part 3);
+    N-2 the 1.5 s hold is safe only with periodic snapshots;
+    /ws/system sends at least 1/s (ws_system.py:81, :85, :132-133):
+    answered. F-611 LAYOUT: build the UX-recommended variant (r2
+    b8717e63); the owner sees a screenshot before merge. The F-595
+    power-on series: owner-gated, not today, unscheduled. Owner notes:
+    live/project-manager/owner-note-decisions-recorded-20261129-r2.md
+    (81a8ff0cab2d7dab7d81fde67deead9a8c3151925392faf4b9adf971633fa1a2;
+    r1 efca4dbc VOID); summary r7 dropped.
+  - OPEN TRACKING (v392; supersedes v391's line): WS-A part 3
+    (worker-10; row 24 docs gate home play on #93's build); D-110 (the
+    native Mixxx default on the #93 build: run 46257050374, kit r2b);
+    F-348 fix (after part 3); OWNER DECISIONS PENDING: the D-118
+    mock-up (0fa7ae34), the US-184 design (89151e3f), the workflow
+    model (b671a1f4) incl. the human check / C1 second half and the
+    venue-profile refusal; F-602 upstream (worker-6 drafting); F-612;
+    the F-595 cold series. The amps-on state (header) applies. Others
+    as in v391.
 
 ## Reserved IDs
 
@@ -4684,6 +4824,8 @@ Next free (v389; supersedes the line above; F-604 filed in this
 version): F-605, US-184, D-110, T66.
 Next free (v391; supersedes the line above; F-605 to F-611, US-184 and
 D-110 to D-116 filed in this version): F-612, US-185, D-117, T66.
+Next free (v392; supersedes the line above; F-612 and D-117 to D-120
+filed in this version): F-613, US-185, D-121, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -6020,6 +6162,29 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-348 UPDATE (v392; D-117):** now a FIX TO BUILD and GIG-BLOCKING:
+  Activate profile adds a SECOND chain with the same node names (no
+  limiters, no clamps, non-zero gains live at the next PW restart
+  without Open Gate); every gate component then acts on one undefined
+  chain, so even MUTE may miss. Fix: activation produces the SAME
+  protected chain (design cleared: Architect 818936d6 + 55ba9a09,
+  SecSpec 21bb1d21, AE 2dd2d56a with conditions; carve-outs to the
+  owner). worker-10 after WS-A part 3. CLOSES F-348 when built +
+  verified on the Pi.
+
+- **F-609 / F-610 UPDATE (v392):** F-610 (the Activate warning)
+  DROPPED by D-117 (superseded by the F-348 fix). F-609 SCOPE CHANGED
+  by D-118: ONE mute / gate control that always acts (the owner: "lose
+  one. Probably the open/close gate."); UX design r1 0fa7ae34 (AE
+  released) to the owner as a mock-up BEFORE the build; GIG-blocking,
+  home play not (AE 7819d171).
+
+- **WS-A PART 3 UPDATE (v392):** after #93's merge worker-10 starts it
+  (main merged in). Its row-24 safety.md text is the ONLY item that
+  gates HOME amps-on on #93's build (team-lead); everything else in it
+  is GIG-blocking (AE 7819d171). The F-320 E fix (D-111) is IN it;
+  F-609 follows the D-118 owner mock-up.
 
 - **WS-A PART 3** (tracking entry, v391; worker-10, ws/A-part3, last
   head af2f47cf + the TW docs bd575f63; a PR after #93 merges; MUST
@@ -18687,6 +18852,15 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
     the AE's.
 
 ## P2
+
+- **F-612** P2 (QE + worker-10):
+  test_gate_closed_e2e.py::TestGateStartsClosed::test_gate_api_confirms_closed
+  SKIPS in CI with "Gate status API not available"
+  (test_gate_closed_e2e.py:137); pre-existing (also skipping on
+  77c8d0c0). A skipping test is no evidence. Fix: provide the gate
+  status API in the CI stack (local-demo) or make the test fail
+  instead of skip. Dup check: no backlog hit; the same class as F-606.
+  Related: F-606, F-362, F-580.
 
 - **F-606** P2 (QE + worker-10): the E2E
   test_gate_open_close_via_api_reflected_in_browser SKIPS in CI at
