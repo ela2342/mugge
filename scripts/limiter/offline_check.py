@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Offline per-speaker limiter check (AE limiter r4, Q2 as ruled).
 
-Runs the pinned LSP limiters through lilv's ``lv2apply`` (a direct offline
-LV2 host, no PipeWire) with exactly the settings of limiter-record.json:
+Runs the pinned LSP limiters through ``lv2host`` (lv2host.c next to this
+file: a direct offline LV2 host on lilv, no PipeWire; it provides urid:map
+like PipeWire does, which lilv's lv2apply does not, so LSP crashed there)
+with exactly the settings of limiter-record.json:
 
 1. +6 dBFS sine and kick into each instance at gain 0 dB -> output peak <= the
    instance's ceiling (th);
@@ -11,11 +13,13 @@ LV2 host, no PipeWire) with exactly the settings of limiter-record.json:
 
 Mains: the stereo instance with a 2-ch file; subs: mono files.
 
-usage: offline_check.py RECORD VENUE_YML WORKDIR   (LV2_PATH must name lsp-plugins)
+usage: offline_check.py RECORD VENUE_YML WORKDIR   (LV2_PATH must name lsp-plugins;
+       $LV2HOST = the lv2host binary, default "lv2host")
 """
 
 import json
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -54,7 +58,7 @@ def run(inst, ctl, plugin, x, channels, work, tag):
     data = np.stack([x] * channels, axis=1) if channels == 2 else x
     src, dst = work / f"{inst}-{tag}-in.wav", work / f"{inst}-{tag}-out.wav"
     sf.write(str(src), data.astype(np.float32), RATE, subtype="FLOAT")
-    args = ["lv2apply", "-i", str(src), "-o", str(dst)]
+    args = [os.environ.get("LV2HOST", "lv2host"), "-i", str(src), "-o", str(dst)]
     for k, v in ctl.items():
         args += ["-c", k, repr(float(v))]
     subprocess.run(args + [plugin], check=True)
