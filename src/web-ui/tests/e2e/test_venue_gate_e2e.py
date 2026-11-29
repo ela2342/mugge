@@ -40,10 +40,10 @@ def _probe_server(url: str) -> bool:
 
 
 @pytest.fixture(scope="module")
-def local_demo_url():
+def local_demo_url(require_stack):
     url = os.environ.get("LOCAL_DEMO_URL", "http://localhost:8080")
     if not _probe_server(url):
-        pytest.skip(
+        require_stack(
             f"Local-demo server not reachable at {url}. "
             f"Start it with: nix run .#local-demo")
     return url
@@ -122,7 +122,8 @@ class TestVenueSelection:
                 found = True
                 break
         if not found:
-            pytest.skip("No venue options available")
+            # F-614 (QE e2988620, kind D): the stack ships venue profiles.
+            pytest.fail("No venue options available", pytrace=False)
 
         config_page.wait_for_timeout(500)
         apply_btn = config_page.locator("#venue-apply-btn")

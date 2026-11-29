@@ -297,13 +297,17 @@ class SpeakerLimiter(unittest.TestCase):
             self.assertTrue(0.003981 <= ctl["th"] < 1.0, (lim, ctl["th"]))
 
     def test_backstop_clamps(self):
-        """Each backstop sits 0.5 dB above its limiter's threshold."""
+        """Each backstop sits 0.5 dB above its limiter's threshold, except a
+        SILENT slot (no speaker / no power data, owner rule #99): clamp 0."""
         th = {lim: float(re.search(r'name\s*=\s*' + lim + r'\s+plugin[^{]*\{[^}]*"th"\s*=\s*([0-9.e-]+)', self.t).group(1))
               for lim in ("limiter_mains", "limiter_sub1", "limiter_sub2")}
         for c, (lim, _, _) in self.CH.items():
             m = re.search(r'name\s*=\s*clamp_' + c + r'\s+label\s*=\s*clamp\s+control\s*=\s*\{([^}]*)\}', self.t)
             self.assertIsNotNone(m, c)
             ctl = dict(re.findall(r'"(\w+)"\s*=\s*(-?[0-9.e-]+)', m.group(1)))
+            if float(ctl["Max"]) == 0.0:
+                self.assertEqual(th[lim], 0.003981, f"silent clamp_{c} with a live limiter th")
+                continue
             self.assertAlmostEqual(float(ctl["Max"]), th[lim] * 10 ** (0.5 / 20), delta=th[lim] * 1e-4)
             self.assertEqual(float(ctl["Min"]), -float(ctl["Max"]))
 

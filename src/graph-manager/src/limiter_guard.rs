@@ -242,7 +242,11 @@ pub fn status_json(
         "checked": checked,
         "ok": ok,
         "reason": reason,
-        "failsafe": rec.slots.values().any(|s| s.limit == "fail-safe"),
+        // Owner rule #99: no fail-safe ceiling exists any more; a slot without
+        // its own speaker + amp data is silent (D-123 shows it).
+        "failsafe": false,
+        "silent": rec.slots.values().filter(|s| s.limit == "no-data" || s.limit == "no-speaker")
+            .map(|s| s.node.clone()).collect::<Vec<_>>(),
         "channels": channels,
     })
 }
@@ -440,7 +444,8 @@ mod tests {
         assert_eq!(v["failsafe"], false);
         assert_eq!(v["channels"]["left_hp"]["dbfs"], -33.85);
         assert_eq!(v["channels"]["sub1_lp"]["dbfs"], -14.87);
-        assert_eq!(v["channels"]["sub2_lp"]["limit"], "same-kind");
+        assert_eq!(v["channels"]["sub2_lp"]["limit"], "no-speaker");
+        assert_eq!(v["silent"], serde_json::json!(["sub2_lp"]));
         assert_eq!(v["channels"]["right_hp"]["backstop"], 0.0215061);
         let v = status_json(&rec, &Some(Err("limiter missing: limiter_sub1 (x)".into())));
         assert_eq!((v["checked"].clone(), v["ok"].clone()), (serde_json::json!(true), serde_json::json!(false)));
@@ -448,9 +453,7 @@ mod tests {
         assert_eq!(status_json(&rec, &Some(Ok(())))["ok"], true);
         assert_eq!(status_json(&None, &None)["record"], "none");
         assert_eq!(status_json(&Some(Err("bad".into())), &None)["record"], "unreadable");
-        let fs = shipped.replacen("\"limit\": \"amp\"", "\"limit\": \"fail-safe\"", 1);
-        assert!(fs != shipped);
-        assert_eq!(status_json(&Some(LimiterRecord::parse(&fs)), &None)["failsafe"], true);
+        assert_eq!(status_json(&rec, &None)["failsafe"], false);
     }
 
     /// tests/fixtures/limiter-record.json is a byte-identical copy of the

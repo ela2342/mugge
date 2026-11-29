@@ -20,15 +20,18 @@ expectations and GM's gate guard all use its output (r2 section 4).
   committed set). It applies to the amp-clip limit only, not to the heat limit.
 - K_cal: a separate named margin for the unmeasured amp gain, 1.0 dB (A35).
 - The mains share ONE stereo limiter: its threshold = min(left, right) (E3).
-- A slot without a speaker gets the lowest ceiling of its kind (AE r4: sub2 =
-  sub1), else the lowest of all.
-- Fail-safe (r2 section 4): a speaker with an unparsable value gets the lowest
-  computed ceiling, with a finding; no parsable speaker at all = an error.
-- D-123 (owner): a profile speaker entry may set
-  ``limiter_ceiling_override_dbfs``. That slot then uses the override, always
-  clamped to the slot's amp-chain cap (amp_clip_cap), with limit
-  "user-override"; the record notes the requested value and whether it was
-  clamped. Overrides never feed the fail-safe floor of other slots.
+- Owner rule (F-348, #99): a limiter value comes ONLY from that slot's own
+  speaker + amp pair; nothing is borrowed, shared or floored. "The only
+  safe value for an unknown speaker is negative infinity": a slot whose
+  speaker has no power data, or that has no speaker, is SILENT (its backstop
+  clamp at 0, its limiter at the LSP minimum th), with a warning, until the
+  owner enters power data or sets the slot's limiter (D-123).
+- D-123 (owner): a profile speaker entry may set the slot's limiter itself,
+  ``limiter_ceiling_override_dbfs``. The owner's value wins over a value
+  computed from power data (team-lead), always capped at the slot's amp-chain
+  cap (amp_clip_cap), with limit "user-set"; the record notes the value, the
+  data-derived dBFS (if any) and whether it was capped. A set value unmutes a
+  silent slot.
 """
 
 from __future__ import annotations
@@ -60,12 +63,11 @@ K_CAL_DB = 1.0
 F_MAX_FLOOR_DB = -60.0
 Z_MIN_FACTOR = 0.8
 OVERRIDE_KEY = "limiter_ceiling_override_dbfs"
-LIMIT_OVERRIDE = "user-override"
-LIMIT_FAILSAFE = "fail-safe"
+LIMIT_USER_SET = "user-set"
 
 
 def override_dbfs(spk: dict) -> float | None:
-    """The speaker entry's D-123 ceiling override (dBFS), or None.
+    """The speaker entry's D-123 user-set limiter (dBFS), or None.
 
     Raises ValueError for a value that is set but not a finite number <= 0
     (the publish validator then refuses the profile)."""
@@ -117,35 +119,6 @@ def _sha256(path: str) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def shipped_identity_floor(kind: str, amp: dict, dac: dict, k_cal_db: float = K_CAL_DB,
-                           identities_dir: Path | None = None) -> float | None:
-    """F-348 (AE 3e23df06): the LOWEST ceiling of any SHIPPED speaker identity
-    on this role's amp chain (min(heat, the role's amp term) / full scale),
-    the fail-safe floor for a slot whose own power data is missing. Today
-    the CHN-50P, -33.85 dBFS, for mains and subs. None if no shipped
-    identity has power data."""
-    import os
-    import yaml
-    d = identities_dir or Path(os.environ.get("MUGGE_SPEAKERS_SHIPPED_DIR") or
-                               Path(__file__).resolve().parents[2] / "configs" / "speakers") / "identities"
-    v_dac = float(dac["output_level_0dbfs_vrms"])
-    g_amp = float(amp["voltage_gain"])
-    v_amp = math.sqrt(float(amp["max_output_power_watts"]) * float(amp["nominal_impedance_ohm"]))
-    full = v_dac * g_amp * _lin(k_cal_db)
-    clip = v_amp / _lin(role_k_isp_db(kind))
-    out = []
-    for f in sorted(Path(d).glob("*.yml")):
-        try:
-            ident = yaml.safe_load(f.read_text()) or {}
-            p = float(ident["max_power_watts"])
-            z = float(ident.get("min_impedance_ohm") or Z_MIN_FACTOR * float(ident["impedance_ohm"]))
-        except (OSError, KeyError, TypeError, ValueError):
-            continue
-        if p > 0 and z > 0:
-            out.append(min(math.sqrt(p * z), clip) / full)
-    return min(out) if out else None
-
-
 def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
                      firs: dict[str, str] | None = None,
                      k_cal_db: float = K_CAL_DB) -> dict:
@@ -175,20 +148,17 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
             key, spk = by_ch[ch]
             entry["speaker"] = key
             entry["identity"] = spk.get("identity")
-            ident = identities.get(spk.get("identity")) or {}
             ov = override_dbfs(spk)
             if ov is not None:
-                # D-123: the user's ceiling, clamped below to nothing and above
-                # to the slot's own amp-chain cap; computed in the loop below.
                 entry["override_dbfs"] = ov
+            ident = identities.get(spk.get("identity")) or {}
             try:
                 p = float(ident["max_power_watts"])
                 z = float(ident.get("min_impedance_ohm") or Z_MIN_FACTOR * float(ident["impedance_ohm"]))
                 if p <= 0 or z <= 0:
                     raise ValueError("non-positive")
-            except (KeyError, TypeError, ValueError) as exc:
-                if "override_dbfs" not in entry:
-                    findings.append(f"{key}: unparsable power/impedance ({exc}); lowest ceiling used")
+            except (KeyError, TypeError, ValueError):
+                pass   # no power data: the amp-chain cap below, with the warning
             else:
                 heat = math.sqrt(p * z)
                 clip = v_amp / _lin(role_k_isp_db(kind))   # = amp_clip_cap x full scale
@@ -196,51 +166,30 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
                 entry["mult"] = min(heat, clip) / full_scale_v
         out[name] = entry
 
-    computed = [e["mult"] for e in out.values() if "mult" in e]
-    needs_borrow = [n for n, e in out.items() if "mult" not in e and "override_dbfs" not in e]
-    if not computed and needs_borrow and not any("override_dbfs" in e for e in out.values()):
-        raise CeilingError("no speaker with a parsable power/impedance: no ceilings")
-    lowest = min(computed) if computed else None
-    # The data-derived ceilings, taken before any override replaces one: a
-    # slot without a speaker borrows from these, never from an override.
-    data_mult = {n: (e["mult"], e["kind"]) for n, e in out.items() if "mult" in e}
+    # D-123: the owner's value wins over the data, capped at the amp limit.
     for name, _, kind, _ in SLOTS:
         e = out[name]
-        own_clip = v_amp / _lin(role_k_isp_db(kind)) / full_scale_v
-        if "override_dbfs" in e:
-            # D-123: a user override replaces the computed ceiling, always
-            # clamped to the slot's amp-chain cap.
-            e["computed_limit"] = e.get("limit")
-            req = _lin(e["override_dbfs"])
-            e["override_clamped"] = req > own_clip
-            e["mult"], e["limit"] = min(req, own_clip), LIMIT_OVERRIDE
+        if "override_dbfs" not in e:
             continue
+        own_clip = v_amp / _lin(role_k_isp_db(kind)) / full_scale_v
+        req = _lin(e["override_dbfs"])
+        e["data_dbfs"] = round(_db(e["mult"]), 2) if "mult" in e else None
+        e["override_clamped"] = req > own_clip
+        e["mult"], e["limit"] = min(req, own_clip), LIMIT_USER_SET
+
+    # Owner rule (#99): no borrowing; an unknown speaker is SILENT.
+    for name, _, kind, _ in SLOTS:
+        e = out[name]
         if "mult" in e:
             continue
+        e["mult"] = LSP_TH_MIN
         if e["speaker"] is None:
-            same = [m for m, k in data_mult.values() if k == kind]
-            if same:
-                e["mult"], e["limit"] = min(same), "same-kind"
-            elif lowest is not None:
-                e["mult"], e["limit"] = lowest, "lowest"
-            else:
-                floor = shipped_identity_floor(kind, amp, dac, k_cal_db)
-                if floor is None:
-                    raise CeilingError("no speaker with a parsable power/impedance: no ceilings")
-                e["mult"], e["limit"] = floor, LIMIT_FAILSAFE
+            e["limit"] = "no-speaker"
+            findings.append(f"No speaker on {e['node']}: this output stays silent.")
         else:
-            # AE 3e23df06: no power data -> never the amp's limit; at most the
-            # most fragile SHIPPED speaker on this amp chain.
-            floor = shipped_identity_floor(kind, amp, dac, k_cal_db)
-            cands = [x for x in (lowest, floor) if x is not None]
-            if not cands:
-                raise CeilingError("no speaker with a parsable power/impedance: no ceilings")
-            e["mult"], e["limit"] = min(cands), LIMIT_FAILSAFE
-        # F-348 (AE 39e268c3, mains too): a borrowed ceiling never exceeds the
-        # slot's own role amp term (e.g. mains without power data must not get
-        # a sub's ceiling, which uses a smaller K_isp): th <= cap by construction.
-        if e["mult"] > own_clip:
-            e["mult"] = own_clip
+            e["limit"] = "no-data"
+            findings.append(f"No power data for {e['speaker']}: this output stays silent until you "
+                            f"enter its power data or set its limiter.")
     for e in out.values():
         e["dbfs"] = round(_db(e["mult"]), 2)
     mains_th = min(out["combined_left_hp.wav"]["mult"], out["combined_right_hp.wav"]["mult"])
@@ -261,6 +210,10 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
 # ---------------------------------------------------------------------------
 
 LSP_MONO = "http://lsp-plug.in/plugins/lv2/limiter_mono"
+# The LSP limiters' lowest th (limiter_{mono,stereo}.ttl lv2:minimum, -48 dB):
+# a silent slot's limiter sits there; its clamp at 0 makes it silent.
+LSP_TH_MIN = 0.003981
+SILENT = ("no-data", "no-speaker")
 LSP_STEREO = "http://lsp-plug.in/plugins/lv2/limiter_stereo"
 # r2 section 3, all pinned (LSP defaults differ: boost/alr ON, lk/at/rt 5 ms).
 # mode 1 = "Herm Wide"; ovs 0 = None (sample peak); dith 0 = None.
@@ -312,7 +265,9 @@ def backstop(result: dict) -> dict[str, float]:
     out = {}
     for inst, (_, slots, _) in INSTANCES.items():
         for name in slots:
-            out[result["slots"][name]["node"]] = float(_fmt(th[inst])) * _lin(BACKSTOP_DB)
+            e = result["slots"][name]
+            # A silent slot (owner: unknown = -inf): the clamp passes nothing.
+            out[e["node"]] = 0.0 if e.get("limit") in SILENT else float(_fmt(th[inst])) * _lin(BACKSTOP_DB)
     return out
 
 
@@ -332,7 +287,8 @@ def render_conf_block(result: dict, indent: str = " " * 16) -> str:
                   f'    config  = {{ "max-delay" = {_fmt(MAX_DELAY_S)} }}',
                   f"    control = {{ {ctl} }}", "}"]
     for node, lim in backstop(result).items():
-        lines += [f"# backstop clamp_{node}: limiter th + {BACKSTOP_DB} dB; it should never act",
+        lines += [(f"# backstop clamp_{node}: limiter th + {BACKSTOP_DB} dB; it should never act" if lim > 0
+                   else f"# clamp_{node}: SILENT (no speaker or no power data: passes nothing; owner rule #99)"),
                   "{", "    type    = builtin", f"    name    = clamp_{node}", "    label   = clamp",
                   f'    control = {{ "Min" = -{_fmt(lim)} "Max" = {_fmt(lim)} }}', "}"]
     lines.append(END)
@@ -353,7 +309,7 @@ def record(result: dict, profile_name: str) -> dict:
         "backstop": {f"clamp_{n}": float(_fmt(v)) for n, v in backstop(result).items()},
         "fir_sha256": {n: e["fir_sha256"] for n, e in result["slots"].items()},
         "slots": {n: {**{k: e[k] for k in ("node", "speaker", "dbfs", "limit", "k_isp_db", "f_max_hz")},
-                      **{k: e[k] for k in ("override_dbfs", "override_clamped") if k in e}}
+                      **{k: e[k] for k in ("override_dbfs", "override_clamped", "data_dbfs") if k in e}}
                   for n, e in result["slots"].items()},
     }
 
@@ -366,31 +322,15 @@ CAP_SOURCE = "amp_chain"
 CAP_SOURCES = ("amp_chain", "shipped_speakers")
 
 
-def boot_th(result: dict) -> float:
-    """F-348 r2 §4 C3 (AE): every limiter boots at the LOWEST shipped ceiling
-    (today the mains, -33.85 dBFS); GM writes the loaded generation's th at
-    open_gate."""
-    return min(float(_fmt(v)) for v in instance_th(result).values())
-
-
-def boot_result_for_conf(result: dict) -> dict:
-    """``result`` with every slot at the boot th, so the conf block and the
-    shipped record boot every limiter (and clamp) at the lowest ceiling."""
-    th = boot_th(result)
-    slots = {n: {**e, "mult": th} for n, e in result["slots"].items()}
-    return {**result, "slots": slots, "mains_th": th}
-
-
 def shipped_record(result: dict, profile_name: str, cap_source: str = CAP_SOURCE) -> dict:
     """The root-owned record GM gets (configs/pipewire/limiter-record.json):
-    the boot settings (instances/backstop at the boot th), the shipped FIR
-    set (fir_sha256, slots), and per speaker channel the two caps plus the
-    selector (F-348 add-3)."""
+    the boot settings (owner rule: every limiter and clamp at its OWN shipped
+    speaker + amp value), the shipped FIR set (fir_sha256, slots), and per
+    speaker channel the two caps plus the selector (F-348 add-3)."""
     if cap_source not in CAP_SOURCES:
         raise ValueError(f"cap_source {cap_source!r} not in {CAP_SOURCES}")
-    rec = record(boot_result_for_conf(result), profile_name)
+    rec = record(result, profile_name)
     rec["version"] = 2
-    rec["slots"] = record(result, profile_name)["slots"]   # the shipped FIRs' own facts
     th = instance_th(result)
     inst_of = {n: inst for inst, (_, slots, _) in INSTANCES.items() for n in slots}
     rec["caps"] = {
@@ -481,7 +421,7 @@ def main(argv=None) -> int:
         print("FINDING:", f)
     conf_p = Path(a.conf) if a.conf else root / CONF
     rec_p = Path(a.record) if a.record else root / RECORD
-    new_conf = splice(conf_p.read_text(), render_conf_block(boot_result_for_conf(res)))
+    new_conf = splice(conf_p.read_text(), render_conf_block(res))
     new_rec = json.dumps(shipped_record(res, BOOT_PROFILE), indent=1, sort_keys=True) + "\n"
     outputs = [(conf_p, new_conf), (rec_p, new_rec)]
     if not a.record:

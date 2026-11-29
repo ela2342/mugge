@@ -123,8 +123,8 @@ room, computes correction filters, and deploys them -- all from the web UI.
 > or reloaded. The generated filters stay in a new run dir for that session,
 > `~/.local/state/pi4audio/measurement/run-*/` (`$XDG_STATE_HOME/pi4audio/measurement/run-*/`
 > if `XDG_STATE_HOME` is set). An `output_dir` sent by the client is ignored.
-> Deploy comes back with US-174d's deploy gate, after the F-348 fix. Steps
-> 22-24 below describe that later behaviour.
+> Deploy comes back only with US-174d's deploy gate; the F-348 fix (#99)
+> does not re-enable it. Steps 22-24 below describe that later behaviour.
 
 ### 4a. Position the Microphone
 
@@ -231,9 +231,9 @@ room, computes correction filters, and deploys them -- all from the web UI.
 
 ### 4f. Deploy
 
-Currently skipped (F-348; see the interim note at the start of Phase 4).
-The wizard shows "Measure only: install disabled until US-174d" and
-installs nothing.
+Currently skipped until US-174d (see the interim note at the start of Phase 4).
+The wizard shows "Measure only for now: installing filters from a measurement
+comes with a later update (US-174d)." and installs nothing.
 
 22. When filter generation completes, the wizard enters the deploy phase.
     It closes the audio gate, validates the run, and publishes the WAV
@@ -249,7 +249,7 @@ installs nothing.
 
 ### 4g. Verification
 
-Currently skipped (F-348): there is no verification sweep. The wizard
+Currently skipped until US-174d: there is no verification sweep. The wizard
 reports only the static filter-generation checks from 4e.
 
 23. The wizard runs an automatic verification sweep. It plays a new sweep
@@ -272,7 +272,7 @@ reports only the static filter-generation checks from 4e.
 
 24. When all channels pass verification, the wizard shows **COMPLETE**. The
     room correction filters are active and deployed. While deploy is
-    skipped (F-348), **COMPLETE** means only that filters were generated:
+    skipped (until US-174d), **COMPLETE** means only that filters were generated:
     no correction is active.
 
 25. Remove the UMIK-1 from the measurement position. Stow it safely.
@@ -381,7 +381,7 @@ reports only the static filter-generation checks from 4e.
 | Gain calibration | 1 min | A few seconds per channel |
 | Sweep measurements (3 positions) | 5-10 min | Includes repositioning the mic |
 | Filter generation | 30 sec | Pipeline runs on Pi |
-| Deploy + verification | 1 min | Automated (currently skipped, F-348) |
+| Deploy + verification | 1 min | Automated (currently skipped until US-174d) |
 | Sound check | 5-10 min | Walk the room, listen |
 | **Total** | **~30-60 min** | From power-on to ready |
 

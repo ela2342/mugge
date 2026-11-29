@@ -57,10 +57,10 @@ def _probe_server(url: str) -> bool:
 
 
 @pytest.fixture(scope="module")
-def local_demo_url():
+def local_demo_url(require_stack):
     url = os.environ.get("LOCAL_DEMO_URL", "http://localhost:8080")
     if not _probe_server(url):
-        pytest.skip(
+        require_stack(
             f"Local-demo server not reachable at {url}. "
             f"Start it with: nix run .#local-demo")
     return url
@@ -339,11 +339,13 @@ class TestConvolverInternalExpansion:
             None,
         )
         if convolver_node is None:
-            pytest.skip("No pi4audio-convolver node in topology")
+            # F-614 (QE e2988620, kind D): the real stack always has the
+            # convolver and its internal topology; missing data FAILS.
+            pytest.fail("No pi4audio-convolver node in topology", pytrace=False)
 
         internal = convolver_node.get("internal")
         if internal is None:
-            pytest.skip("Convolver has no internal topology data")
+            pytest.fail("Convolver has no internal topology data", pytrace=False)
 
         # Count expected internal nodes from API
         api_internal_nodes = internal.get("nodes", [])
@@ -377,7 +379,7 @@ class TestConvolverInternalExpansion:
             None,
         )
         if convolver_node is None or "internal" not in convolver_node:
-            pytest.skip("No convolver internal topology")
+            pytest.fail("No convolver internal topology", pytrace=False)
 
         api_internal_links = convolver_node["internal"].get("links", [])
 

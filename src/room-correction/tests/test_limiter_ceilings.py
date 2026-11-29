@@ -56,7 +56,8 @@ def test_sub_follows_the_identity_data(boot, inputs):
     clip = math.sqrt(450 * 4) / 10 ** (lc.role_k_isp_db("lowpass") / 20)
     want = min(heat, clip) / (4.9 * 42.4 * 10 ** (1 / 20))
     assert e["mult"] == pytest.approx(want, rel=1e-9)
-    assert boot["slots"]["combined_sub2_lp.wav"]["mult"] == e["mult"]   # sub2 = sub1 (AE r4)
+    # Owner rule #99: sub 2 has no speaker of its own: silent, not sub 1's value.
+    assert boot["slots"]["combined_sub2_lp.wav"]["limit"] == "no-speaker"
     # AE ruling (b) 2026-11-29: the identity carries the driver's 1200 W, so the
     # sub is amp-limited; with the role K_isp (F-348, AE 39e268c3) at -14.87 dBFS.
     assert e["limit"] == "amp" and e["dbfs"] == pytest.approx(-14.873, abs=0.005)
@@ -100,24 +101,6 @@ def test_mains_share_the_lower_ceiling(inputs):
     assert r["mains_th"] < r["slots"]["combined_left_hp.wav"]["mult"]
 
 
-def test_unparsable_speaker_gets_the_lowest_ceiling(inputs):
-    p, i, amp, dac = inputs
-    i = copy.deepcopy(i)
-    del i[p["speakers"]["sub1"]["identity"]]["max_power_watts"]
-    r = lc.compute_ceilings(p, i, amp, dac, None)
-    lowest = min(e["mult"] for n, e in r["slots"].items() if n != "combined_sub1_lp.wav")
-    assert r["slots"]["combined_sub1_lp.wav"]["mult"] == lowest
-    assert r["slots"]["combined_sub1_lp.wav"]["limit"] == "fail-safe"
-    assert r["findings"]
-
-
-def test_nothing_parsable_is_an_error(inputs):
-    p, i, amp, dac = inputs
-    i = {k: {"impedance_ohm": 4} for k in i}
-    with pytest.raises(lc.CeilingError):
-        lc.compute_ceilings(p, i, amp, dac, None)
-
-
 def test_record_pins_r2_parameters_and_fir_shas(boot):
     rec = lc.record(boot, lc.BOOT_PROFILE)
     for inst in ("limiter_mains", "limiter_sub1", "limiter_sub2"):
@@ -133,7 +116,7 @@ def test_record_pins_r2_parameters_and_fir_shas(boot):
     assert rec["fir_sha256"]["combined_left_hp.wav"] == (
         "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6")
     for n, b in rec["backstop"].items():
-        assert b > 0
+        assert b > 0 or n == "clamp_sub2_lp"     # sub 2: silent (no speaker)
 
 
 def test_shipped_conf_and_record_are_current():
@@ -175,19 +158,6 @@ def test_local_demo_splice_from_its_own_firs(tmp_path, capsys):
 
 # -- F-348 (r2 §4 C3, add-3): boot th, caps, cap_source -----------------------
 
-def test_shipped_record_boots_every_limiter_at_the_lowest_ceiling(boot):
-    rec = lc.shipped_record(boot, lc.BOOT_PROFILE)
-    lowest = min(float(lc._fmt(v)) for v in lc.instance_th(boot).values())
-    assert {i: r["th"] for i, r in rec["instances"].items()} == dict.fromkeys(
-        ("limiter_mains", "limiter_sub1", "limiter_sub2"), lowest)
-    assert lowest == pytest.approx(lc._lin(-33.85), rel=1e-3)
-    clamp = float(lc._fmt(lowest * lc._lin(lc.BACKSTOP_DB)))
-    assert all(v == pytest.approx(clamp, rel=1e-5) for v in rec["backstop"].values())
-    assert len(rec["backstop"]) == 4
-    # The slots keep the shipped FIRs' own facts (board-guard, G2 seed meta).
-    assert rec["slots"]["combined_sub1_lp.wav"]["dbfs"] == -14.87
-
-
 def test_caps_per_channel_and_selector(boot):
     rec = lc.shipped_record(boot, lc.BOOT_PROFILE)
     assert rec["cap_source"] == "amp_chain"
@@ -199,9 +169,10 @@ def test_caps_per_channel_and_selector(boot):
         assert caps[node]["amp_clip_cap"] > caps[node]["shipped_ceiling"]
     for node in ("sub1_lp", "sub2_lp"):
         assert caps[node]["amp_clip_k_isp_db"] == round(lc.k_isp_db(lc.SUB_ROLE_F_MAX_HZ), 3)
-        # Today's subs are amp-clip limited with the SAME role K_isp: the
-        # cap equals them, so neither cap source refuses the shipped profile.
-        assert caps[node]["amp_clip_cap"] == caps[node]["shipped_ceiling"]
+    # Sub 1 is amp-clip limited with the SAME role K_isp: the cap equals it,
+    # so neither cap source refuses the shipped profile. Sub 2 is silent.
+    assert caps["sub1_lp"]["amp_clip_cap"] == caps["sub1_lp"]["shipped_ceiling"]
+    assert caps["sub2_lp"]["shipped_ceiling"] == lc.LSP_TH_MIN
 
 
 def test_amp_clip_cap_is_speaker_independent(inputs):
@@ -219,12 +190,6 @@ def test_cap_source_selector_is_checked(boot):
         lc.shipped_record(boot, lc.BOOT_PROFILE, "speaker")
 
 
-def test_boot_conf_block_uses_the_boot_th(boot):
-    block = lc.render_conf_block(lc.boot_result_for_conf(boot))
-    lowest = lc._fmt(lc.boot_th(boot))
-    assert block.count(f'"th" = {lowest} ') == 3
-
-
 # -- D-031 exception (AE, team-lead first form) --------------------------------
 
 def test_d031_exempt_needs_an_explicit_rationale():
@@ -239,39 +204,58 @@ def test_d031_exempt_needs_an_explicit_rationale():
     assert d031_exempt(shipped)
 
 
-def test_borrowed_ceiling_never_exceeds_the_slots_own_amp_term(inputs):
-    """F-348 (AE): mains without power data take the lowest ceiling, but never
-    above the mains' own role amp term (the sub's uses a smaller K_isp)."""
-    p, i, amp, dac = inputs
-    i = copy.deepcopy(i)
-    for spk in ("sat_left", "sat_right"):
-        i[p["speakers"][spk]["identity"]].pop("max_power_watts", None)
-    r = lc.compute_ceilings(p, i, amp, dac, None)
-    cap = r["slots"]["combined_left_hp.wav"]["amp_clip_cap"]
-    for n in ("combined_left_hp.wav", "combined_right_hp.wav"):
-        assert r["slots"][n]["limit"] == "fail-safe"
-        assert r["slots"][n]["mult"] <= cap * (1 + 1e-12)
-    assert r["slots"]["combined_left_hp.wav"]["mult"] < r["slots"]["combined_sub1_lp.wav"]["mult"]
+# -- Owner rule (#99): own speaker + amp only; unknown = silent -----------------
+
+def test_shipped_record_boots_every_limiter_at_its_own_value(boot):
+    """Each limiter + clamp at its OWN speaker + amp value: mains CHN-50P /
+    PA4504 -33.85, sub 1 UMII18-22 / PA4504 -14.87; sub 2 has no speaker in
+    the boot profile, so it is silent (clamp 0)."""
+    rec = lc.shipped_record(boot, lc.BOOT_PROFILE)
+    th = {i: r["th"] for i, r in rec["instances"].items()}
+    assert th["limiter_mains"] == 0.0203031
+    assert th["limiter_sub1"] == 0.180444
+    assert th["limiter_sub2"] == lc.LSP_TH_MIN
+    b = rec["backstop"]
+    assert b["clamp_left_hp"] == b["clamp_right_hp"] == 0.0215061
+    assert b["clamp_sub1_lp"] == 0.191136
+    assert b["clamp_sub2_lp"] == 0.0
+    assert rec["slots"]["combined_sub2_lp.wav"]["limit"] == "no-speaker"
+    assert any("No speaker on sub2_lp: this output stays silent." == f for f in boot["findings"])
 
 
-def test_no_power_data_floors_at_the_most_fragile_shipped_identity(inputs):
-    """AE 3e23df06: a slot whose speaker has no power data runs at the lowest
-    ceiling of any SHIPPED identity on the amp chain (today the CHN-50P,
-    -33.85 dBFS), flagged fail-safe; never at the amp's limit."""
+def test_conf_block_equals_the_record(boot):
+    block = lc.render_conf_block(boot)
+    rec = lc.shipped_record(boot, lc.BOOT_PROFILE)
+    for inst, r in rec["instances"].items():
+        assert f'name    = {inst}' in block and f'"th" = {lc._fmt(r["th"])} ' in block
+    assert '"Min" = -0 "Max" = 0' in block          # the silent sub 2 clamp
+
+
+def test_no_power_data_is_silent_with_a_warning(inputs):
+    """Owner: "The only safe value for an unknown speaker is negative
+    infinity." No borrowed, floored or amp-limit value."""
     p, i, amp, dac = inputs
     i = copy.deepcopy(i)
-    i[p["speakers"]["sub1"]["identity"]].pop("max_power_watts", None)
+    i[p["speakers"]["sat_left"]["identity"]].pop("max_power_watts", None)
     r = lc.compute_ceilings(p, i, amp, dac, None)
-    e = r["slots"]["combined_sub1_lp.wav"]
-    assert e["limit"] == "fail-safe"
-    assert e["dbfs"] == pytest.approx(-33.85, abs=0.01)
-    assert lc.shipped_identity_floor("lowpass", amp, dac) == pytest.approx(lc._lin(-33.85), rel=1e-3)
-    # The other slots keep their own ceilings.
-    assert r["slots"]["combined_left_hp.wav"]["limit"] == "heat"
+    e = r["slots"]["combined_left_hp.wav"]
+    assert e["limit"] == "no-data" and e["mult"] == lc.LSP_TH_MIN
+    assert lc.backstop(r)["left_hp"] == 0.0
+    assert ("No power data for sat_left: this output stays silent until you enter its "
+            "power data or set its limiter.") in r["findings"]
+    assert r["slots"]["combined_sub1_lp.wav"]["limit"] == "amp"     # the others keep their own
+
+
+def test_nothing_parsable_means_everything_silent(inputs):
+    p, i, amp, dac = inputs
+    i = {k: {"impedance_ohm": 4} for k in i}
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    assert all(e["limit"] in lc.SILENT for e in r["slots"].values())
+    assert set(lc.backstop(r).values()) == {0.0}
 
 
 # ---------------------------------------------------------------------------
-# D-123 (owner): a per-slot ceiling override, always clamped to the amp cap
+# D-123 (owner): the owner sets a slot's limiter, capped at the amp limit
 # ---------------------------------------------------------------------------
 
 def _with_override(inputs, channel, dbfs):
@@ -283,59 +267,52 @@ def _with_override(inputs, channel, dbfs):
     return p, i, amp, dac
 
 
-def test_override_below_the_cap_is_used(inputs):
+def test_user_set_wins_over_data(inputs):
+    """team-lead: the owner's value wins; the data value is kept for display."""
     p, i, amp, dac = _with_override(inputs, 0, -20.0)
     r = lc.compute_ceilings(p, i, amp, dac, None)
     e = r["slots"]["combined_left_hp.wav"]
-    assert e["limit"] == lc.LIMIT_OVERRIDE and e["dbfs"] == -20.0
+    assert e["limit"] == lc.LIMIT_USER_SET == "user-set" and e["dbfs"] == -20.0
     assert e["override_dbfs"] == -20.0 and e["override_clamped"] is False
-    assert e["computed_limit"] == "heat"            # what it replaced
+    assert e["data_dbfs"] is not None and e["data_dbfs"] != -20.0
     # The stereo mains share one limiter: min(L, R) = the unchanged right.
     assert r["mains_th"] == r["slots"]["combined_right_hp.wav"]["mult"]
 
 
-def test_override_above_the_cap_is_clamped_to_it(inputs):
+def test_user_set_above_the_cap_is_capped(inputs):
     p, i, amp, dac = _with_override(inputs, 2, 0.0)
     r = lc.compute_ceilings(p, i, amp, dac, None)
     e = r["slots"]["combined_sub1_lp.wav"]
-    assert e["limit"] == lc.LIMIT_OVERRIDE and e["override_clamped"] is True
+    assert e["limit"] == lc.LIMIT_USER_SET and e["override_clamped"] is True
     assert e["mult"] == pytest.approx(e["amp_clip_cap"], rel=1e-12)
     for x in r["slots"].values():                    # never above any cap
         assert x["mult"] <= x["amp_clip_cap"] * (1 + 1e-12)
 
 
-def test_override_replaces_the_fail_safe_floor(inputs):
-    """A speaker without power data gets the user's ceiling, not the floor."""
+def test_user_set_unmutes_a_no_data_slot(inputs):
+    """A no-data slot is silent until the owner sets its limiter (D-123)."""
     p, i, amp, dac = _with_override(inputs, 0, -25.0)
     i = copy.deepcopy(i)
-    left_id = next(s["identity"] for s in p["speakers"].values() if s.get("channel") == 0)
-    i[left_id] = {**i[left_id], "max_power_watts": None}
+    i[p["speakers"]["sat_left"]["identity"]].pop("max_power_watts", None)
     r = lc.compute_ceilings(p, i, amp, dac, None)
     e = r["slots"]["combined_left_hp.wav"]
-    assert e["limit"] == lc.LIMIT_OVERRIDE and e["dbfs"] == -25.0
+    assert e["limit"] == lc.LIMIT_USER_SET and e["dbfs"] == -25.0
+    assert e["data_dbfs"] is None
+    assert lc.backstop(r)["left_hp"] > 0.0
     assert not any("sat_left" in f for f in r["findings"])
 
 
-def test_empty_slot_borrows_data_ceilings_not_overrides(inputs):
-    p, i, amp, dac = _with_override(inputs, 2, -20.0)
-    r = lc.compute_ceilings(p, i, amp, dac, None)
-    assert r["slots"]["combined_sub1_lp.wav"]["limit"] == lc.LIMIT_OVERRIDE
-    e2 = r["slots"]["combined_sub2_lp.wav"]
-    assert e2["speaker"] is None and e2["limit"] == "same-kind"
-    assert e2["dbfs"] == pytest.approx(-14.87, abs=0.01)   # sub1's data ceiling
-
-
 @pytest.mark.parametrize("bad", [3.0, "loud", float("nan"), float("inf")])
-def test_unusable_override_is_refused(inputs, bad):
+def test_unusable_user_value_is_refused(inputs, bad):
     p, i, amp, dac = _with_override(inputs, 0, bad)
     with pytest.raises(ValueError):
         lc.compute_ceilings(p, i, amp, dac, None)
 
 
-def test_record_carries_the_override(inputs):
+def test_record_carries_the_user_value(inputs):
     p, i, amp, dac = _with_override(inputs, 1, -22.0)
     rec = lc.record(lc.compute_ceilings(p, i, amp, dac, None), "x")
     s = rec["slots"]["combined_right_hp.wav"]
-    assert s["limit"] == lc.LIMIT_OVERRIDE
+    assert s["limit"] == lc.LIMIT_USER_SET
     assert s["override_dbfs"] == -22.0 and s["override_clamped"] is False
     assert "override_dbfs" not in rec["slots"]["combined_left_hp.wav"]
