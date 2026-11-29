@@ -42,6 +42,15 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- PI STATE 2026-11-29 night (v383; supersedes the v382 Pi-state line
+  below): the Pi DEFAULT is now main b58e1368 (jygp2316, gen 9); the
+  platform passes (US-183 AC6 met), but native Mixxx DEADLOCKED at
+  startup on that fresh boot (F-595, intermittent). Recovery ruling
+  pending (Architect + AE). By morning (team-lead): promote the next
+  WS-A PR after >= 3 cold boots + the F-587 acceptance, or set the
+  default back to #88. The OWNER is asleep ("Take it from here. I will
+  debug the hardware issues tomorrow."); the PM compiles one morning
+  summary.
 - PI STATE 2026-11-29 (v382; supersedes "The Pi is down after crash 2"
   in the line below): back on the default #88 (9v245cbq) after the
   owner's power cycle; safe: gate closed, 16/16 gains 0, all units
@@ -3783,6 +3792,51 @@ priority!"
     owner question; the AC13 restatement at q256 (PO, D-108); the
     per-coil idea (owner). The amps-on state (header) applies. Others
     as in v381.
+  - v382 PUSHED (CM): e9bc5cacfa882763f0231bc976f16dbcbe182220. v383
+    bases on it and consumes PM addendum 192
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v383-add192-20261129.txt,
+    sha256
+    bcd3fe4938a0e5cb6973f18533bddeafaeba0e826b571147ef65950d14f7a92d).
+    Built at MILESTONE: the deploy of main to the Pi (a Pi result).
+  - F-593 ARCHITECT READING: one physical event hit both RP1
+    peripherals within 62 ms (xhci isochronous glitch -> Ethernet PHY
+    Link Down, no Link Up); no reset or panic; unreachable only
+    because Ethernet never came back. Most likely ESD / a ground shift
+    at the Pi end, or the Ethernet cable disturbed; NOT the PSU, NOT
+    the APC. F-575 / F-576 are to be RE-READ as "cabling / grounding
+    at the Pi"; matches crash 1. rsts 0x00001000 = a cold power-on
+    (the owner's power cycle), NOT a watchdog (0x20); sure about "not
+    watchdog", less sure about the bit name. OWNER ADVICE (D-100): USB
+    + Ethernet seated and strain-relieved at the Pi; all audio gear +
+    the Pi on ONE mains strip (no ground loop via the shields; the AE
+    advises separate outlets for the amps against mains spikes: the
+    two differ, the owner chooses); before the next power cycle, look
+    at the Ethernet LEDs and reseat first.
+  - OWNER (verbatim): "Take it from here. I will debug the hardware
+    issues tomorrow." The owner is asleep. Per team-lead the PM
+    compiles ONE morning summary (decisions on top, one screen):
+    live/project-manager/owner-morning-summary-20261129-draft.md
+    (final version by sha when the overnight results are in).
+  - PI RESULT, DEPLOY OF MAIN b58e1368 as the DEFAULT (worker-5,
+    runs/main-b58e1368-deploy, SUMS de0e2f37): Variant A (stage-only +
+    the hook's printed config.txt, NO prune; Architect OK, team-lead
+    authorised). jygp2316 = gen 9; config.txt 5c33fffd -> fb110be3;
+    nothing pruned (#88, H and the test dirs kept); g/MAP.txt NOT
+    edited (lacks gen 9 until the next normal hook run; gen 9 <-> id8
+    in worker-5's record). Amendment 2 (tryboot first) crossed the
+    deploy, so the default IS jygp2316. PLATFORM PASSES: 443 + 8080
+    200 at +28 s with no manual step (US-183 AC6 MET); rev b58e1368;
+    q256; one USBStreamer node; 16/16 = 0; clamps +-1. FINDING F-595:
+    native Mixxx deadlocked at startup (recovery ruling pending: (a)
+    capture + Mixxx restart, or (b) roll back).
+  - MAC NIX GC: the OWNER GO'd it; running; before / after numbers to
+    come (CM).
+  - OPEN TRACKING (v383; supersedes v382's line): F-595 (recovery
+    ruling; worker-6 desk diagnosis); the next WS-A PR test boot (>= 3
+    cold boots + F-587 acceptance) then promote or back to #88; the
+    Mac GC result; F-593 (owner cables, morning); the morning summary
+    (PM); F-594; F-582; the AC13 restatement at q256 (PO, D-108). The
+    amps-on state (header) applies. Others as in v382.
 
 ## Reserved IDs
 
@@ -4068,6 +4122,8 @@ single quantum, D-109 to the limiter resume): F-593, US-184, D-110,
 T66.
 Next free (v382; supersedes the line above; F-593 filed in this
 version): F-594, US-184, D-110, T66.
+Next free (v383; supersedes the line above; F-594 and F-595 filed in
+this version): F-596, US-184, D-110, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -5404,6 +5460,19 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-595** P1, gig-blocking candidate (PM reading; AE + Architect
+  rate it; worker-6 desk diagnosis): native Mixxx DEADLOCKED at
+  startup on a fresh default boot of main b58e1368 (jygp2316): splash
+  only; the log stops in PW device enumeration; threads in futex /
+  rt_mutex waits; links stuck init / negotiating; ERR about 190/s.
+  INTERMITTENT: the 1c-dev fresh boot was clean. Hypotheses
+  (unproven): the same passive-node mechanism as F-587 (team-lead), or
+  a Mixxx-side lock (worker-6's B). Evidence: worker-5
+  runs/main-b58e1368-deploy (SUMS de0e2f37). Recovery ruling pending
+  (Architect + AE): (a) capture + Mixxx restart, or (b) roll back. Dup
+  check: no backlog hit; F-587 has the same link symptoms but after a
+  PW restart. Related: F-587, F-583, F-584, D-080.
 
 - **F-593** P1, gig-relevant (Architect + AE; owner hardware action):
   a CABLE TOUCH during play (crash 2, about 00:06Z 2026-11-29) hit USB
@@ -17894,6 +17963,15 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
     the AE's.
 
 ## P2
+
+- **F-594** P2, small (Architect): prune-gens.nix should keep an
+  explicit "pinned rollback" list. Today rollback generation H
+  (89p0njyd) survives only by the accident of not being the "newest
+  other" present generation; the howto form (nixos-rebuild boot) would
+  prune H + the test dirs. Dup check: the prune-gens entries
+  (pi5-prune-gens check, US-172) define the prune rule but no pinned
+  list. Related: US-172 (L1s layout), D-077, the nixos-upgrade howto
+  Section 8.
 
 - **F-590** P2 (Architect F1, pre-existing; AE + Architect may
   re-rate): GM's 30-s gain-integrity pw-dump runs on GM's main loop
