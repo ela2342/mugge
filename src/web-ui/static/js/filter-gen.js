@@ -520,7 +520,7 @@
                 setReloadSpinner(false);
 
                 if (resp.status === 200 && resp.body.reloaded) {
-                    setReloadStatus("Audio engine restarted with the new filters. The gate is closed; open it when ready.", "c-safe");
+                    setReloadStatus("Audio engine restarted with the new filters. Outputs are muted; apply the venue levels (button at the top) when ready.", "c-safe");
                     deployedButNotReloaded = false;
                     // Remove pending badge
                     var resultEl = $("fir-deploy-result");

@@ -419,7 +419,8 @@ async def list_pcm_sources():
 # -- Audio mute (F-040, F-439) --
 # MUTE closes the D-063 gate, then zeroes and reads back every gain_* on the
 # convolver (GM's close covers only its fixed 8 names; F-439 B1).  There is
-# no unmute: the only way back is Open Gate (/api/v1/venue/gate/open).
+# no unmute: the only way back is applying the venue levels (F-609; the
+# status-bar "MUTED · Apply venue levels…" -> /api/v1/venue/gate/open).
 
 @app.post("/api/v1/audio/mute")
 async def audio_mute():
@@ -439,7 +440,7 @@ async def audio_unmute():
     """Removed (F-439): unmute restored pre-mute gains past a closed gate."""
     return JSONResponse(
         {"ok": False, "error": "unmute_removed",
-         "detail": "Unmute was removed. Use Open Gate to play again."},
+         "detail": "Unmute was removed. Apply the venue levels to play again."},
         status_code=410)
 
 

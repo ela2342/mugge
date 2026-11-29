@@ -18,13 +18,19 @@
  * ends the server's latch decides: MUTE FAILED or the closed text.  A
  * client-side failure (e.g. its 10 s timeout) during that sweep is then
  * superseded by the server's outcome, since the sweep it joined is done.
+ *
+ * F-609 (UX r1 0fa7ae34): a confirmed closed gate reads "MUTED". F-320 E
+ * c2 (UX partC r2 (b)): when GM finds a gain above 0 while muted and sets
+ * it back to 0, a notice under the banner says so until it is clicked.
+ * It keys on GM's ``gate.rezero`` ({at_ms, channels}), never on text; a
+ * new re-zero (a new at_ms) shows it again.
  */
 
 "use strict";
 
 (function () {
 
-    var TEXT_CLOSED = "AUDIO GATE CLOSED — No audio output";
+    var TEXT_CLOSED = "MUTED — no audio output";
     var TEXT_MUTE_FAILED = "MUTE FAILED: outputs may still be live. " +
         "Press MUTE again. If it fails again, turn the amps and " +
         "IEM/headphone feeds off.";
@@ -40,6 +46,48 @@
     var serverLatched = false;   // gate.mute_unverified from /ws/system
     var clientMuteFailed = false; // last MUTE / Close Gate here failed
     var inProgress = false;      // gate.mute_in_progress from /ws/system
+
+    // -- F-320 E c2 re-zero notice --
+
+    var REZERO_KEY = "pi-audio-rezero-dismissed";
+    var notice = null;
+
+    function dismissedAt() {
+        try { return window.sessionStorage.getItem(REZERO_KEY); }
+        catch (e) { return null; }
+    }
+
+    function rezeroText(channels) {
+        return "A gain was found above 0 while muted and was set back to 0 (" +
+            (channels && channels.length ? channels.join(", ") : "an output") +
+            "). Click to dismiss.";
+    }
+
+    function updateRezero(rz) {
+        var at = rz && rz.at_ms ? String(rz.at_ms) : null;
+        var show = at !== null && at !== dismissedAt();
+        if (!show) {
+            if (notice) notice.style.display = "none";
+            return;
+        }
+        if (!notice) {
+            notice = document.createElement("div");
+            notice.className = "oc-rezero-notice";
+            notice.setAttribute("role", "alert");
+            notice.setAttribute("data-testid", "rezero-notice");
+            notice.addEventListener("click", function () {
+                try { window.sessionStorage.setItem(REZERO_KEY, notice.dataset.at); }
+                catch (e) { /* no storage: dismiss for this page only */ }
+                notice.dataset.dismissed = notice.dataset.at;
+                notice.style.display = "none";
+            });
+            document.body.appendChild(notice);
+        }
+        if (notice.dataset.dismissed === at) return;
+        notice.dataset.at = at;
+        notice.textContent = rezeroText(rz.channels);
+        notice.style.display = "";
+    }
 
     function updateBanner() {
         if (!banner) banner = document.getElementById("gate-banner");
@@ -91,6 +139,7 @@
             if (inProgress && !nowInProgress && !data.stale) clientMuteFailed = false;
             inProgress = nowInProgress;
             updateBanner();
+            if (!data.stale && "rezero" in gate) updateRezero(gate.rezero);
         }
     });
 
