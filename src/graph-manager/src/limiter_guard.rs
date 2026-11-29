@@ -444,7 +444,11 @@ mod tests {
 
     fn store(fmax_sub1: serde_json::Value) -> (std::path::PathBuf, std::path::PathBuf, LimiterRecord) {
         use sha2::{Digest, Sha256};
-        let base = std::env::temp_dir().join(format!("gm-lim-{}-{}", std::process::id(),
+        // A counter, not only the clock: parallel tests got the same name
+        // (macOS clock resolution), so one test's symlink() hit the other's.
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let base = std::env::temp_dir().join(format!("gm-lim-{}-{}-{}", std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let g = base.join("g2");
         std::fs::create_dir_all(&g).unwrap();
