@@ -412,7 +412,10 @@ session records (step 1 tryboot, step 2 deploy, 2026-11-28).
   started without `--developer`; F-584 closed) autostarts after boot
   (US-183) at quantum 256 (D-108). It runs on a fresh library; the Mixxx
   2.5 library is kept as `~/.mixxx/mixxxdb.sqlite.2.5-live-20261129`
-  (`docs/guide/howto/nixos-upgrade.md` Section 8.8).
+  (`docs/guide/howto/nixos-upgrade.md` Section 8.8). F-595 (the native
+  Mixxx startup deadlock) is clean on 5 warm test boots, 5 Mixxx-only
+  restarts and the D-110 boot; a cold power-on of the default boot is not
+  yet tested (QE, AD).
 - **Graphics (US-172, in progress):** the L1s layout came with commit
   `d78b1179` (2026-11-28). On its test boot the firmware applied the
   overlays: v3d and vc4 up, HDMI connected, labwc running, GL renderer V3D

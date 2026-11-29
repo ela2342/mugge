@@ -374,7 +374,11 @@ same way. This procedure was tested in US-163 T54 and T54b on the pre-L1s
 layout. Under L1s it is not yet tested on the Pi.
 
 If the 1b or #88 rollback is booted, Mixxx runs with its old flags again
-(AE; see safety.md, F-584).
+(AE; see safety.md, F-584). It also brings back Mixxx 2.5 via JACK, whose
+sound config names "USBStreamer 8ch Output": on that path only F-318
+(`jack.self-connect-mode = ignore-external`) keeps Mixxx from linking
+straight to the USBStreamer, around the convolver, gains, limiter and
+clamp (AD). A rollback is therefore not safety-neutral.
 
 **Known limitation: rollback to a pre-L1s generation.** A generation built
 before L1s still writes the old `gens/<id>/` layout when you roll back to
@@ -554,10 +558,11 @@ The gate stays closed and every gain stays at 0 until the owner opens the gate.
   need the keyboard: Alt shows the menu bar.
 - **Library database.** Since D-110 (2026-11-29) the default boot runs Mixxx main on a fresh
   library (`~/.mixxx/mixxxdb.sqlite`). The Mixxx 2.5 library was not migrated: it is kept,
-  unchanged, as `~/.mixxx/mixxxdb.sqlite.2.5-live-20261129`. Mixxx main uses a newer database
-  schema that Mixxx 2.5.3 cannot read. Before going back to a Mixxx 2.5 generation, with Mixxx
-  stopped, move `mixxxdb.sqlite` and its `-wal`/`-shm`/`-journal` files aside (rename, do not
-  delete), then rename the `.2.5-live-20261129` files back to `mixxxdb.sqlite`.
+  unchanged, as `~/.mixxx/mixxxdb.sqlite.2.5-live-20261129`. Mixxx main writes a newer database
+  schema (40); Mixxx 2.5.3 can still open it (backward compatible), but to get the 2.5 library
+  back unchanged when you go back to a Mixxx 2.5 generation, stop Mixxx, move `mixxxdb.sqlite`
+  and its `-wal`/`-shm`/`-journal` files aside (rename, do not delete), then rename the
+  `.2.5-live-20261129` files back to `mixxxdb.sqlite`.
 - **Restarts.** Restart Mixxx with `systemctl --user restart mixxx`. After 3 starts within
   120 s the unit stays failed (crash-loop guard); find the cause before you reset it. The
   unit is bound to PipeWire: `systemctl --user restart pipewire` restarts Mixxx too, and if
