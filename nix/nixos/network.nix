@@ -44,7 +44,7 @@ in
         enable = true;
         allowedTCPPorts = [ 22 ]  # SSH
           ++ lib.optionals (vnc && !allowlist.enable) [ 5900 ]  # wayvnc
-          ++ lib.optionals (!config.mugge.bootstrap.minimal) [ 8080 ];  # web-ui
+          ++ lib.optionals (!config.mugge.bootstrap.minimal) [ 443 8080 ];  # web-ui (443 -> 8080 redirect, F-548)
         allowedUDPPorts = [ 5353 ];           # mDNS
         extraInputRules = lib.mkIf (vnc && allowlist.enable) (lib.concatStringsSep "\n" (
           lib.optional (allowlist.v4 != [ ])
@@ -53,6 +53,23 @@ in
             "ip6 saddr { ${lib.concatStringsSep ", " allowlist.v6} } tcp dport 5900 accept"
         ));
       };
+    };
+
+    # F-548 (owner: "I'd prefer port 443"; Architect + SecSpec): the web UI
+    # (an unprivileged user unit on 8080, web-ui.nix) is also reachable on
+    # 443 by an nftables REDIRECT: inbound only (prerouting; local loopback
+    # use of 8080 is unchanged), in an inet table (IPv4 + IPv6). No new
+    # privilege, no global ip_unprivileged_port_start change. 8080 stays open
+    # too (SecSpec (a)). The firewall's input chain sees the redirected
+    # packet with dport 8080, which allowedTCPPorts accepts.
+    networking.nftables.tables.mugge-webui-443 = lib.mkIf (!config.mugge.bootstrap.minimal) {
+      family = "inet";
+      content = ''
+        chain prerouting {
+          type nat hook prerouting priority dstnat; policy accept;
+          tcp dport 443 redirect to :8080
+        }
+      '';
     };
 
     # SSH hardening — key-only, no root login

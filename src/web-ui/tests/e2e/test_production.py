@@ -254,8 +254,8 @@ class TestModeSwitchingBrowser:
 class TestQuantumOnModeSwitch:
     """Quantum changes correctly when switching modes (F-230, F-249).
 
-    DJ mode: clock.force-quantum=1024
-    All other modes: clock.force-quantum=256
+    Every mode: clock.force-quantum=256 (1c q256: DJ no longer forces 1024,
+    Arch plan r2 section 3). A mode switch must never leave 1024 behind.
     """
 
     def test_standby_quantum_256(self, demo_page, local_demo_url):
@@ -265,13 +265,15 @@ class TestQuantumOnModeSwitch:
         text = demo_page.locator("#sb-quantum").text_content().strip()
         assert text == "256", f"Expected quantum '256' in standby, got '{text}'"
 
-    def test_dj_quantum_1024(self, demo_page, local_demo_url):
-        """DJ mode shows quantum 1024 (F-230: force-quantum)."""
+    def test_dj_quantum_256(self, demo_page, local_demo_url):
+        """DJ mode shows quantum 256 (1c q256; was 1024)."""
         _wait_for_ws_data(demo_page)
         _set_mode(local_demo_url, "dj")
-        _wait_for_quantum(demo_page, "1024")
+        _wait_for_quantum(demo_page, "256")
+        # Give a late 1024 (the old DJ force) time to show up.
+        demo_page.wait_for_timeout(2000)
         text = demo_page.locator("#sb-quantum").text_content().strip()
-        assert text == "1024", f"Expected quantum '1024' in DJ, got '{text}'"
+        assert text == "256", f"Expected quantum '256' in DJ, got '{text}'"
 
     def test_live_quantum_256(self, demo_page, local_demo_url):
         """Live mode shows quantum 256 (F-230: clears force-quantum)."""
@@ -282,11 +284,11 @@ class TestQuantumOnModeSwitch:
         assert text == "256", f"Expected quantum '256' in live, got '{text}'"
 
     def test_dj_then_live_quantum_changes(self, demo_page, local_demo_url):
-        """Switching DJ -> live changes quantum from 1024 back to 256."""
+        """Switching DJ -> live keeps quantum 256."""
         _wait_for_ws_data(demo_page)
 
         _set_mode(local_demo_url, "dj")
-        _wait_for_quantum(demo_page, "1024")
+        _wait_for_quantum(demo_page, "256")
 
         _set_mode(local_demo_url, "live")
         _wait_for_quantum(demo_page, "256")
@@ -296,11 +298,11 @@ class TestQuantumOnModeSwitch:
             f"After DJ->Live, expected quantum '256', got '{text}'")
 
     def test_dj_then_standby_quantum_changes(self, demo_page, local_demo_url):
-        """Switching DJ -> standby changes quantum from 1024 back to 256."""
+        """Switching DJ -> standby keeps quantum 256."""
         _wait_for_ws_data(demo_page)
 
         _set_mode(local_demo_url, "dj")
-        _wait_for_quantum(demo_page, "1024")
+        _wait_for_quantum(demo_page, "256")
 
         _set_mode(local_demo_url, "standby")
         _wait_for_quantum(demo_page, "256")
@@ -322,9 +324,10 @@ class TestQuantumOnModeSwitch:
 
         _set_mode(local_demo_url, "dj")
         demo_page.wait_for_function(
-            "document.getElementById('sys-quantum').textContent.includes('1024')",
+            "document.getElementById('sys-quantum').textContent.includes('256')",
             timeout=UI_UPDATE_TIMEOUT_MS,
         )
+        demo_page.wait_for_timeout(2000)
         text = demo_page.locator("#sys-quantum").text_content().strip()
-        assert "1024" in text, (
-            f"Expected '1024' in system quantum after DJ switch, got '{text}'")
+        assert "256" in text and "1024" not in text, (
+            f"Expected '256' in system quantum after DJ switch, got '{text}'")

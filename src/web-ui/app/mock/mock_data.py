@@ -473,6 +473,7 @@ class MockDataGenerator:
                 "scheduling": {
                     "pipewire_policy": s["pw_policy"],
                     "pipewire_priority": s["pw_priority"],
+                    "pipewire_found": True,
                     "graphmgr_policy": s["graphmgr_policy"],
                     "graphmgr_priority": s["graphmgr_priority"],
                 },

@@ -5,7 +5,7 @@ venue. It covers everything from power-on through verified room correction and
 readiness to perform. The audience is the operator standing at the rig -- it is
 meant to be read sequentially, top to bottom, one step at a time.
 
-The web UI runs at `https://mugge.local:8080` (or the Pi's IP on port 8080).
+The web UI runs at `https://mugge.local/` (or the Pi's IP; port 443, and port 8080 directly).
 All steps that say "open" or "go to" refer to tabs in this interface.
 
 ---
@@ -40,7 +40,7 @@ These steps happen before the Pi is powered on.
 6. Power on the Pi. Wait for the boot sequence to complete (approximately 30
    seconds). The web UI auto-starts as a systemd service.
 
-7. Open a browser and go to `https://mugge.local:8080`. You should see the
+7. Open a browser and go to `https://mugge.local/`. You should see the
    Dashboard tab with level meters and the spectrum analyzer. Confirm the
    status bar at the top shows PipeWire running and the DSP load indicator
    is present.

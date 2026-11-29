@@ -978,6 +978,36 @@ channels:
         let _ = fs::remove_dir_all(&state_dir);
     }
 
+    // Upgrade path (team-lead, WS-A): the persisted last-venue AND its .bak
+    // name venues the new build no longer ships. GM starts with no venue,
+    // gate closed, nothing pending, and leaves both files as they were (the
+    // WARN is logged by resolve_startup_venue; it is not an error).
+    #[test]
+    fn startup_persisted_and_backup_venues_no_longer_shipped() {
+        let venues_dir = test_venues_dir("ws_a_upgrade_venues", "f465-venue");
+        let state_dir = fresh_dir("ws_a_upgrade_state");
+        persist_venue_name("old-gone-venue", &state_dir);
+        persist_venue_name("gone-venue", &state_dir);
+        let bak = state_dir.join(format!("{}.bak", LAST_VENUE_FILE));
+        assert!(bak.exists(), "second persist leaves a .bak");
+        let before = fs::read(state_dir.join(LAST_VENUE_FILE)).unwrap();
+        let before_bak = fs::read(&bak).unwrap();
+
+        let s = resolve_startup_venue(&venues_dir, &state_dir, None);
+        assert_eq!(s, StartupVenue { active_venue: None, pending_gains: Vec::new(), gate_open: false });
+
+        // Primary gone too: the .bak's unshipped venue is not used either.
+        fs::remove_file(state_dir.join(LAST_VENUE_FILE)).unwrap();
+        let s2 = resolve_startup_venue(&venues_dir, &state_dir, None);
+        assert_eq!(s2.active_venue, None);
+        assert!(!s2.gate_open);
+        assert_eq!(fs::read(&bak).unwrap(), before_bak, "the .bak is left as it was");
+        let _ = before;
+
+        let _ = fs::remove_dir_all(&venues_dir);
+        let _ = fs::remove_dir_all(&state_dir);
+    }
+
     #[test]
     fn startup_first_boot_default_unset_is_none() {
         let venues_dir = test_venues_dir("f465_t1b_venues", "f465-venue");

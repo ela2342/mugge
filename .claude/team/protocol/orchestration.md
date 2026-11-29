@@ -661,7 +661,8 @@ and decides whether the PR is relevant to their domain. Nobody else triages
 for them. A reviewer may approve with "no concerns in my domain" — but they
 must explicitly approve. There is no conditional review tier.
 
-**CI requirements:** T1 + T2 + T3 must be green before merge.
+**CI requirements:** T1 + T2 must be green before merge. T3 (the SD image
+build, `release.yml`) runs for releases only (owner, D-082).
 
 **Owner acceptance:** The PR is the vehicle for owner acceptance. The owner
 reviews the PR and approves before CM merges.

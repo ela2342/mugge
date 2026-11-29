@@ -290,6 +290,10 @@
     function setCpuBar(id, pct, text) {
         var fill = document.getElementById(id + "-fill");
         var value = document.getElementById(id + "-value");
+        // UX anti-flicker: repaint only when the shown integer changes.
+        var key = text;
+        if (fill && fill._piLast === key) return;
+        if (fill) fill._piLast = key;
         if (fill) {
             fill.style.width = pct + "%";
             fill.style.backgroundColor = PiAudio.cpuColorRaw(pct);
@@ -312,9 +316,30 @@
         }
     }
 
+    // ── Staleness (UX): no update for > 3 s -> grey + "stale" ───
+
+    var STALE_MS = 3000;
+    var lastSystemData = 0;
+    var isStale = false;
+    var tempLevel = 0;
+
+    function setStale(stale) {
+        if (stale === isStale) return;
+        isStale = stale;
+        var view = document.getElementById("view-system");
+        if (view) view.classList.toggle("sys-stale", stale);
+        if (stale) PiAudio.setText("sys-mode", "STALE", "c-grey");
+    }
+
+    function checkStale() {
+        if (lastSystemData && Date.now() - lastSystemData > STALE_MS) setStale(true);
+    }
+
     // ── Data handler ─────────────────────────────────────────
 
     function onSystemData(data) {
+        lastSystemData = Date.now();
+        setStale(false);
         // Event detection (compare with previous tick)
         detectSystemEvents(data);
 
@@ -332,8 +357,9 @@
         }
 
         var temp = data.cpu.temperature;
+        tempLevel = PiAudio.tempLevelHyst(temp, tempLevel);
         PiAudio.setText("sys-temp", temp.toFixed(1) + "\u00b0C",
-            PiAudio.tempColor(temp));
+            ["c-safe", "c-warning", "c-danger"][tempLevel]);
 
         // F-8 FIX: CPU total — show normalized value (sum / num_cores)
         var cpuTotal = data.cpu.total_percent;
@@ -377,18 +403,30 @@
         // Show em-dash to avoid fake-truth display (F-088).
         PiAudio.setText("sys-cdsp-clipped", "\u2014", "c-grey");
         // F-088: xruns come from PipeWireCollector — show em-dash when GM offline.
-        if (pwConnected) {
+        // F-549: null = no count available (GM no longer polls pw-dump; the
+        // profiler-event count is the follow-up). Never smoothed (UX).
+        var xrunEl = document.getElementById("sys-cdsp-xruns");
+        if (pwConnected && cdsp.xruns != null) {
             PiAudio.setText("sys-cdsp-xruns", String(cdsp.xruns),
                 cdsp.xruns > 0 ? "c-danger" : "c-safe");
+            if (xrunEl) xrunEl.title = "";
         } else {
             PiAudio.setText("sys-cdsp-xruns", "\u2014", "no-data");
+            if (xrunEl && pwConnected) xrunEl.title = "dropout count: see follow-up";
         }
 
         // Scheduling
         var sched = data.pipewire.scheduling;
-        PiAudio.setText("sys-sched-pw",
-            sched.pipewire_policy + "/" + sched.pipewire_priority,
-            sched.pipewire_policy === "SCHED_FIFO" ? "c-safe" : "c-danger");
+        // F-549: PipeWire's audio thread (data-loop.0) must be FIFO >= 88;
+        // grey "--" if it cannot be read (UX), never red for "unknown".
+        if (sched.pipewire_found === false) {
+            PiAudio.setText("sys-sched-pw", "--", "c-grey");
+        } else {
+            PiAudio.setText("sys-sched-pw",
+                sched.pipewire_policy + "/" + sched.pipewire_priority,
+                sched.pipewire_policy === "SCHED_FIFO" &&
+                    sched.pipewire_priority >= 88 ? "c-safe" : "c-danger");
+        }
         // D-040: GraphManager scheduling from PipeWireCollector
         // F-043: SCHED_OTHER is correct for GM (control-plane, not RT)
         var gmPolicy = sched.graphmgr_policy;
@@ -423,6 +461,7 @@
     function init() {
         buildCpuBars();
         initEventLogControls();
+        setInterval(checkStale, 1000);
 
         PiAudio.connectWebSocket("/ws/system", onSystemData, function (connected) {
             if (connected) {

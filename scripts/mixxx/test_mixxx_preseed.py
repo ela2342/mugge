@@ -12,6 +12,7 @@ really installs, passed in the environment:
 Without them only the self-contained tests run (python3 test_mixxx_preseed.py).
 """
 import importlib.util
+import json
 import os
 import re
 import sqlite3
@@ -57,6 +58,39 @@ class MergeCfg(unittest.TestCase):
         self.assertEqual(once, P.merge_cfg(once, self.MANAGED))
 
 
+class RepairFlag(unittest.TestCase):
+    """Architect a222e188 (b): the one-off DB repair of Mixxx's skipped 2.5->2.6 upgrade."""
+    NEW = "[Config]\nVersion 2.7.0-alpha\n"
+
+    def test_set_once_from_2_5(self):
+        self.assertEqual(P.repair_flag("[Config]\nVersion 2.5.6\n", self.NEW), "[TrackCollection]\nRepairDatabaseOnNextRestart 1\n")
+        self.assertTrue(P.repair_flag("[Config]\nVersion 2.5.3\n", self.NEW))
+
+    def test_not_set(self):
+        self.assertEqual(P.repair_flag("[Config]\nVersion 2.7.0-alpha\n", self.NEW), "")   # 2nd boot
+        self.assertEqual(P.repair_flag("[Config]\nVersion 2.6.0\n", self.NEW), "")
+        self.assertEqual(P.repair_flag("", self.NEW), "")                                   # fresh: seeded DB
+        self.assertEqual(P.repair_flag("[Config]\nVersion 2.5.3\n", "[Config]\nVersion 2.5.6\n"), "")  # pw-jack fallback
+        self.assertEqual(P.repair_flag("[Config]\nVersion junk\n", self.NEW), "")
+
+    def test_install_sets_it_once_and_keeps_mixxx_clearing(self):
+        with tempfile.TemporaryDirectory() as t:
+            sc, mc, db, home = (os.path.join(t, n) for n in ("sc.xml", "m.cfg", "db.sqlite", "home"))
+            open(sc, "w").write("<a/>"); open(mc, "w").write(self.NEW); open(db, "w").write("")
+            os.makedirs(home); open(os.path.join(home, "mixxx.cfg"), "w").write("[Config]\nVersion 2.5.6\n")
+            open(os.path.join(home, "mixxxdb.sqlite"), "w").write("")
+            P.install(home, sc, mc, db)
+            g = P.parse_cfg(open(os.path.join(home, "mixxx.cfg")).read())
+            self.assertEqual(P.cfg_value(g, "[Config]", "Version"), "2.7.0-alpha")
+            self.assertEqual(P.cfg_value(g, "[TrackCollection]", "RepairDatabaseOnNextRestart"), "1")
+            # Mixxx clears the flag after the repair; the next boot must not set it again.
+            cfg = open(os.path.join(home, "mixxx.cfg")).read().replace("RepairDatabaseOnNextRestart 1", "RepairDatabaseOnNextRestart 0")
+            open(os.path.join(home, "mixxx.cfg"), "w").write(cfg)
+            P.install(home, sc, mc, db)
+            g = P.parse_cfg(open(os.path.join(home, "mixxx.cfg")).read())
+            self.assertEqual(P.cfg_value(g, "[TrackCollection]", "RepairDatabaseOnNextRestart"), "0")
+
+
 class BuildDbAndInstall(unittest.TestCase):
     def test_build_db_and_install(self):
         with tempfile.TemporaryDirectory() as t:
@@ -93,9 +127,32 @@ class BuildDbAndInstall(unittest.TestCase):
                 P.build_db(schema, "/m", db)
 
 
+NATIVE_APP_KEYS = {
+    ("[App]", "pipewire"): "1",
+    ("[App]", "pipewire_patchbay_sync"): "1",
+    ("[App]", "force_buffer_size"): "0",
+    ("[App]", "force_samplerate"): "0",
+    # Architect a222e188 (a): the skipped 2.5->2.6 waveform migration, pinned.
+    ("[Waveform]", "WaveformType"): "12",
+    ("[Waveform]", "use_hardware_acceleration"): "3",
+    ("[Waveform]", "waveform_options"): "0",
+}
+
+
 @unittest.skipUnless(ENV("PRESEED_SOUNDCONFIG"), "needs the installed files (nix check)")
 class Installed(unittest.TestCase):
+    native = ENV("MIXXX_NATIVE") == "1"
+
     def test_soundconfig_drift(self):
+        if self.native:
+            # WS-B, AE B1: API PipeWire and NO device. Mixxx can then link nowhere by itself
+            # (with pipewire_patchbay_sync 1 it would not anyway); GM links its Main/Headphones ports.
+            r = ET.parse(ENV("PRESEED_SOUNDCONFIG")).getroot()
+            self.assertEqual(r.tag, "SoundManagerConfig")
+            self.assertEqual(r.get("api"), "PipeWire")
+            self.assertEqual(r.get("samplerate"), "48000")
+            self.assertEqual(list(r), [], "no SoundDevice, input or output element")
+            return
         """AE drift conditions (US-183 AC2): API JACK, Master offset 0 width 2, Headphones offset 4 width 2;
         one device = the USBStreamer JACK client with F-318 ignore-external deployed; no inputs; HP offset == GraphManager's HP port (out_<speaker channels>)."""
         r = ET.parse(ENV("PRESEED_SOUNDCONFIG")).getroot()
@@ -116,16 +173,35 @@ class Installed(unittest.TestCase):
     def test_managed_cfg_exact(self):
         g = P.parse_cfg(open(ENV("PRESEED_MANAGED_CFG")).read())
         keys = {(grp, k): v for grp, items in g for k, v in items}
-        self.assertEqual(keys, {
+        extra = NATIVE_APP_KEYS if self.native else {}
+        self.assertEqual(keys, {**extra,
             ("[Config]", "Version"): ENV("MIXXX_VERSION"),
             ("[Config]", "show_menubar_hint"): "0",
-            ("[Config]", "hide_menubar"): "0",
+            ("[Config]", "hide_menubar"): "1",
             ("[Config]", "StartInFullscreen"): "1",
             ("[Library]", "RescanOnStartup"): "0",
+            ("[Library]", "ShowITunesLibrary"): "0",
+            ("[Library]", "ShowRekordboxLibrary"): "0",
+            ("[Library]", "ShowSeratoLibrary"): "0",
+            ("[Library]", "ShowTraktorLibrary"): "0",
+            ("[Library]", "ShowBansheeLibrary"): "0",
+            ("[Library]", "ShowRhythmboxLibrary"): "0",
+            ("[Library]", "SyncTrackMetadataExport"): "0",
+            ("[Library]", "SeratoMetadataExport"): "0",
+            ("[ReplayGain]", "ReplayGainEnabled"): "0",
+            ("[ReplayGain]", "InitialReplayGainBoost"): "0",
+            ("[ReplayGain]", "InitialDefaultBoost"): "0",
             ("[Controller]", "DJControl_Mix_Ultra_MIDI_1"): "1",
             ("[ControllerPreset]", "DJControl_Mix_Ultra_MIDI_1"): "Hercules-DJControl-MIX-Ultra.midi.xml",
         })
+        # worker-6 ca0fbef2: these three pin ReplayGain OFF / its boosts to 0;
+        # they can only lower the level, so they are exempt from the name ban.
+        RG_PINNED = {("[ReplayGain]", "ReplayGainEnabled"), ("[ReplayGain]", "InitialReplayGainBoost"),
+                     ("[ReplayGain]", "InitialDefaultBoost")}
         for grp, k in keys:   # AE 60e81d98 P3, Architect A3
+            if (grp, k) in RG_PINNED:
+                self.assertEqual(keys[(grp, k)], "0")
+                continue
             self.assertNotRegex(grp + k, r"(?i)vol|gain|pregain|master|headphone|eq|crossfader|autodj")
 
     def test_seed_db(self):
@@ -139,8 +215,40 @@ class Installed(unittest.TestCase):
 
     def test_mixxx_execstart(self):
         e = ENV("MIXXX_EXECSTART")
-        self.assertRegex(e, r"/bin/pw-jack \S+/bin/mixxx --full-screen$")
+        if self.native:
+            # Port names are translated path names: --locale C keeps "Main"/"Headphones" (Architect A3).
+            # --developer: isPipewireSelected() needs it (soundmanager.h); without it Mixxx runs PortAudio/JACK.
+            # --log-level warning: back to Mixxx's default journal level (developer mode would make it Debug).
+            self.assertRegex(e, r"^\S+/bin/mixxx --full-screen --locale C --developer --log-level warning$")
+            self.assertNotIn("pw-jack", e)
+            env = json.loads(ENV("MIXXX_ENV"))
+            self.assertEqual((env.get("LANG"), env.get("LC_ALL")), ("C.UTF-8", "C.UTF-8"))
+            self.assertNotIn("PIPEWIRE_PROPS", env, "would override the D-087 filter.rules at connect")
+        else:
+            self.assertRegex(e, r"/bin/pw-jack \S+/bin/mixxx --full-screen$")
         self.assertNotIn("start-autodj", e)
+
+    def test_mixxx_bound_to_pipewire(self):
+        """Architect plan r2: BindsTo= + PartOf= + After= pipewire.service on mixxx.service."""
+        u = json.loads(ENV("MIXXX_UNIT_DEPS"))
+        for k in ("bindsTo", "partOf", "after"):
+            self.assertIn("pipewire.service", u[k], k)
+
+    def test_graph_manager_port_naming(self):
+        want = "native" if self.native else "jack"
+        self.assertEqual(ENV("GM_MIXXX_PORTS"), want)
+        self.assertRegex(ENV("GM_EXECSTART"), r"--mixxx-ports " + want + r"(\s|$)")
+
+    def test_mixxx_never_driver_rule(self):
+        """D-087 + AE N1: the deployed client.conf.d rule sets node.driver = false, priority.driver = 0 and
+        node.autoconnect = false on node "Mixxx", and no target.object (anywhere in the file)."""
+        t = "\n".join(l.split("#", 1)[0] for l in open(ENV("CLIENT_NEVER_DRIVER_CONF")).read().splitlines())
+        m = re.search(r'filter\.rules\s*=\s*\[\s*\{\s*matches\s*=\s*\[\s*\{\s*node\.name\s*=\s*"Mixxx"\s*\}\s*\]'
+                      r'\s*actions\s*=\s*\{\s*update-props\s*=\s*\{([^}]*)\}', t)
+        self.assertIsNotNone(m, "filter.rules for node.name Mixxx with update-props")
+        props = dict(re.findall(r'([\w.]+)\s*=\s*(\S+)', m.group(1)))
+        self.assertEqual(props, {"node.driver": "false", "priority.driver": "0", "node.autoconnect": "false"})
+        self.assertNotRegex(t, r"target\.object|node\.target", "no link target for the Mixxx filter")
 
     def test_labwc_autostart(self):
         lines = [l for l in ENV("LABWC_AUTOSTART").splitlines() if l.strip()]

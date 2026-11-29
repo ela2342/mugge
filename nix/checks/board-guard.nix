@@ -218,6 +218,146 @@ let
     && builtins.any (p: lib.hasInfix "pipewire.conf.d/05-rt-direct.conf" (p.buildCommand or ""))
       c.services.pipewire.configPackages;
 
+  # F-549: RT priorities (Architect root cause 35f8285f, legacy table 9bfe4c15).
+  # Source confs, comments stripped and whitespace-normalised (as rtFragment).
+  confCode = path: let
+    lines = lib.splitString "\n" (builtins.readFile path);
+    code = builtins.filter (l: builtins.match "[[:space:]]*#.*" l == null) lines;
+  in lib.concatStringsSep " " (builtins.filter (t: builtins.isString t && t != "")
+    (builtins.split "[[:space:]]+" (lib.concatStringsSep " " code)));
+  jackConf = confCode ../../configs/pipewire/80-jack-no-autoconnect.conf;
+  irqPrio = c: c.mugge.audio.usbIrqPrio;
+  gmSc = c: c.systemd.user.services.pi4audio-graph-manager.serviceConfig;
+  pwSc = c: c.systemd.user.services.pipewire.serviceConfig;
+  noSchedPolicy = sc: !(sc ? CPUSchedulingPolicy) && !(sc ? CPUSchedulingPriority);
+  # Both boards: GM is control plane, SCHED_OTHER, children reset on fork.
+  rtGmChecks = c: [
+    { name = "GM unit has no RT policy/priority (F-549 R3)"; ok = noSchedPolicy (gmSc c); }
+    { name = "GM unit resets scheduling on fork (F-549 R1)"; ok = ((gmSc c).CPUSchedulingResetOnFork or false) == true; }
+    { name = "GM unit LimitRTPRIO 0 (F-549 R3)"; ok = ((gmSc c).LimitRTPRIO or null) == 0; }
+    { name = "no rt.prio key in the jack conf (clients at 83 via module-rt) (F-549)"; ok = !(lib.hasInfix "rt.prio" jackConf); }
+  ];
+  rtPi5Checks = c: rtGmChecks c ++ [
+    { name = "FIX-1 xhci IRQ-thread unit enabled for the USBStreamer (F-549)"; ok = (irqPrio c).enable
+        && (irqPrio c).cardId == "USBStreamer" && c.systemd.services ? usb-audio-irq-prio; }
+    { name = "FIX-1 IRQ thread FIFO 90, above PW's data loop 88 (F-549)"; ok = (irqPrio c).priority == 90
+        && lib.hasInfix "rt.prio = 88" rtFragment; }
+    { name = "FIX-1 udev starts the unit on the USBStreamer card (F-549)"; ok =
+        lib.hasInfix ''ATTR{id}=="USBStreamer"'' c.services.udev.extraRules
+        && lib.hasInfix ''ENV{SYSTEMD_WANTS}+="usb-audio-irq-prio.service"'' c.services.udev.extraRules; }
+    { name = "PipeWire unit has no whole-process FIFO override (F-020 dropped, F-549)"; ok = noSchedPolicy (pwSc c); }
+    { name = "rtkit disabled (legacy table 9bfe4c15)"; ok = !c.security.rtkit.enable; }
+    # Arch + SecSpec (WS-A gen 1 finding): rtkit off also drops polkit on
+    # NixOS. Intended side effects: no non-root `systemctl` on system units,
+    # no logind power actions (reboot/poweroff) without sudo.
+    { name = "polkit disabled (follows rtkit off; WS-A gen 1)"; ok = !c.security.polkit.enable; }
+  ];
+  rtPi4Checks = c: rtGmChecks c ++ [
+    { name = "no FIX-1 IRQ-thread unit (F-549: Pi 5 only)"; ok = !(irqPrio c).enable && !(c.systemd.services ? usb-audio-irq-prio); }
+    { name = "PipeWire unit keeps F-020 fifo/88 (Pi 4 unchanged)"; ok = ((pwSc c).CPUSchedulingPolicy or null) == "fifo"
+        && ((pwSc c).CPUSchedulingPriority or null) == 88; }
+    { name = "rtkit kept (Pi 4 unchanged)"; ok = c.security.rtkit.enable; }
+  ];
+  # F-551 (D-065 rejected, D-043): WirePlumber links nothing; GM is the only
+  # linker. Architect 9bfe4c15 §C, AE R1-R5.
+  wpNoLinkCode = confCode ../../configs/wireplumber/56-mugge-no-wp-linking.conf;
+  wpNoLinkExpected = lib.concatStringsSep " " [
+    "wireplumber.profiles = {" "main = {"
+    "policy.standard = disabled"
+    "policy.linking.standard = disabled"
+    "policy.linking.role-based = disabled"
+    "policy.client.access = required"
+    "policy.device.profile = required"
+    "policy.device.routes = required"
+    "policy.default-nodes = required"
+    "policy.node = required"
+    "support.standard-event-source = required"
+    "hooks.stream.state = disabled"
+    "}" "}" ];
+  # Every other WP fragment in the repo: none may touch these features.
+  wpDir = ../../configs/wireplumber;
+  wpOtherFragments = builtins.filter (n: lib.hasSuffix ".conf" n && n != "56-mugge-no-wp-linking.conf")
+    (builtins.attrNames (builtins.readDir wpDir));
+  wpGuardedKeys = [ "policy.standard" "policy.linking" "policy.client.access" "policy.device.profile"
+    "policy.device.routes" "policy.default-nodes" "policy.node" "support.standard-event-source"
+    "hooks.stream.state" ];
+  wpOthersClean = lib.all (n: let code = confCode (wpDir + "/${n}"); in
+    !builtins.any (k: lib.hasInfix k code) wpGuardedKeys) wpOtherFragments;
+  wpDeploys = c: name: builtins.any (p: lib.hasInfix "wireplumber.conf.d/${name}" (p.buildCommand or ""))
+    c.services.pipewire.wireplumber.configPackages;
+  pwDeploys = c: name: builtins.any (p: lib.hasInfix "pipewire.conf.d/${name}" (p.buildCommand or ""))
+    c.services.pipewire.configPackages;
+  # Null default sink: the top priority.session of every PW fragment we ship.
+  nullSinkCode = confCode ../../configs/pipewire/22-mugge-null-default.conf;
+  sessionPrios = f: map (m: lib.toInt (builtins.head m))
+    (builtins.filter builtins.isList (builtins.split "priority.session = ([0-9]+)" (confCode f)));
+  otherSinkPrios = lib.concatMap sessionPrios [
+    ../../configs/pipewire/20-usbstreamer.conf
+    ../../configs/pipewire/21-usbstreamer-playback.conf
+    ../../configs/pipewire/30-filter-chain-convolver.conf ];
+  nullSinkOk = lib.all (t: lib.hasInfix t nullSinkCode) [
+      "factory.name = support.null-audio-sink" ''node.name = "mugge-null-default"''
+      ''media.class = "Audio/Sink"'' "priority.session = 3000" "node.driver = false" ]
+    && !(lib.hasInfix "priority.driver" nullSinkCode)
+    && sessionPrios ../../configs/pipewire/22-mugge-null-default.conf == [ 3000 ]
+    && lib.all (x: x < 3000) otherSinkPrios;
+  # D-087 (owner, AE, Architect): the USBStreamer is the graph's ONLY driver
+  # and never suspends on idle. On the Pi 5 it runs in IRQ mode with a fixed
+  # 256-frame period x 2 (21-usbstreamer-playback-irq.conf, deployed under the
+  # plain name); the Pi 4 keeps the timer-mode adapter, 1024 x 4 (Architect:
+  # nothing unproven on the Pi 4). 20-usbstreamer.conf is not deployed (F-295).
+  pwDir = ../../configs/pipewire;
+  isPi5 = c: c.mugge.board.name == "pi5";
+  usbSrcFile = c: if isPi5 c then "21-usbstreamer-playback-irq.conf" else "21-usbstreamer-playback.conf";
+  pwSources = c: [ "05-rt-direct.conf" "10-audio-settings.conf" (usbSrcFile c)
+    "22-mugge-null-default.conf" "30-filter-chain-convolver.conf" ];
+  usbSinkName = ''node.name = "alsa_output.usb-MiniDSP_USBStreamer-00.pro-output-0"'';
+  usbConf = c: confCode (pwDir + "/${usbSrcFile c}");
+  countIn = needle: code: builtins.length (builtins.filter builtins.isList (builtins.split (lib.escapeRegex needle) code));
+  usbSinkDefs = c: lib.foldl' (n: f: n + countIn usbSinkName (confCode (pwDir + "/${f}"))) 0 (pwSources c);
+  othersNoDriver = c: lib.all (f: let code = confCode (pwDir + "/${f}"); in
+      !(lib.hasInfix "priority.driver" code) && !(lib.hasInfix "node.driver = true" code))
+    (lib.remove (usbSrcFile c) (pwSources c));
+  convCode = confCode (pwDir + "/30-filter-chain-convolver.conf");
+  pwBuild = c: lib.concatMapStrings (p: p.buildCommand or "") c.services.pipewire.configPackages;
+  usbAdapterOk = c: let u = usbConf c; in
+    if isPi5 c then lib.all (t: lib.hasInfix t u) [
+        "factory.name = api.alsa.pcm.sink" "api.alsa.disable-tsched = true"
+        "api.alsa.period-size = 256" "api.alsa.period-num = 2" ]
+    else lib.all (t: lib.hasInfix t u) [ "api.alsa.period-size = 1024" "api.alsa.period-num = 4" ]
+      && !(lib.hasInfix "disable-tsched" u);
+  d087Checks = c: [
+    { name = "exactly one USBStreamer sink definition in the deployed PW fragments (D-087)"; ok = usbSinkDefs c == 1
+        && lib.all (f: pwDeploys c f) [ "05-rt-direct.conf" "10-audio-settings.conf" "21-usbstreamer-playback.conf"
+          "22-mugge-null-default.conf" "30-filter-chain-convolver.conf" ]; }
+    { name = "the board's USBStreamer adapter is deployed (Pi 5 IRQ file, Pi 4 timer file) (D-087)"; ok =
+        if isPi5 c then lib.hasInfix "-21-usbstreamer-playback-irq.conf" (pwBuild c)
+        else !(lib.hasInfix "usbstreamer-playback-irq" (pwBuild c)) && lib.hasInfix "-21-usbstreamer-playback.conf" (pwBuild c); }
+    { name = if isPi5 c then "USBStreamer adapter: IRQ mode, fixed 256-frame period x2 (D-087, Pi 5)"
+             else "USBStreamer adapter: timer mode 1024 x 4, unchanged (Pi 4)"; ok = usbAdapterOk c; }
+    { name = "USBStreamer is the driver: node.driver true, priority.driver 2000 (D-087)"; ok =
+        lib.hasInfix "node.driver = true" (usbConf c) && lib.hasInfix "priority.driver = 2000" (usbConf c); }
+    { name = "USBStreamer never suspends on idle (AE, D-087)"; ok =
+        lib.hasInfix "session.suspend-timeout-seconds = 0" (usbConf c) && lib.hasInfix "node.pause-on-idle = false" (usbConf c); }
+    { name = "no other deployed PW fragment can drive: no priority.driver, no node.driver = true (D-087)"; ok = othersNoDriver c; }
+    { name = "convolver capture + playback node.driver = false (D-087)"; ok = countIn "node.driver = false" convCode == 2; }
+  ];
+
+  f551Checks = c: [
+    { name = "WP linking off: exact feature list in 56-mugge-no-wp-linking (F-551)"; ok = wpNoLinkCode == wpNoLinkExpected; }
+    { name = "56-mugge-no-wp-linking.conf deployed (F-551)"; ok = wpDeploys c "56-mugge-no-wp-linking.conf"; }
+    { name = "no other WP fragment touches policy.standard/linking or the six re-required parts (F-551 R4)"; ok = wpOthersClean; }
+    { name = "no 90-no-auto-link.conf in the repo or the WP package (F-551 R4)"; ok =
+        !(builtins.pathExists (wpDir + "/90-no-auto-link.conf")) && !(wpDeploys c "90-no-auto-link.conf"); }
+    { name = "55-mugge-no-bypass kept as second layer (F-551)"; ok = wpDeploys c "55-mugge-no-bypass.conf"; }
+    { name = "null default sink: support.null-audio-sink, top priority.session 3000 (F-551)"; ok = nullSinkOk; }
+    { name = "22-mugge-null-default.conf deployed (F-551)"; ok = pwDeploys c "22-mugge-null-default.conf"; }
+  ];
+
+  # The bootstrap does not import the audio modules, so the option may be absent.
+  noIrqPrioUnit = c: !((c.mugge.audio or { }) ? usbIrqPrio && (irqPrio c).enable)
+    && !(c.systemd.services ? usb-audio-irq-prio);
+
   # F-465: GM and the web UI read one packaged venues dir from the store,
   # and no unit arms a default venue (AE 013d2fa8 (B)3).
   gmUnit = c: c.systemd.user.services.pi4audio-graph-manager;
@@ -226,6 +366,13 @@ let
   gmVenuesEnv = c: builtins.filter (e: lib.hasPrefix venuesPrefix e)
     (lib.toList (gmUnit c).serviceConfig.Environment);
   gmVenuesDir = c: lib.removePrefix venuesPrefix (builtins.head (gmVenuesEnv c));
+  # F-548: the 443 redirect is exactly the one prerouting rule, in an inet table.
+  webui443 = c: let t = c.networking.nftables.tables.mugge-webui-443 or null; in t != null && t.family == "inet"
+    && builtins.match ".*type nat hook prerouting priority dstnat; policy accept;[[:space:]]+tcp dport 443 redirect to :8080[[:space:]]+}.*" t.content != null
+    && builtins.length (lib.splitString "redirect" t.content) == 2;
+  pcmChannelsMatch = c: let i = c.services.pi4audio.pcm-bridge.instances; in
+    ((webUnit c).environment.PI4AUDIO_PCM_CHANNELS or "") == toString i.monitor.channels
+    && i.monitor.channels == i.capture-usb.channels;
   # F-535: the Pi 5 trusts mugge.cachix.org (joint Architect + SecSpec ruling).
   # The mugge key is read from flake.nix's nixConfig, the single literal.
   flakeNixConfig = (import ../../flake.nix).nixConfig;
@@ -312,7 +459,7 @@ let
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "no ALSA card-block rule (Pi 4 follow-up)"; ok = !hasCardBlock c; }
       { name = "no mugge cache entry (F-535: Pi 5 only)"; ok = noMugge c; }
-    ] ++ venues c);
+    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ venues c);
 
   pi5Common = conf: c: [
     { name = "board is pi5"; ok = c.mugge.board.name == "pi5"; }
@@ -357,12 +504,14 @@ let
   pi5Bootstrap = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) (pi5Common conf c ++ [
       { name = "cached nixpkgs kernel"; ok = (kernel c).outPath == cachedKernel.outPath; }
+      { name = "no FIX-1 IRQ-thread unit without the audio stack (F-549)"; ok = noIrqPrioUnit c; }
       { name = "bootstrap.minimal set"; ok = c.mugge.bootstrap.minimal; }
       { name = "no audio stack"; ok = !c.services.pipewire.enable; }
       { name = "no audio/display units"; ok = audioUnits c == [ ]; }
       { name = "no vc4-kms overlay"; ok = !hasVc4 c; }
       { name = "8080 not opened (no web UI)"; ok = !(tcpOpen c 8080); }
       { name = "TCP inbound exactly [22]"; ok = allTcpPorts c == [ 22 ] && allTcpRanges c == [ ]; }
+      { name = "no 443 redirect table (no web UI, F-548)"; ok = !(c.networking.nftables.tables ? mugge-webui-443); }
       # Architect 188a1b93: the option follows bootstrap.minimal.
       { name = "GL tools off in the bootstrap: none of glmark2, mesa-demos, grim (188a1b93)";
         ok = !c.mugge.pi5.glDiagnostics.enable && hasNoGl c; }
@@ -395,8 +544,12 @@ let
       { name = "WirePlumber disables other ALSA cards"; ok = hasCardBlock c; }
       { name = "Mixxx autostart: mixxx + mixxx-preseed user units, started by labwc (US-183 AC1)"; ok = c.mugge.dj.autostart.enable && hasMixxxAutostart c; }
       { name = "8080 open on the LAN (owner ruling, F-037)"; ok = builtins.elem 8080 (tcpPorts c); }
-      { name = "TCP inbound exactly [22 8080]"; ok = lib.sort lib.lessThan (allTcpPorts c) == [ 22 8080 ] && allTcpRanges c == [ ]; }
-    ] ++ venues c);
+      { name = "TCP inbound exactly [22 443 8080] (F-548)"; ok = lib.sort lib.lessThan (allTcpPorts c) == [ 22 443 8080 ] && allTcpRanges c == [ ]; }
+      { name = "443 -> 8080 redirect: inet table, prerouting nat, inbound only (F-548)"; ok = webui443 c; }
+      { name = "web UI PCM channels == both pcm-bridge instances (F-548)"; ok = pcmChannelsMatch c; }
+      { name = "web UI passkey origins cover 443 and 8080 (F-548)"; ok =
+          ((webUnit c).environment.PI4AUDIO_RP_ORIGIN or "") == "https://mugge.local,https://mugge.local:8080"; }
+    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ venues c);
 
   installer = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) [

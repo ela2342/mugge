@@ -7,7 +7,10 @@
 #   54  — Disable all other ALSA cards (US-163; boards with
 #         mugge.board.hat.blockHifiberry only, i.e. the Pi 5)
 #   55  — Lua script: never auto-link playback streams, never pick the
-#         USBStreamer or convolver as default sink (F-318)
+#         USBStreamer or convolver as default sink (F-318); a second layer
+#         since F-551
+#   56  — F-551: no WirePlumber linking at all (GM is the only linker,
+#         D-043); every non-linking part of policy.standard re-required
 #
 # D-040: 51-loopback-disable-acp.conf REMOVED — CamillaDSP abandoned,
 # snd-aloop not loaded, no ALSA Loopback device to disable.
@@ -37,6 +40,8 @@ let
        $out/share/wireplumber/wireplumber.conf.d/53-deny-usbstreamer-alsa.conf
     cp ${../../../configs/wireplumber/55-mugge-no-bypass.conf} \
        $out/share/wireplumber/wireplumber.conf.d/55-mugge-no-bypass.conf
+    cp ${../../../configs/wireplumber/56-mugge-no-wp-linking.conf} \
+       $out/share/wireplumber/wireplumber.conf.d/56-mugge-no-wp-linking.conf
   '';
 
   # US-163: separate package so the Pi 4 configuration is unchanged.

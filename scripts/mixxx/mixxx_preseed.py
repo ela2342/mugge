@@ -21,6 +21,7 @@ Two subcommands, stdlib only:
 
 import argparse
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -147,6 +148,37 @@ def atomic_write(path, data, mode=0o644):
         raise
 
 
+def version_tuple(v):
+    """'2.5.6' / '2.7.0-alpha' -> (2, 5, 6) / (2, 7, 0); None if it does not start with a number."""
+    m = re.match(r"\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?", v or "")
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+
+def cfg_value(groups, group, key):
+    for g, items in groups:
+        if g == group:
+            for k, v in items:
+                if k == key:
+                    return v
+    return None
+
+
+REPAIR_GROUP, REPAIR_KEY = "[TrackCollection]", "RepairDatabaseOnNextRestart"
+
+
+def repair_flag(current, managed):
+    """Architect a222e188: the managed Version skips Mixxx's 2.5->2.6 config upgrade, which also
+    schedules a one-off DB repair (mixxx PR 16578). Do that part once: when the EXISTING cfg is older
+    than 2.6.0 and the managed Version is 2.6.0 or newer. Read before the managed Version is written."""
+    old = version_tuple(cfg_value(parse_cfg(current), "[Config]", "Version"))
+    new = version_tuple(cfg_value(parse_cfg(managed), "[Config]", "Version"))
+    if old is None or new is None:   # fresh cfg (first run, seeded DB) or no managed Version
+        return ""
+    if old < (2, 6, 0) <= new:
+        return f"{REPAIR_GROUP}\n{REPAIR_KEY} 1\n"
+    return ""
+
+
 def install(home, soundconfig, managed_cfg, db):
     os.makedirs(home, exist_ok=True)
     with open(soundconfig) as f:
@@ -154,7 +186,13 @@ def install(home, soundconfig, managed_cfg, db):
     cfg_path = os.path.join(home, "mixxx.cfg")
     current = open(cfg_path).read() if os.path.exists(cfg_path) else ""
     with open(managed_cfg) as f:
-        atomic_write(cfg_path, merge_cfg(current, f.read()))
+        managed = f.read()
+    repair = repair_flag(current, managed)
+    merged = merge_cfg(current, managed)
+    if repair:
+        merged = merge_cfg(merged, repair)
+        print("mixxx-preseed: old config < 2.6.0: set [TrackCollection] RepairDatabaseOnNextRestart 1 (once)")
+    atomic_write(cfg_path, merged)
     db_path = os.path.join(home, "mixxxdb.sqlite")
     if not os.path.exists(db_path):
         shutil.copyfile(db, db_path)

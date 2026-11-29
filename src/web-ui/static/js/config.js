@@ -202,6 +202,8 @@
                 setStatus("cfg-gain-status", "", "");
             })
             .catch(function (err) {
+                // UX (WS-A): unreadable gains show "-- dB", never a stale value.
+                setGainsUnknown();
                 setStatus("cfg-gain-status", "Failed to load config: " + err.message, "c-danger");
             });
     }
@@ -354,6 +356,12 @@
 
     function init() {
         bindEvents();
+        // UX (WS-A, owner-found "UI doesn't refresh after venue load"): after a
+        // venue load, Open/Close Gate, MUTE or a profile activation, re-read
+        // the applied gains and rebuild the sliders. A MUTE that failed still
+        // re-reads (the server state is what counts).
+        document.addEventListener("pi-audio-gains-changed", fetchConfig);
+        document.addEventListener("pi-audio-mute", fetchConfig);
     }
 
     function onShow() {

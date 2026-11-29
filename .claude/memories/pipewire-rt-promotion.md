@@ -35,3 +35,28 @@ pattern correctly.
 **Source:** worker-3, F-033 investigation.
 **Tags:** pipewire, rt, fifo, jack, mixxx, reaper, signal-gen, systemd,
 LimitRTPRIO, LimitMEMLOCK, priority-inversion, f-033, f-020
+
+## Topic: RT soft-hrtimer starvation of the PipeWire driver (F-549, 2026-11-28)
+
+**Context:** audible dropouts on all outputs of the Pi 5, on GraphManager's 5-second timer grid. The architect found the
+root cause from an ftrace (live/architect/arch-F549-root-cause-TL1b-r1.md, sha256 35f8285f).
+
+**Learning:**
+- Our PREEMPT_RT kernel has no `ktimers` thread. PipeWire's ALSA driver is woken by a timerfd, which on RT is a SOFT
+  hrtimer. It runs in softirq context: ksoftirqd at SCHED_OTHER, or an rcuc/irq thread at FIFO <= 50.
+- Any RT task above that starves the wakeup. Here GraphManager's `pw-dump` child inherited GM's SCHED_FIFO 80 and ran
+  for 27 ms: the PipeWire driver stalled and every output dropped out.
+- Rule: RT services set `CPUSchedulingResetOnFork=true` (their children run SCHED_OTHER) and do not spawn heavy
+  subprocesses periodically.
+- Fix decided (AE R3, architect): GraphManager runs entirely at SCHED_OTHER (watchdog included; its mute goes
+  through PW's main loop anyway), plus `CPUSchedulingResetOnFork=true` as defence in depth; GM no longer runs a periodic
+  `pw-dump`.
+- The USBStreamer's IRQ thread (`xhci-hcd:usb1`) runs at FIFO 50, below every audio thread, until worker-10's FIX-1.
+
+**Method that found it:** pw-profiler log columns 1 (period), 2 (driver end) and 3 (hardware delay), plus ftrace events
+softirq vec=8, `hrtimer_expire_entry` with function=timerfd_tmrproc, `sched_wakeup` of the data-loop tid, and
+`sched_switch`.
+
+**Source:** architect (F-549), 2026-11-28.
+**Tags:** PREEMPT_RT, softirq, hrtimer, timerfd, SCHED_FIFO, CPUSchedulingResetOnFork, pw-dump, GraphManager,
+dropouts, xhci, IRQ priority, ftrace, pw-profiler

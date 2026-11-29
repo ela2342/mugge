@@ -2,7 +2,9 @@
 #
 # Enables PipeWire with ALSA, PulseAudio compat, and JACK bridge.
 # Deploys all PipeWire config fragments from configs/pipewire/.
-# Applies F-020 workaround (SCHED_FIFO/88 via systemd override).
+# F-020 workaround (SCHED_FIFO/88 via systemd override): Pi 4 only. On the
+# Pi 5, module-rt direct (05-rt-direct.conf, F-358) puts only the data loop at
+# FIFO 88; the main thread stays SCHED_OTHER (F-549 cleanup).
 # Creates /etc/pi4audio/coeffs/ for FIR filter WAV files.
 { config, lib, pkgs, ... }:
 
@@ -32,7 +34,14 @@ let
     # PipeWire promotes the node to driver=true at runtime despite config
     # saying false, adding a dormant driver node to the graph. Live mode
     # will re-enable this via GraphManager when mic input is needed.
-    cp ${../../../configs/pipewire/21-usbstreamer-playback.conf} $out/share/pipewire/pipewire.conf.d/21-usbstreamer-playback.conf
+    # D-087: the Pi 5's adapter is IRQ mode (disable-tsched, 256 x 2); the
+    # Pi 4 keeps the timer-mode adapter (1024 x 4). One file per board, the
+    # same deployed name and node.name (Architect).
+    cp ${if config.mugge.board.name == "pi5"
+          then ../../../configs/pipewire/21-usbstreamer-playback-irq.conf
+          else ../../../configs/pipewire/21-usbstreamer-playback.conf} $out/share/pipewire/pipewire.conf.d/21-usbstreamer-playback.conf
+    # F-551: null sink, the top-priority default sink (never the USBStreamer).
+    cp ${../../../configs/pipewire/22-mugge-null-default.conf} $out/share/pipewire/pipewire.conf.d/22-mugge-null-default.conf
     # D-040: 25-loopback-8ch.conf REMOVED — CamillaDSP abandoned, no ALSA
     # Loopback needed.  PW filter-chain convolver handles all DSP natively.
     cp ${../../../configs/pipewire/30-filter-chain-convolver.conf} $out/share/pipewire/pipewire.conf.d/30-filter-chain-convolver.conf
@@ -40,6 +49,11 @@ let
     # JACK config fragment (separate conf.d directory)
     mkdir -p $out/share/pipewire/jack.conf.d
     cp ${../../../configs/pipewire/80-jack-no-autoconnect.conf} $out/share/pipewire/jack.conf.d/80-jack-no-autoconnect.conf
+
+    # Client library fragment (every PipeWire client): D-087, native Mixxx
+    # (a pw_filter) is never a driver.
+    mkdir -p $out/share/pipewire/client.conf.d
+    cp ${../../../configs/pipewire/85-mugge-mixxx-never-driver.conf} $out/share/pipewire/client.conf.d/85-mugge-mixxx-never-driver.conf
   '';
 in
 {
@@ -74,13 +88,19 @@ in
       SystemCallArchitectures = lib.mkForce "";
       LockPersonality = false;
       MemoryDenyWriteExecute = false;
-      CPUSchedulingPolicy = "fifo";
-      CPUSchedulingPriority = 88;
+      # F-549 cleanup: the Pi 5 drops this whole-process override, so
+      # PipeWire's main thread is SCHED_OTHER and only module-rt's data
+      # loop runs at FIFO 88. The Pi 4 keeps it until verified there.
+      CPUSchedulingPolicy = lib.mkIf (config.mugge.board.name != "pi5") "fifo";
+      CPUSchedulingPriority = lib.mkIf (config.mugge.board.name != "pi5") 88;
     };
   };
 
-  # rtkit allows PipeWire to request RT scheduling (backup path).
-  security.rtkit.enable = true;
+  # rtkit: unused since F-358 (PipeWire promotes its data loop directly). On
+  # the Pi 5 it is off (Architect legacy table 9bfe4c15): an unowned RR-99
+  # daemon; WirePlumber's own data loop then stays SCHED_OTHER (not in the
+  # audio cycle). The Pi 4 keeps it until verified there.
+  security.rtkit.enable = config.mugge.board.name != "pi5";
 
   # RT limits for the audio user (ela).
   security.pam.loginLimits = [

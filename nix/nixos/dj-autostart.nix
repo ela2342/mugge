@@ -6,9 +6,11 @@
 #
 # After a plain reboot: greetd -> labwc -> its autostart starts mixxx.service
 # -> Mixxx full-screen, with no dialog. GraphManager is already in DJ mode at
-# quantum 1024 (production.nix, main.rs set_quantum_for_mode) and links Mixxx
-# by its dj table: Master out_0/out_1 -> convolver mains + subs, Headphones
-# out_4/out_5 -> convolver AUX4/5. The web UI and port 8080 are production.nix
+# quantum 256 (production.nix, main.rs quantum_for_mode: 256 in every mode,
+# 1c q256) and links Mixxx by its dj table. Native PipeWire Mixxx (the
+# default here): Main:FL/FR -> convolver mains + the L+R sum on both subs,
+# Headphones:FL/FR -> convolver AUX4/5. The pw-jack fallback: Master
+# out_0/out_1 and Headphones out_4/out_5, same targets. The web UI and port 8080 are production.nix
 # and network.nix, unchanged. Gains and the gate are not touched: the boot
 # comes up with every gain_* at the .conf default (0, D-063) and the gate
 # closed, Mixxx or no Mixxx (AE 60e81d98).
@@ -29,6 +31,22 @@
 #   mixxxdb.sqlite   copied only if absent: Mixxx's own schema plus one library
 #                    directory (~/Music), so no "choose library" dialog.
 # Not tmpfiles C/C+: in systemd 258.3, C+ never replaces an existing file.
+#
+# WS-B, owner 2026-11-28: Mixxx main with the native PipeWire backend
+# (mugge.dj.mixxx.nativePipewire, on by default with the autostart). Then:
+#   - the package is nix/pkgs/mixxx-main.nix, built on the system PipeWire;
+#   - Mixxx runs without pw-jack, as one pw_filter "Mixxx" with ports
+#     Main:FL/FR and Headphones:FL/FR; GraphManager's dj table uses those
+#     names (--mixxx-ports native);
+#   - soundconfig-pipewire.xml names NO device, and the managed
+#     [App] pipewire_patchbay_sync 1 means Mixxx makes no links of its own
+#     (AE B1, Architect A1); GM alone links it into the convolver;
+#   - port names are Mixxx's translated path names, so the UI locale is
+#     pinned: --locale C (the command line beats [Config] Locale) plus
+#     LANG/LC_ALL=C.UTF-8 (Architect A3);
+#   - D-087: configs/pipewire/85-mugge-mixxx-never-driver.conf
+#     (client.conf.d) forces node.driver=false on the "Mixxx" filter.
+# Off = Mixxx 2.5 under pw-jack, as US-183 shipped (the fallback).
 { config, lib, pkgs, ... }:
 
 let
@@ -36,16 +54,26 @@ let
   home = config.users.users.ela.home;
   mixxxHome = "${home}/.mixxx";
   musicDir = "${home}/Music";
-  mixxx = pkgs.mixxx;
+  native = cfg.mixxx.nativePipewire;
+  mixxx = cfg.mixxx.package;
   pwJack = "${config.services.pipewire.package.jack}/bin/pw-jack";
   preseedPy = ../../scripts/mixxx/mixxx_preseed.py;
 
-  managedCfg = pkgs.replaceVars ../../configs/mixxx/mixxx-managed.cfg {
+  managedCfgBase = pkgs.replaceVars ../../configs/mixxx/mixxx-managed.cfg {
     # [Config] Version == VersionStore::version(): not a first run, no
     # upgrade path (Mixxx upgrade.cpp).
-    MIXXX_VERSION = mixxx.version;
+    MIXXX_VERSION = cfg.mixxx.configVersion;
   };
-  soundconfig = ../../configs/mixxx/soundconfig.xml;
+  # The native keys are appended without their comment lines (the parser
+  # drops "#" lines only before the first group).
+  managedCfg = if native then pkgs.runCommand "mixxx-managed-pipewire.cfg" { } ''
+    cat ${managedCfgBase} > $out
+    echo >> $out
+    grep -v '^#' ${../../configs/mixxx/mixxx-managed-pipewire.cfg} >> $out
+  '' else managedCfgBase;
+  soundconfig = if native
+    then ../../configs/mixxx/soundconfig-pipewire.xml
+    else ../../configs/mixxx/soundconfig.xml;
 
   # Built once, in the store, from the schema of the Mixxx that runs.
   seedDb = pkgs.runCommand "mixxx-seed-db-${mixxx.version}" {
@@ -78,10 +106,36 @@ in
     description = "Start Mixxx full-screen from the labwc session at boot, with declarative settings (US-183).";
   };
 
+  options.mugge.dj.autostart.mixxx = {
+    nativePipewire = lib.mkOption {
+      type = lib.types.bool;
+      default = cfg.enable;
+      defaultText = lib.literalExpression "config.mugge.dj.autostart.enable";
+      description = "Run Mixxx main with its native PipeWire backend (WS-B) instead of Mixxx 2.5 under pw-jack.";
+    };
+    package = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      default = if cfg.mixxx.nativePipewire
+        then pkgs.callPackage ../pkgs/mixxx-main.nix { pipewire = config.services.pipewire.package; }
+        else pkgs.mixxx;
+      defaultText = lib.literalExpression "mixxx-main (native) or pkgs.mixxx";
+      description = "The Mixxx this system runs (also the one in the system path, applications.nix).";
+    };
+    configVersion = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      default = cfg.mixxx.package.passthru.mixxxVersion or cfg.mixxx.package.version;
+      description = "VersionStore::version() of the package: the managed [Config] Version.";
+    };
+  };
+
   config = lib.mkIf cfg.enable {
     systemd.tmpfiles.rules = [
       "d ${musicDir} 0755 ela users - -"
     ];
+
+    services.pi4audio.graph-manager.mixxxPorts = if native then "native" else "jack";
 
     systemd.user.services.mixxx-preseed = {
       description = "Declarative Mixxx settings (US-183)";
@@ -105,6 +159,15 @@ in
       requires = [ "mixxx-preseed.service" ];
       wants = [ "pipewire.service" "wireplumber.service" "pi4audio-graph-manager.service" ];
       after = [ "mixxx-preseed.service" "pipewire.service" "wireplumber.service" "pi4audio-graph-manager.service" ];
+      # Architect plan r2: a PipeWire restart restarts Mixxx instead of leaving
+      # it disconnected. PartOf propagates `systemctl --user restart pipewire`
+      # (Mixxx is restarted after PW, by After=); BindsTo stops Mixxx when PW
+      # stops or dies. After a PW CRASH, Mixxx stays stopped until started
+      # again (the labwc autostart line, or systemctl --user start mixxx):
+      # starting it from pipewire.service would run it before labwc has
+      # imported WAYLAND_DISPLAY.
+      bindsTo = [ "pipewire.service" ];
+      partOf = [ "pipewire.service" ];
       # Architect A2: a crash loop (GPU, JACK) ends in a failed unit, not endless restarts.
       startLimitIntervalSec = 120;
       startLimitBurst = 3;
@@ -112,9 +175,26 @@ in
         Type = "simple";
         ExecStartPre = "${waitNodes}";
         # Never --start-autodj: nothing plays by itself (AE 60e81d98 P3).
-        ExecStart = "${pwJack} ${mixxx}/bin/mixxx --full-screen";
+        # --developer: Mixxx main only selects its PipeWire backend in
+        # developer mode (soundmanager.h isPipewireSelected():
+        # getDeveloper() && [App] pipewire). Without it Mixxx falls back to
+        # PortAudio/JACK and rewrites soundconfig.xml (1c test boot, worker-5
+        # wsa-1c-native-tb). Side effects: a Developer menu (in the hidden menu
+        # bar), performance stats, Debug log level, and a qWarning on each
+        # underflow in the audio callback. --log-level warning (Architect)
+        # puts the stderr/journal level back to Mixxx's default (Warning,
+        # util/logging.h kLogLevelDefault): developer mode would raise it to
+        # Debug, which also logs every controller MIDI message. mixxx.log
+        # still gets Debug/Info lines as without --developer (logging.cpp).
+        ExecStart = if native
+          then "${mixxx}/bin/mixxx --full-screen --locale C --developer --log-level warning"
+          else "${pwJack} ${mixxx}/bin/mixxx --full-screen";
         Restart = "on-failure";
         RestartSec = 5;
+      };
+      environment = lib.mkIf native {
+        LANG = "C.UTF-8";
+        LC_ALL = "C.UTF-8";
       };
     };
 

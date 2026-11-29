@@ -52,7 +52,7 @@ use std::sync::Arc;
 use clap::Parser;
 use log::info;
 
-use routing::{Mode, SpeakerLayout};
+use routing::{MixxxPorts, Mode, SpeakerLayout};
 
 // ---------------------------------------------------------------------------
 // CLI
@@ -86,6 +86,12 @@ struct Args {
     /// Comma-separated list of 1-based sub channel numbers (e.g. "3,4" or "1,2").
     #[arg(long, default_value = "3,4")]
     sub_channels: String,
+
+    /// Mixxx output port naming (WS-B): "jack" = Mixxx 2.5 under pw-jack
+    /// (out_N), "native" = Mixxx's native PipeWire backend (Main:FL/FR,
+    /// Headphones:FL/FR).
+    #[arg(long, default_value = "jack")]
+    mixxx_ports: String,
 
     /// Write the actual bound port to this file after binding.
     /// Used by orchestration scripts when --listen uses port 0.
@@ -142,6 +148,7 @@ fn parse_listen_addr(addr: &str) -> Result<String, String> {
 fn run_pipewire(
     initial_mode: Mode,
     speaker_layout: SpeakerLayout,
+    mixxx_ports: MixxxPorts,
     cmd_rx: std::sync::mpsc::Receiver<rpc::RpcCommand>,
     event_tx: std::sync::mpsc::Sender<rpc::GraphEvent>,
     shutdown: Arc<AtomicBool>,
@@ -175,7 +182,7 @@ fn run_pipewire(
         "Speaker layout: {} channels, subs {:?}, stereo mains {:?}",
         speaker_layout.num_speaker_channels, speaker_layout.sub_channels, speaker_layout.stereo_main_channels,
     );
-    let routing_table = Rc::new(RoutingTable::production_for(speaker_layout));
+    let routing_table = Rc::new(RoutingTable::production_for_with(speaker_layout, mixxx_ports));
     info!("Routing table loaded ({} modes)", Mode::ALL.len());
 
     // Current mode — shared so RPC can update it for mode transitions.
@@ -199,8 +206,9 @@ fn run_pipewire(
     let gain_integrity_state = Rc::new(RefCell::new(GainIntegrityCheck::new()));
     info!("Gain integrity check initialized (checking {} gain params)", watchdog::GAIN_PARAM_NAMES.len());
 
-    // Graph info cache — quantum, sample rate, xruns (Phase 2a).
-    // Updated by a 1s timer via pw-metadata subprocess. RPC returns cached values.
+    // Graph info cache — quantum, sample rate (Phase 2a). F-549 R2: filled
+    // from the settings metadata events (below); xruns are null (no event
+    // source in pipewire-rs 0.8). RPC returns cached values.
     let graph_info_cache = Rc::new(RefCell::new(rpc::GraphInfoSnapshot::empty()));
     info!("Graph info cache initialized");
 
@@ -263,7 +271,9 @@ fn run_pipewire(
     // US-123 / F-249: Set quantum on startup to match initial mode.
     // Previously only called during mode transitions, leaving quantum unset
     // at boot (reported as F-249).
-    set_quantum_for_mode(initial_mode);
+    if let Some(q) = set_quantum_for_mode(initial_mode) {
+        graph_info_cache.borrow_mut().record_force_quantum(q);
+    }
 
     // Shutdown timer: poll the AtomicBool every 100ms and quit the PW loop.
     let mainloop_ptr = mainloop.as_raw_ptr();
@@ -422,32 +432,60 @@ fn run_pipewire(
         .expect("Failed to arm gain integrity timer");
     info!("Gain integrity timer armed (30s polling)");
 
-    // Graph info timer: every 5s, run pw-metadata + pw-dump to cache
-    // quantum/rate/xruns (Phase 2a, F-095: reduced from N+1 to 2 subprocesses).
-    // F-127: reduced from 1s to 5s — quantum/rate/xruns change infrequently,
-    // and 1s polling caused ~1 pw-dump/sec driving journald + PW CPU overhead.
-    let _graph_info_timer = mainloop.loop_().add_timer({
-        let graph_info_cache = graph_info_cache.clone();
-        let graph = graph.clone();
-        move |_expirations| {
-            update_graph_info_cache(&graph_info_cache, &graph);
-        }
-    });
-    _graph_info_timer
-        .update_timer(
-            Some(Duration::from_secs(5)),
-            Some(Duration::from_secs(5)),
-        )
-        .into_result()
-        .expect("Failed to arm graph info timer");
-    info!("Graph info timer armed (5s polling)");
+    // Graph info from PipeWire EVENTS (F-549 R2, team-lead; Architect check):
+    // bind the "settings" metadata and fill the cache from its property
+    // events (the initial burst at bind gives quantum/force-quantum/rate at
+    // start-up, then every change). No timer, no pw-metadata/pw-dump. A second
+    // registry proxy keeps this independent of the graph listener.
+    let settings_registry = Rc::new(core.get_registry().expect("Failed to get PipeWire registry"));
+    let settings_metadata: Rc<RefCell<Option<(pipewire::metadata::Metadata, pipewire::metadata::MetadataListener)>>> =
+        Rc::new(RefCell::new(None));
+    let _settings_registry_listener = settings_registry
+        .add_listener_local()
+        .global({
+            let registry_weak = Rc::downgrade(&settings_registry);
+            let settings_metadata = settings_metadata.clone();
+            let graph_info_cache = graph_info_cache.clone();
+            move |global| {
+                if global.type_ != pipewire::types::ObjectType::Metadata {
+                    return;
+                }
+                let is_settings = global
+                    .props
+                    .and_then(|p| p.get("metadata.name"))
+                    .map(|n| n == "settings")
+                    .unwrap_or(false);
+                if !is_settings || settings_metadata.borrow().is_some() {
+                    return;
+                }
+                let Some(registry) = registry_weak.upgrade() else { return };
+                match registry.bind::<pipewire::metadata::Metadata, _>(global) {
+                    Ok(metadata) => {
+                        let cache = graph_info_cache.clone();
+                        let listener = metadata
+                            .add_listener_local()
+                            .property(move |subject, key, _type, value| {
+                                cache.borrow_mut().apply_settings_property(subject, key, value);
+                                0
+                            })
+                            .register();
+                        info!("F-549: graph info from the settings metadata events (id {})", global.id);
+                        *settings_metadata.borrow_mut() = Some((metadata, listener));
+                    }
+                    Err(e) => log::warn!("F-549: binding the settings metadata failed: {}", e),
+                }
+            }
+        })
+        .register();
 
     info!("PipeWire main loop starting");
     mainloop.run();
     info!("PipeWire main loop exited");
 
     // Drop PipeWire objects in reverse order BEFORE calling deinit().
-    drop(_graph_info_timer);
+    drop(settings_metadata);
+    drop(_settings_registry_listener);
+    drop(settings_registry);
     drop(_settlement_timer);
     drop(_gain_timer);
     drop(_rpc_timer);
@@ -511,8 +549,12 @@ fn dispatch_rpc_command(
             info!("Mode transition: {} -> {}", old_mode, mode);
 
             // 1b. Set quantum for the new mode (F-230, F-249).
-            // DJ: force-quantum=1024; all other modes: force-quantum=256.
-            set_quantum_for_mode(mode);
+            // force-quantum=256 in every mode (1c q256, Arch plan r2 §3).
+            // F-549 R2: the graph-info poll runs only every 30 s, so record
+            // the quantum GM just set instead of waiting for the next poll.
+            if let Some(q) = set_quantum_for_mode(mode) {
+                graph_info_cache.borrow_mut().record_force_quantum(q);
+            }
 
             // 2. Run reconciliation.
             let g = graph.borrow();
@@ -647,7 +689,14 @@ fn dispatch_rpc_command(
         }
 
         rpc::RpcCommand::GetGraphInfo { reply } => {
-            let snap = graph_info_cache.borrow().clone();
+            let mut snap = graph_info_cache.borrow().clone();
+            // F-549 R2: the driver node from GM's own graph (no pw-dump).
+            snap.driver_node = graph
+                .borrow()
+                .nodes()
+                .find(|n| n.name.starts_with(USBSTREAMER_DRIVER_PREFIX))
+                .map(|n| n.name.clone())
+                .unwrap_or_default();
             let _ = reply.send(snap);
         }
 
@@ -1039,70 +1088,13 @@ fn parse_xrun_count(pw_cli_output: &str) -> u64 {
     0
 }
 
-/// Parse per-node `clock.xrun-count` from `pw-dump` JSON output (F-095).
-///
-/// Replaces the N separate `pw-cli info <node_id>` calls with a single
-/// `pw-dump` parse. Returns the sum of `clock.xrun-count` across all nodes
-/// and the driver node name (USBStreamer).
-///
-/// In pw-dump JSON, xrun-count appears in `info.props` as an integer:
-/// ```json
-/// {
-///   "type": "PipeWire:Interface:Node",
-///   "info": {
-///     "props": {
-///       "node.name": "alsa_output.usb-MiniDSP_USBStreamer...",
-///       "clock.xrun-count": 7
-///     }
-///   }
-/// }
-/// ```
-#[cfg(any(feature = "pipewire-backend", test))]
-fn parse_pw_dump_xruns(json_str: &str) -> Result<(u64, String), String> {
-    let objects: serde_json::Value =
-        serde_json::from_str(json_str).map_err(|e| format!("JSON parse error: {}", e))?;
-
-    let array = objects
-        .as_array()
-        .ok_or_else(|| "pw-dump output is not a JSON array".to_string())?;
-
-    let mut total_xruns: u64 = 0;
-    let mut driver_node_name = String::new();
-
-    for obj in array {
-        let obj_type = obj.get("type").and_then(|t| t.as_str()).unwrap_or("");
-        if obj_type != "PipeWire:Interface:Node" {
-            continue;
-        }
-
-        let props = match obj.get("info").and_then(|i| i.get("props")) {
-            Some(p) => p,
-            None => continue,
-        };
-
-        // Extract xrun count from props.
-        if let Some(xrun_val) = props.get("clock.xrun-count") {
-            if let Some(count) = xrun_val.as_u64() {
-                total_xruns += count;
-            }
-        }
-
-        // Identify the driver node.
-        if let Some(name) = props.get("node.name").and_then(|n| n.as_str()) {
-            if name.starts_with("alsa_output.usb-MiniDSP_USBStreamer") {
-                driver_node_name = name.to_string();
-            }
-        }
-    }
-
-    Ok((total_xruns, driver_node_name))
-}
-
 /// Set PipeWire quantum for the given mode (F-230, F-249).
 ///
-/// GM is the single authority for quantum in all modes:
-/// - DJ: 1024 (~21ms PA path, efficient convolution for Mixxx)
-/// - Live/Standby/Measurement: 256 (~5.3ms PA path, below slapback threshold)
+/// GM is the single authority for quantum in all modes: 256 everywhere
+/// (~5.3ms PA path). DJ mode used to force 1024; on the Pi 5 the USBStreamer
+/// runs in IRQ mode with a 256 x 2 period buffer, where a quantum larger
+/// than the ALSA buffer is not a valid configuration (Arch plan r2 §3,
+/// the AE's q256 acceptance). 1b already ran at 256.
 ///
 /// F-249: Previously non-DJ modes cleared force-quantum to 0, relying on PW
 /// config defaults. PipeWire may negotiate a higher quantum (e.g. 1024) when
@@ -1112,15 +1104,14 @@ fn parse_pw_dump_xruns(json_str: &str) -> Result<(u64, String), String> {
 /// Uses `pw-metadata -n settings 0 clock.force-quantum <value>`.
 /// Errors are logged but not fatal — quantum mismatch is a performance issue,
 /// not a correctness issue.
+///
+/// Returns the quantum on success (F-549 R2: the caller records it in the
+/// graph-info cache), `None` on failure.
 #[cfg(feature = "pipewire-backend")]
-fn set_quantum_for_mode(mode: Mode) {
+fn set_quantum_for_mode(mode: Mode) -> Option<u32> {
     use std::process::Command;
 
-    let quantum = match mode {
-        Mode::Dj => 1024,
-        // F-249: Explicitly set 256 instead of clearing to 0.
-        _ => 256,
-    };
+    let quantum = quantum_for_mode(mode);
 
     let quantum_str = quantum.to_string();
     match Command::new("pw-metadata")
@@ -1129,6 +1120,7 @@ fn set_quantum_for_mode(mode: Mode) {
     {
         Ok(output) if output.status.success() => {
             info!("F-230: Set clock.force-quantum={} for {} mode", quantum, mode);
+            Some(quantum)
         }
         Ok(output) => {
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1136,127 +1128,28 @@ fn set_quantum_for_mode(mode: Mode) {
                 "F-230: pw-metadata set force-quantum={} failed (exit {}): {}",
                 quantum, output.status, stderr.trim()
             );
+            None
         }
         Err(e) => {
             log::warn!("F-230: pw-metadata not available: {}", e);
+            None
         }
     }
 }
 
-/// Update the cached PipeWire graph info (quantum, sample rate, xruns).
-///
-/// Runs `pw-metadata -n settings` to read quantum/force-quantum/sample-rate,
-/// then runs ONE `pw-dump --no-colors` to aggregate `clock.xrun-count` across
-/// all nodes and identify the driver node.
-///
-/// F-095: Previously spawned N `pw-cli info <node_id>` subprocesses (one per
-/// tracked node), causing 62% CPU on Pi via journald log flooding. Now uses
-/// exactly 2 subprocesses per cycle: pw-metadata + pw-dump.
-///
-/// Called every 5s on the PW main loop thread (F-127: reduced from 1s).
+/// The USBStreamer playback node, the graph driver (get_graph_info's
+/// driver_node, F-549 R2).
 #[cfg(feature = "pipewire-backend")]
-fn update_graph_info_cache(
-    cache: &std::rc::Rc<std::cell::RefCell<rpc::GraphInfoSnapshot>>,
-    _graph: &std::rc::Rc<std::cell::RefCell<graph::GraphState>>,
-) {
-    use std::process::Command;
+const USBSTREAMER_DRIVER_PREFIX: &str = "alsa_output.usb-MiniDSP_USBStreamer";
 
-    // --- Step 1: Read metadata (quantum, sample_rate) via pw-metadata ---
-    let mut quantum: u32 = 0;
-    let mut force_quantum: u32 = 0;
-    let mut sample_rate: u32 = 0;
-
-    match Command::new("pw-metadata").arg("-n").arg("settings").output() {
-        Ok(output) if output.status.success() => {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            for line in stdout.lines() {
-                // Lines look like: update: id:0 key:'clock.quantum' value:'1024' type:''
-                if let Some(key_start) = line.find("key:'") {
-                    let rest = &line[key_start + 5..];
-                    if let Some(key_end) = rest.find('\'') {
-                        let key = &rest[..key_end];
-                        if let Some(val_start) = rest.find("value:'") {
-                            let val_rest = &rest[val_start + 7..];
-                            if let Some(val_end) = val_rest.find('\'') {
-                                let val = &val_rest[..val_end];
-                                match key {
-                                    "clock.quantum" => {
-                                        quantum = val.parse().unwrap_or(0);
-                                    }
-                                    "clock.force-quantum" => {
-                                        force_quantum = val.parse().unwrap_or(0);
-                                    }
-                                    "clock.rate" => {
-                                        sample_rate = val.parse().unwrap_or(0);
-                                    }
-                                    _ => {}
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Ok(output) => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            log::debug!("pw-metadata exited with {}: {}", output.status, stderr.trim());
-        }
-        Err(e) => {
-            log::debug!("pw-metadata failed to execute: {}", e);
-        }
+/// The quantum GM forces for each mode (F-230, F-249).
+#[cfg(any(feature = "pipewire-backend", test))]
+fn quantum_for_mode(mode: Mode) -> u32 {
+    // F-249: explicitly 256 instead of clearing to 0. One quantum for every
+    // mode (1c q256); the match stays so a mode can differ again later.
+    match mode {
+        Mode::Dj | Mode::Live | Mode::Standby | Mode::Measurement => 256,
     }
-
-    // --- Step 2: Aggregate xruns via ONE pw-dump call (F-095) ---
-    //
-    // Replaces N `pw-cli info <node_id>` calls with a single pw-dump.
-    // Parses JSON to sum clock.xrun-count across all nodes and identify
-    // the USBStreamer driver node.
-    let mut xruns: u64 = 0;
-    let mut driver_node_name = String::new();
-
-    match Command::new("pw-dump").arg("--no-colors").output() {
-        Ok(output) if output.status.success() => {
-            match std::str::from_utf8(&output.stdout) {
-                Ok(json_str) => {
-                    match parse_pw_dump_xruns(json_str) {
-                        Ok((total, driver)) => {
-                            xruns = total;
-                            driver_node_name = driver;
-                        }
-                        Err(e) => {
-                            log::debug!("pw-dump xrun parse error: {}", e);
-                        }
-                    }
-                }
-                Err(e) => {
-                    log::debug!("pw-dump output not UTF-8: {}", e);
-                }
-            }
-        }
-        Ok(output) => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            log::debug!("pw-dump exited with {}: {}", output.status, stderr.trim());
-        }
-        Err(e) => {
-            log::debug!("pw-dump failed to execute: {}", e);
-        }
-    }
-
-    // --- Step 3: Determine graph state ---
-    let graph_state = if quantum > 0 || force_quantum > 0 {
-        "running".to_string()
-    } else {
-        "unknown".to_string()
-    };
-
-    // --- Step 4: Update cache ---
-    let mut snap = cache.borrow_mut();
-    snap.quantum = quantum;
-    snap.force_quantum = force_quantum;
-    snap.sample_rate = sample_rate;
-    snap.xruns = xruns;
-    snap.driver_node = driver_node_name;
-    snap.graph_state = graph_state;
 }
 
 /// Build a StateSnapshot from the current GraphState, mode, and component health.
@@ -1378,7 +1271,13 @@ fn main() {
 
     // Run PipeWire main loop (blocks until shutdown). The PW thread
     // owns cmd_rx (receives commands) and event_tx (emits events).
-    run_pipewire(initial_mode, speaker_layout, cmd_rx, event_tx, shutdown);
+    let mixxx_ports: MixxxPorts = args.mixxx_ports.parse().unwrap_or_else(|e: String| {
+        eprintln!("Error: {}", e);
+        std::process::exit(1);
+    });
+    info!("Mixxx port naming: {:?}", mixxx_ports);
+
+    run_pipewire(initial_mode, speaker_layout, mixxx_ports, cmd_rx, event_tx, shutdown);
 
     info!("pi4audio-graph-manager exited");
 }
@@ -1397,6 +1296,36 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // F-549 R2 (team-lead, Architect): no graph-info polling. GM spawns
+    // pw-dump only for the 30-s gain-integrity check (TS child, Architect:
+    // follow-up to events) and pw-metadata only to set the quantum on a mode
+    // change; there is no graph-info timer any more.
+    #[test]
+    fn no_graph_info_polling_subprocesses() {
+        let src = include_str!("main.rs");
+        let count = |needle: &str| src.matches(needle).count();
+        // Each needle is split so this test's own text does not match.
+        let dump = ["Command::new(", "\"pw-dump\")"].concat();
+        let meta = ["Command::new(", "\"pw-metadata\")"].concat();
+        assert_eq!(count(&dump), 1, "only the gain-integrity pw-dump");
+        assert_eq!(count(&meta), 1, "only set_quantum_for_mode's pw-metadata");
+        assert_eq!(count(&["fn ", "update_graph_info_cache"].concat()), 0);
+        assert_eq!(count(&["_graph_info", "_timer"].concat()), 0);
+        let gain_fn = src.find(&["fn ", "run_gain_integrity_check"].concat()).unwrap();
+        let q_fn = src.find(&["fn ", "set_quantum_for_mode"].concat()).unwrap();
+        let d = src.find(&dump).unwrap();
+        let m = src.find(&meta).unwrap();
+        assert!(d > gain_fn, "pw-dump spawn lives in run_gain_integrity_check");
+        assert!(m > q_fn, "pw-metadata spawn lives in set_quantum_for_mode");
+    }
+
+    #[test]
+    fn quantum_for_mode_256_in_every_mode() {
+        for m in Mode::ALL {
+            assert_eq!(quantum_for_mode(m), 256, "mode {}", m);
+        }
+    }
 
     #[test]
     fn parse_mode_valid() {
@@ -1553,121 +1482,5 @@ mod tests {
             .map(|s| parse_xrun_count(s))
             .sum();
         assert_eq!(total, 15);
-    }
-
-    // -----------------------------------------------------------------------
-    // parse_pw_dump_xruns (F-095)
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn parse_pw_dump_xruns_empty_array() {
-        let (xruns, driver) = parse_pw_dump_xruns("[]").unwrap();
-        assert_eq!(xruns, 0);
-        assert_eq!(driver, "");
-    }
-
-    #[test]
-    fn parse_pw_dump_xruns_sums_across_nodes() {
-        let json = r#"[
-            {
-                "type": "PipeWire:Interface:Node",
-                "info": {
-                    "props": {
-                        "node.name": "Mixxx",
-                        "clock.xrun-count": 3
-                    }
-                }
-            },
-            {
-                "type": "PipeWire:Interface:Node",
-                "info": {
-                    "props": {
-                        "node.name": "pi4audio-convolver",
-                        "clock.xrun-count": 0
-                    }
-                }
-            },
-            {
-                "type": "PipeWire:Interface:Node",
-                "info": {
-                    "props": {
-                        "node.name": "alsa_output.usb-MiniDSP_USBStreamer_B-00",
-                        "clock.xrun-count": 12
-                    }
-                }
-            }
-        ]"#;
-        let (xruns, driver) = parse_pw_dump_xruns(json).unwrap();
-        assert_eq!(xruns, 15);
-        assert_eq!(driver, "alsa_output.usb-MiniDSP_USBStreamer_B-00");
-    }
-
-    #[test]
-    fn parse_pw_dump_xruns_ignores_non_node_objects() {
-        let json = r#"[
-            {
-                "type": "PipeWire:Interface:Link",
-                "info": {
-                    "props": { "clock.xrun-count": 999 }
-                }
-            },
-            {
-                "type": "PipeWire:Interface:Node",
-                "info": {
-                    "props": {
-                        "node.name": "test-node",
-                        "clock.xrun-count": 5
-                    }
-                }
-            }
-        ]"#;
-        let (xruns, _) = parse_pw_dump_xruns(json).unwrap();
-        assert_eq!(xruns, 5);
-    }
-
-    #[test]
-    fn parse_pw_dump_xruns_handles_missing_xrun_prop() {
-        let json = r#"[
-            {
-                "type": "PipeWire:Interface:Node",
-                "info": {
-                    "props": {
-                        "node.name": "no-xrun-node"
-                    }
-                }
-            },
-            {
-                "type": "PipeWire:Interface:Node",
-                "info": {
-                    "props": {
-                        "node.name": "has-xrun-node",
-                        "clock.xrun-count": 7
-                    }
-                }
-            }
-        ]"#;
-        let (xruns, _) = parse_pw_dump_xruns(json).unwrap();
-        assert_eq!(xruns, 7);
-    }
-
-    #[test]
-    fn parse_pw_dump_xruns_invalid_json() {
-        assert!(parse_pw_dump_xruns("not json").is_err());
-    }
-
-    #[test]
-    fn parse_pw_dump_xruns_not_array() {
-        assert!(parse_pw_dump_xruns("{}").is_err());
-    }
-
-    #[test]
-    fn parse_pw_dump_xruns_node_without_info() {
-        let json = r#"[
-            {
-                "type": "PipeWire:Interface:Node"
-            }
-        ]"#;
-        let (xruns, _) = parse_pw_dump_xruns(json).unwrap();
-        assert_eq!(xruns, 0);
     }
 }

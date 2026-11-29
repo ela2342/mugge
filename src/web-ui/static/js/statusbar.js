@@ -265,14 +265,17 @@
             clipCount > 0 ? "c-danger" : "c-safe");
     }
 
+    var sbTempLevel = 0;  // UX: temperature colour hysteresis state
+
     function onSystem(data) {
         // Temperature gauge (scale 40-90°C to 0-100%)
         var temp = data.cpu.temperature;
         var tempPct = Math.min(100, Math.max(0, (temp - 40) / 50 * 100));
+        sbTempLevel = PiAudio.tempLevelHyst(temp, sbTempLevel);
         PiAudio.setGauge("sb-temp-gauge",
             tempPct,
             Math.round(temp) + "\u00b0C",
-            PiAudio.tempColorRaw(temp));
+            ["var(--safe)", "var(--warning)", "var(--danger)"][sbTempLevel]);
 
         // CPU usage gauge (normalize total to per-core average)
         var cpuTotal = data.cpu.total_percent;
@@ -307,20 +310,43 @@
         // F-136: show em-dash when xrun data unavailable (null = unknown).
         // Three-tier coloring per UX spec: green=0, yellow=1-5, red>5
         var xruns = data.camilladsp.xruns;
+        var xrunEl = document.getElementById("sb-xruns");
         if (xruns != null && pwConnected) {
             PiAudio.setText("sb-xruns", String(xruns),
                 xruns > 5 ? "c-danger" : xruns > 0 ? "c-warning" : "c-safe");
+            if (xrunEl) xrunEl.title = "";
         } else {
             PiAudio.setText("sb-xruns", "\u2014", "c-grey");
+            // F-549: GM no longer polls pw-dump; the event-based dropout
+            // count (PipeWire profiler) is the follow-up.
+            if (xrunEl) xrunEl.title = "dropout count: see follow-up";
         }
 
-        // FIFO status (promoted from health bar)
+        // FIFO status (promoted from health bar).
+        // F-549 (UX): PipeWire's AUDIO thread (data-loop.0) is the one that
+        // must be SCHED_FIFO 88; the main thread and GraphManager are TS by
+        // design. Green only if FIFO and >= 88; red if found but not FIFO or
+        // below 88; grey "--" if unreadable (never "0/0", never red).
         var sched = data.pipewire.scheduling;
-        var pwFifo = sched.pipewire_policy === "SCHED_FIFO";
-        var gmFifo = sched.graphmgr_policy === "SCHED_FIFO";
-        var fifoText = sched.pipewire_priority + "/" + sched.graphmgr_priority;
-        var fifoColor = pwFifo ? "c-safe" : "c-danger";
-        PiAudio.setText("sb-fifo", fifoText, fifoColor);
+        var fifoEl = document.getElementById("sb-fifo");
+        var gmText = sched.graphmgr_policy === "SCHED_FIFO"
+            ? "FIFO " + sched.graphmgr_priority : "TS";
+        // GM is control plane, TS by design (F-549): neutral grey, never
+        // red/amber, never shown as "0".
+        PiAudio.setText("sb-fifo-gm", gmText, "c-grey");
+        if (sched.pipewire_found === false) {
+            PiAudio.setText("sb-fifo", "--", "c-grey");
+            if (fifoEl) fifoEl.title = "PipeWire audio thread not found";
+        } else {
+            var pwOk = sched.pipewire_policy === "SCHED_FIFO" &&
+                sched.pipewire_priority >= 88;
+            PiAudio.setText("sb-fifo", String(sched.pipewire_priority),
+                pwOk ? "c-safe" : "c-danger");
+            if (fifoEl) fifoEl.title =
+                "PipeWire audio thread (data-loop.0): SCHED_FIFO 88 expected" +
+                " (now " + sched.pipewire_policy + " " + sched.pipewire_priority + ")" +
+                "; GraphManager: " + gmText;
+        }
 
         // Memory gauge
         var mem = data.memory;

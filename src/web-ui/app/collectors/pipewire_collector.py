@@ -35,6 +35,10 @@ _BACKOFF_FACTOR = 2.0
 _BACKOFF_CAP = 8.0
 
 
+# How often the GM graph-info cache is read (UX: graph values within 1 s).
+_GM_QUERY_INTERVAL_S = 0.5
+
+
 class PipeWireCollector:
     """Singleton collector for PipeWire graph metadata via GM RPC."""
 
@@ -90,7 +94,9 @@ class PipeWireCollector:
                         "graph_state": resp.get("graph_state", "unknown"),
                         "xruns": resp.get("xruns"),
                     }
-                await asyncio.sleep(1.0)
+                # UX (WS-A): graph values on screen within 1 s. This reads
+                # GM's event-fed cache over local TCP (no PipeWire query).
+                await asyncio.sleep(_GM_QUERY_INTERVAL_S)
             except asyncio.CancelledError:
                 raise
             except Exception:

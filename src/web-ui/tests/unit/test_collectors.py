@@ -278,6 +278,50 @@ class TestSchedulingConsolidation:
             assert sched["pipewire_priority"] == 88
 
     @patch("app.collectors.system_collector._IS_LINUX", True)
+    def test_pipewire_ts_main_reports_data_loop(self, sys_collector):
+        """F-549: main thread TS -> the data-loop.0 thread's FIFO 88 is reported."""
+        main_stat = self._make_stat_line(100, "pipewire", 0, 0)
+        loop_stat = self._make_stat_line(113, "data-loop.0", 1, 88)
+
+        def listdir(path):
+            return {"/proc": ["100"], "/proc/100/task": ["100", "113"]}[path]
+
+        files = {
+            "/proc/100/comm": "pipewire\n",
+            "/proc/100/stat": main_stat,
+            "/proc/100/task/100/comm": "pipewire\n",
+            "/proc/100/task/113/comm": "data-loop.0\n",
+            "/proc/100/task/113/stat": loop_stat,
+        }
+
+        with patch("os.listdir", side_effect=listdir), \
+             patch("builtins.open", side_effect=lambda p, *a, **k: mock_open(read_data=files[p])()):
+            _, sched = sys_collector._read_processes_and_scheduling()
+            assert sched["pipewire_policy"] == "SCHED_FIFO"
+            assert sched["pipewire_priority"] == 88
+            assert sched["pipewire_found"] is True
+
+    @patch("app.collectors.system_collector._IS_LINUX", True)
+    def test_pipewire_ts_without_data_loop_stays_other(self, sys_collector):
+        """F-549: no data-loop.0 thread -> the main thread's SCHED_OTHER stands."""
+        main_stat = self._make_stat_line(100, "pipewire", 0, 0)
+
+        def listdir(path):
+            return {"/proc": ["100"], "/proc/100/task": ["100"]}[path]
+
+        files = {
+            "/proc/100/comm": "pipewire\n",
+            "/proc/100/stat": main_stat,
+            "/proc/100/task/100/comm": "pipewire\n",
+        }
+
+        with patch("os.listdir", side_effect=listdir), \
+             patch("builtins.open", side_effect=lambda p, *a, **k: mock_open(read_data=files[p])()):
+            _, sched = sys_collector._read_processes_and_scheduling()
+            assert sched["pipewire_policy"] == "SCHED_OTHER"
+            assert sched["pipewire_priority"] == 0
+
+    @patch("app.collectors.system_collector._IS_LINUX", True)
     def test_graphmgr_scheduling(self, sys_collector):
         """GraphManager (pi4audio-graph) with SCHED_FIFO and priority 80."""
         stat_content = self._make_stat_line(200, "pi4audio-graph", 1, 80)
@@ -301,6 +345,7 @@ class TestSchedulingConsolidation:
             _, sched = sys_collector._read_processes_and_scheduling()
             assert sched["pipewire_policy"] == "SCHED_OTHER"
             assert sched["pipewire_priority"] == 0
+            assert sched["pipewire_found"] is False  # F-549: grey "--", not red
             assert sched["graphmgr_policy"] == "SCHED_OTHER"
             assert sched["graphmgr_priority"] == 0
 

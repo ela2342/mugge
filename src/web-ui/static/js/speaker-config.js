@@ -1060,6 +1060,7 @@
                         activateBtn.disabled = false;
                         if (resp.body.activated) {
                             setDetailStatus("Activated: " + (resp.body.display_name || name), "c-safe");
+                            document.dispatchEvent(new CustomEvent("pi-audio-gains-changed"));
                         } else if (resp.body.error === "mute_failed") {
                             // F-439 W4 (UX 695b493d): nothing was applied.
                             setDetailStatus(MUTE_FAILED_TEXT, "c-danger");

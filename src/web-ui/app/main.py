@@ -525,6 +525,7 @@ async def _pcm_tcp_relay(ws: WebSocket, host: str, port: int,
         log.info("PCM relay connected to %s:%d (source=%s)", host, port, source)
 
         buf = bytearray()
+        resyncing, resync_skipped = False, 0
         while True:
             try:
                 data = await asyncio.to_thread(tcp_sock.recv, 65536)
@@ -536,24 +537,30 @@ async def _pcm_tcp_relay(ws: WebSocket, host: str, port: int,
 
             # Extract and forward all complete v2 frames from the buffer.
             while len(buf) >= _V2_HEADER:
-                version = buf[0]
-                if version != 2:
-                    # Lost sync — discard one byte and try to re-sync.
-                    log.warning("PCM relay: unexpected version byte %d, re-syncing",
-                                version)
-                    del buf[:1]
-                    continue
-                # Parse frame_count from the v2 header (LE uint32 at offset 4).
                 frame_count = int.from_bytes(buf[4:8], "little")
-                # Sanity: pcm-bridge sends at most 8192 frames per quantum.
-                if frame_count > 8192:
-                    log.warning("PCM relay: implausible frame_count %d, re-syncing",
-                                frame_count)
-                    del buf[:1]
+                # Sanity: pcm-bridge sends at most 8192 frames per quantum;
+                # frame_count 0 is its 24-byte heartbeat (server.rs).
+                if buf[0] != 2 or bytes(buf[1:4]) != b"\x00\x00\x00" or frame_count > 8192:
+                    # F-548: lost sync. Jump to the next plausible header in
+                    # one step (never byte by byte) and log ONCE per episode.
+                    skip = _next_v2_header(buf, 1)
+                    resync_skipped += skip
+                    if not resyncing:
+                        resyncing = True
+                        log.warning("PCM relay: lost frame sync (source=%s, header %s), "
+                                    "re-syncing; check PI4AUDIO_PCM_CHANNELS (%d) against "
+                                    "the pcm-bridge --channels", source,
+                                    bytes(buf[:8]).hex(), _NUM_CHANNELS)
+                    del buf[:skip]
+                    await asyncio.sleep(0)   # never starve the event loop
                     continue
                 msg_size = _V2_HEADER + frame_count * _NUM_CHANNELS * 4
                 if len(buf) < msg_size:
                     break  # incomplete frame — wait for more data
+                if resyncing:
+                    log.info("PCM relay: frame sync regained (source=%s) after "
+                             "skipping %d bytes", source, resync_skipped)
+                    resyncing, resync_skipped = False, 0
                 await ws.send_bytes(bytes(buf[:msg_size]))
                 del buf[:msg_size]
 
@@ -569,6 +576,22 @@ async def _pcm_tcp_relay(ws: WebSocket, host: str, port: int,
                 tcp_sock.close()
             except OSError:
                 pass
+
+
+def _next_v2_header(buf: bytearray, start: int) -> int:
+    """F-548: offset of the next plausible v2 frame header at or after start
+    (version 2, three zero pad bytes, frame_count <= 8192; 0 = heartbeat), or the offset
+    from which a header could still begin once more data arrives."""
+    i = start
+    while True:
+        i = buf.find(b"\x02\x00\x00\x00", i)
+        if i < 0:
+            return max(start, len(buf) - 3)
+        if len(buf) < i + 8:
+            return i
+        if int.from_bytes(buf[i + 4:i + 8], "little") <= 8192:
+            return i
+        i += 1
 
 
 async def _mock_pcm_stream(ws: WebSocket, source: str) -> None:

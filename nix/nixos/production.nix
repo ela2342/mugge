@@ -87,7 +87,15 @@
       managed = true;
     };
 
-    # capture-usb: reads from USBStreamer ALSA input
+    # capture-usb: the web UI's transfer-function measurement source.
+    # F-551: GM links it (WirePlumber links nothing, D-043): the USBStreamer
+    # OUTPUT monitor ch1-8, the same source WP's fallback linked before (the
+    # target below, the USBStreamer capture node, is not deployed, F-295).
+    # Architect ruling (a); the intended TF source is a separate PM item.
+    # Not --managed: pcm-bridge's managed flag is only proven for monitor
+    # mode (managed capture drops AUTOCONNECT and gets no always-process).
+    # With WP linking off, AUTOCONNECT only marks the stream as linkable;
+    # GM's links are what connect it.
     capture-usb = {
       enable = true;
       mode = "capture";
@@ -108,6 +116,15 @@
     sslCertFile = "/var/lib/pi4audio/certs/cert.pem";
     # F-030: JACK PCM collector removed — web-ui no longer needs libjack.
     # The stale LD_LIBRARY_PATH for PipeWire JACK compat has been removed.
+    environment = {
+      # F-548: the PCM relay must read the frames with the channel count
+      # the pcm-bridge sends (a mismatch made every frame size wrong and the
+      # per-byte re-sync starved the web UI). Both instances send the same.
+      PI4AUDIO_PCM_CHANNELS = toString config.services.pi4audio.pcm-bridge.instances.monitor.channels;
+      # F-548 / US-110: the passkey origins for both ports (443 by the
+      # nftables redirect, 8080 direct). Without it the default pins :8080.
+      PI4AUDIO_RP_ORIGIN = "https://mugge.local,https://mugge.local:8080";
+    };
   };
 
   # Ensure mutable state directories exist.

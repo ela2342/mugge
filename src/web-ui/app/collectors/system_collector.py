@@ -43,6 +43,12 @@ _SCHEDULING_PROCESSES = {
     "pi4audio-graph": ("graphmgr_policy", "graphmgr_priority"),
 }
 
+# F-549 (Pi 5): PipeWire's MAIN thread is SCHED_OTHER by design (the F-020
+# whole-process FIFO override is dropped); module-rt puts only the data loop
+# at FIFO 88. So for the "pipewire" process the status bar reports this
+# thread, the one that must be RT, not the main thread.
+_PIPEWIRE_RT_THREAD = "data-loop.0"
+
 _SCHED_POLICY_MAP = {
     0: "SCHED_OTHER",
     1: "SCHED_FIFO",
@@ -51,6 +57,29 @@ _SCHED_POLICY_MAP = {
     5: "SCHED_IDLE",
     6: "SCHED_DEADLINE",
 }
+
+
+def _thread_sched(pid: str, thread_comm: str) -> tuple[int, int] | None:
+    """(policy, rt_priority) of the first thread of *pid* named *thread_comm*.
+
+    Reads /proc/<pid>/task/<tid>/comm and .../stat. None if not found.
+    """
+    try:
+        tids = os.listdir(f"/proc/{pid}/task")
+    except OSError:
+        return None
+    for tid in sorted(tids):
+        try:
+            with open(f"/proc/{pid}/task/{tid}/comm") as f:
+                if f.read().strip() != thread_comm:
+                    continue
+            with open(f"/proc/{pid}/task/{tid}/stat") as f:
+                stat_line = f.read()
+            fields = stat_line[stat_line.rfind(")") + 2:].split()
+            return int(fields[38]), int(fields[37])
+        except (OSError, ValueError, IndexError):
+            continue
+    return None
 
 
 class SystemCollector:
@@ -220,6 +249,9 @@ class SystemCollector:
         sched_result = {
             "pipewire_policy": "SCHED_OTHER",
             "pipewire_priority": 0,
+            # F-549 (UX): False = PipeWire's audio thread not readable; the
+            # status bar then shows grey "--", never a red 0.
+            "pipewire_found": False,
             "graphmgr_policy": "SCHED_OTHER",
             "graphmgr_priority": 0,
         }
@@ -277,9 +309,17 @@ class SystemCollector:
                     if sched_result[policy_key] == "SCHED_OTHER":
                         policy_num = int(fields[38]) if len(fields) > 38 else 0
                         rt_priority = int(fields[37]) if len(fields) > 37 else 0
+                        # F-549: PipeWire's main thread is TS on the Pi 5;
+                        # report its data loop instead.
+                        if policy_num == 0 and comm == "pipewire":
+                            thread = _thread_sched(pid, _PIPEWIRE_RT_THREAD)
+                            if thread is not None:
+                                policy_num, rt_priority = thread
                         sched_result[policy_key] = _SCHED_POLICY_MAP.get(
                             policy_num, f"SCHED_{policy_num}")
                         sched_result[priority_key] = rt_priority
+                        if policy_key == "pipewire_policy":
+                            sched_result["pipewire_found"] = True
             except (OSError, ValueError, IndexError):
                 continue
 
@@ -331,6 +371,7 @@ class SystemCollector:
             "scheduling": {
                 "pipewire_policy": "SCHED_OTHER",
                 "pipewire_priority": 0,
+                "pipewire_found": False,
                 "graphmgr_policy": "SCHED_OTHER",
                 "graphmgr_priority": 0,
             },
