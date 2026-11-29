@@ -18,17 +18,14 @@ damage and hearing injury.
 The Pi 5 (`ela@192.168.178.89`) runs a **bootstrap/dev image. It is NOT
 gig-capable.** Evidence: `docs/lab-notes/US-163-pi5-bootstrap.md`.
 
-Gig-blocking, not an amps-on item (F-584, AE): the Pi 5 starts Mixxx
-(main branch) with `--developer --log-level warning`, because Mixxx only
-selects its native PipeWire backend in developer mode
-(`nix/nixos/dj-autostart.nix`). Developer mode also logs from the
-real-time audio thread on buffer underflows and collects performance
-statistics, so a gig build must not run with `--developer`: the next
-Mixxx rebuild removes that gate (a postPatch), and only then can a gig
-build drop the flag. Test and home sessions with `--developer` are
-accepted by the AE; the underflow logging only runs when an underflow
-happens, so an xrun count taken in this mode may be inflated by the
-logging itself.
+F-584 (fixed by the Mixxx patch in #94): the patched Mixxx main selects its
+native PipeWire backend without developer mode and starts without
+`--developer` (verified on 5 warm test boots on the Pi 5; cold boots not yet).
+It no longer logs from the real-time audio thread on underflows. Until the
+Pi's default boot runs the patched build, the running Mixxx may still start
+with `--developer`; check its command line. Xrun counts from a Mixxx running
+with `--developer`, including every session before #94, may be inflated by
+that logging.
 
 **No amps, headphones or IEM, and no signal-gen measurement use,** until
 every Pi 5 row of the AMPS-ON PRECONDITION LIST (Pi 5) below holds. The

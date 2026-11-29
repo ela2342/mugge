@@ -538,8 +538,9 @@ The gate stays closed and every gain stays at 0 until the owner opens the gate.
 
 - **Which Mixxx.** By default the Pi 5 runs Mixxx main with its native PipeWire backend
   (`mugge.dj.autostart.mixxx.nativePipewire`, D-080), started with
-  `--developer --log-level warning` (F-584, gig-blocking; see safety.md, Pi 5 Platform
-  Status). Mixxx main is a development build. The fallback is `nativePipewire = false`:
+  `--full-screen --locale C --log-level warning`. A Mixxx patch removes the developer
+  gate on the PipeWire backend, so `--developer` is no longer needed (F-584, #94). Mixxx
+  main is a development build. The fallback is `nativePipewire = false`:
   Mixxx 2.5 under `pw-jack`, linked by the same dj table.
 - **Managed settings.** Before every Mixxx start, `mixxx-preseed` replaces `soundconfig.xml`,
   sets the keys listed in `configs/mixxx/mixxx-managed.cfg` (full-screen, library rescan off,
@@ -558,9 +559,14 @@ The gate stays closed and every gain stays at 0 until the owner opens the gate.
   PipeWire crashes, Mixxx stays stopped until it is started again. The level and PCM bridges
   and signal-gen are bound to PipeWire in the same way (F-587), so they come back with it.
   A lost PipeWire connection while PipeWire keeps running is not recovered (F-592).
-- **Known issue F-595.** On main `b58e1368` (2026-11-29) Mixxx main hung at start (splash
-  screen, the links never finished connecting); a Mixxx-only restart did not recover it.
-  Until it is fixed, a test generation proves Mixxx's start before it becomes the default.
+  Each Mixxx restart causes 2 short dropouts (xruns) on the USBStreamer (measured on the
+  Pi 5, F-549). With the gate open they can be heard as clicks on all speakers; the venue
+  gain and the limiters cap their level. Closing the gate before restarting Mixxx avoids
+  them.
+- **F-595.** On main `b58e1368` (2026-11-29) Mixxx main hung at start (splash screen,
+  the links never finished connecting). Fixed in #94; clean on 5 warm test boots and 5
+  Mixxx restarts (QE C2); real power-on starts not yet tested. F-595 stays open until a
+  cold-boot series on the default boot has passed.
 - Safety (AE): the D-063 gate and the ±1.0 clamp do NOT protect a direct Mixxx -> USBStreamer link; such a link would bypass every gain node. With Mixxx on native PipeWire (D-080), three things prevent it: Mixxx makes no links of its own ([App] pipewire_patchbay_sync = 1, a pinned managed key, drift-tested); its node is set node.autoconnect = false by the 85-mugge-mixxx-never-driver client rule, so the PipeWire client library does not auto-link it; and WirePlumber links nothing (F-551), with the null sink, not the USBStreamer, as the default sink. GraphManager's stray-link removal only mitigates (it removes such a link, with an unmeasured delay). The JACK policy jack.self-connect-mode = ignore-external (F-318) still covers any JACK client, including the Mixxx 2.5 + pw-jack fallback. The gig-blocking item F-545 / US-175 remains open.
 - **Before the first Open Gate (AE advice, F-541).** Mixxx can import the Hercules
   controller's hardware fader and knob positions when it starts, so the first Open Gate can

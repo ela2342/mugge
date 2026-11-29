@@ -17,7 +17,16 @@
 (function () {
 
     var currentVenue = null;   // active venue name
-    var gateOpen = false;
+    var gateOpen = false;      // drives the Open/Close buttons
+    // What the server says (gate.state on /ws/system): "open", "closed" or
+    // "unknown"; null until the first reading. UX: unknown shows UNKNOWN in
+    // red, a running mute sweep shows MUTING, both as the gate banner does.
+    var serverState = null;
+    var muting = false;
+    // After this tab's own Open/Close, a /ws/system reading taken just before
+    // GM applied it must not flip the indicator back (GM is polled ~0.5 s).
+    var OWN_ACTION_HOLD_MS = 1500;
+    var holdUntil = 0;
     var hasPending = false;
 
     // -- Helpers --
@@ -45,8 +54,16 @@
         var closeBtn = document.getElementById("gate-close-btn");
 
         if (indicator) {
-            indicator.textContent = gateOpen ? "OPEN" : "CLOSED";
-            indicator.className = "gate-indicator " + (gateOpen ? "gate-open" : "gate-closed");
+            if (muting) {
+                indicator.textContent = "MUTING";
+                indicator.className = "gate-indicator gate-closed c-warning";
+            } else if (serverState === "unknown") {
+                indicator.textContent = "UNKNOWN";
+                indicator.className = "gate-indicator gate-closed c-danger";
+            } else {
+                indicator.textContent = gateOpen ? "OPEN" : "CLOSED";
+                indicator.className = "gate-indicator " + (gateOpen ? "gate-open" : "gate-closed");
+            }
         }
         if (venueLabel) {
             venueLabel.textContent = currentVenue
@@ -230,6 +247,7 @@
             .then(function (data) {
                 if (data.ok) {
                     gateOpen = true;
+                    holdUntil = Date.now() + OWN_ACTION_HOLD_MS;
                     updateGateUI();
                     setStatus("gate-status", "Gate opened", "c-safe");
                     gainsChanged();
@@ -285,6 +303,7 @@
             .then(function (data) {
                 if (data.ok) {
                     gateOpen = false;
+                    holdUntil = Date.now() + OWN_ACTION_HOLD_MS;
                     updateGateUI();
                     setStatus("gate-status", "Gate closed", "c-safe");
                     reportMute(true);
@@ -383,9 +402,27 @@
             bindEvents();
         },
         onSystem: function (data) {
-            // Gate events arrive via the system WebSocket
             var gate = data && data.gate;
             if (!gate) return;
+            // The gate STATE (open/closed/unknown) on every /ws/system message,
+            // as the gate banner and the MUTE button use it: a gate change made
+            // anywhere else (the API, another tab, the status-bar MUTE, GM's
+            // watchdog / standby / gain-integrity close) reaches this tab too.
+            var st = gate.state === "open" || gate.state === "closed" ?
+                gate.state : "unknown";
+            var nowMuting = gate.mute_in_progress === true;
+            var held = Date.now() < holdUntil;
+            var differs = st !== "unknown" && (st === "open") !== gateOpen && !held;
+            if (differs || st !== serverState || nowMuting !== muting) {
+                serverState = st;
+                muting = nowMuting;
+                if (differs) {
+                    gateOpen = st === "open";
+                    if (gateOpen && gate.venue) currentVenue = gate.venue;
+                }
+                updateGateUI();
+            }
+            // Gate events (if ever forwarded) also give a close reason.
             var type = gate.type || gate.event;
             if (type === "gate_opened") {
                 gateOpen = true;
