@@ -61,10 +61,14 @@
       # drivers we've removed (r600/radeonsi/nouveau for VDPAU/VA-API)
       # or subsystems unused on the Pi 4 audio workstation.
       mesonFlags = (oldAttrs.mesonFlags or []) ++ [
-        (prev.lib.mesonEnable "gallium-vdpau" false)  # needs r600/radeonsi/nouveau
         (prev.lib.mesonEnable "gallium-va" false)      # VA-API: no HW video decode needed
         (prev.lib.mesonEnable "intel-rt" false)        # Intel ray-tracing: not our HW
-      ];
+      ]
+      # VDPAU (needs r600/radeonsi/nouveau): Mesa removed the gallium-vdpau
+      # option, and 26.11's mesa 26.3 rejects it ("Unknown option", WS-B Pi
+      # build 46294113393; mesa-26.3.1 meson.options has no vdpau option).
+      ++ prev.lib.optional (prev.lib.versionOlder prev.mesa.version "26")
+        (prev.lib.mesonEnable "gallium-vdpau" false);
 
       # Remove spirv2dxil output — the DirectX SPIR-V compiler needs
       # the d3d12 gallium driver which we don't build.  Nix fails if a
