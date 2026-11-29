@@ -1,0 +1,128 @@
+"""Per-speaker limiter ceilings (AE design r4 6edb243d on r2 5ed405ab).
+
+The function, the shipped conf block and the record must agree; the numbers
+are the AE's r4 table where the data files carry the same inputs.
+"""
+
+import copy
+import math
+import os
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import limiter_ceilings as lc  # noqa: E402
+from config_generator import load_profile_with_identities  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+@pytest.fixture(scope="module")
+def boot():
+    return lc.boot_result(ROOT)
+
+
+@pytest.fixture(scope="module")
+def inputs():
+    p, i = load_profile_with_identities(
+        lc.BOOT_PROFILE, profiles_dir=str(ROOT / "configs/speakers/profiles"),
+        identities_dir=str(ROOT / "configs/speakers/identities"))
+    amp = yaml.safe_load((ROOT / "configs/hardware/amp-mcgrey-pa4504.yml").read_text())["specs"]
+    dac = yaml.safe_load((ROOT / "configs/hardware/dac-behringer-ada8200.yml").read_text())["specs"]
+    return p, i, amp, dac
+
+
+def test_mains_match_ae_r4(boot):
+    """CHN-50P 7 W / 3.2 ohm: heat-limited, -33.8 dBFS (Mult 0.0203)."""
+    for n in ("combined_left_hp.wav", "combined_right_hp.wav"):
+        e = boot["slots"][n]
+        assert e["limit"] == "heat"
+        assert e["dbfs"] == pytest.approx(-33.85, abs=0.01)
+        assert e["k_isp_db"] == 3.0          # full band: the cap
+    assert boot["mains_th"] == pytest.approx(0.0203, abs=0.00005)
+
+
+def test_sub_follows_the_identity_data(boot, inputs):
+    """The sub ceiling comes from the identity file (no hard-coded value)."""
+    p, i, amp, dac = inputs
+    ident = i[p["speakers"]["sub1"]["identity"]]
+    e = boot["slots"]["combined_sub1_lp.wav"]
+    assert e["k_isp_db"] < 0.05                # bass only: the intersample term is tiny
+    heat = math.sqrt(ident["max_power_watts"] * 0.8 * ident["impedance_ohm"])
+    clip = math.sqrt(450 * 4) / 10 ** (e["k_isp_db"] / 20)
+    want = min(heat, clip) / (4.9 * 42.4 * 10 ** (1 / 20))
+    assert e["mult"] == pytest.approx(want, rel=1e-9)
+    assert boot["slots"]["combined_sub2_lp.wav"]["mult"] == e["mult"]   # sub2 = sub1 (AE r4)
+
+
+def test_sub_amp_limited_at_1200_w_is_ae_value(inputs):
+    """With r4's 1200 W the sub is amp-limited at -14.8 dBFS (Mult 0.1815)."""
+    p, i, amp, dac = inputs
+    i = copy.deepcopy(i)
+    i[p["speakers"]["sub1"]["identity"]]["max_power_watts"] = 1200
+    d = ROOT / lc.BOOT_FIR_DIR
+    r = lc.compute_ceilings(p, i, amp, dac, {n: str(d / n) for n, *_ in lc.SLOTS})
+    e = r["slots"]["combined_sub1_lp.wav"]
+    assert e["limit"] == "amp"
+    assert e["dbfs"] == pytest.approx(-14.82, abs=0.01)
+
+
+def test_without_committed_firs_the_3_db_cap_everywhere(inputs):
+    """Q1 fallback: no committed set -> K_isp = 3 dB on every slot."""
+    p, i, amp, dac = inputs
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    assert all(e["k_isp_db"] == 3.0 for e in r["slots"].values())
+    assert all(e["fir_sha256"] is None for e in r["slots"].values())
+
+
+def test_mains_share_the_lower_ceiling(inputs):
+    """E3: one stereo instance, th = min(left, right)."""
+    p, i, amp, dac = inputs
+    p = copy.deepcopy(p)
+    i = copy.deepcopy(i)
+    i["weaker"] = dict(i[p["speakers"]["sat_right"]["identity"]], max_power_watts=3)
+    p["speakers"]["sat_right"]["identity"] = "weaker"
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    assert r["mains_th"] == r["slots"]["combined_right_hp.wav"]["mult"]
+    assert r["mains_th"] < r["slots"]["combined_left_hp.wav"]["mult"]
+
+
+def test_unparsable_speaker_gets_the_lowest_ceiling(inputs):
+    p, i, amp, dac = inputs
+    i = copy.deepcopy(i)
+    del i[p["speakers"]["sub1"]["identity"]]["max_power_watts"]
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    lowest = min(e["mult"] for n, e in r["slots"].items() if n != "combined_sub1_lp.wav")
+    assert r["slots"]["combined_sub1_lp.wav"]["mult"] == lowest
+    assert r["slots"]["combined_sub1_lp.wav"]["limit"] == "fail-safe"
+    assert r["findings"]
+
+
+def test_nothing_parsable_is_an_error(inputs):
+    p, i, amp, dac = inputs
+    i = {k: {"impedance_ohm": 4} for k in i}
+    with pytest.raises(lc.CeilingError):
+        lc.compute_ceilings(p, i, amp, dac, None)
+
+
+def test_record_pins_r2_parameters_and_fir_shas(boot):
+    rec = lc.record(boot, lc.BOOT_PROFILE)
+    for inst in ("limiter_mains", "limiter_sub1", "limiter_sub2"):
+        r = rec["instances"][inst]
+        assert {k: r[k] for k in lc.PINNED} == {
+            "ovs": 0, "lk": 2.0, "at": 2.0, "rt": 20.0, "mode": 1, "knee": 1.0,
+            "boost": 0, "alr": 0, "g_in": 1.0, "g_out": 1.0, "dith": 0}
+    assert rec["fir_sha256"]["combined_left_hp.wav"] == (
+        "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6")
+    for n, b in rec["backstop"].items():
+        assert b > 0
+
+
+def test_shipped_conf_and_record_are_current():
+    """The committed conf block + limiter-record.json = a fresh computation
+    (run `python3 src/room-correction/limiter_ceilings.py --write` after a
+    data change)."""
+    assert lc.main(["--root", str(ROOT), "--check"]) == 0

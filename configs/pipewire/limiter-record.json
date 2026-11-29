@@ -1,0 +1,103 @@
+{
+ "backstop": {
+  "clamp_left_hp": 0.0215061,
+  "clamp_right_hp": 0.0215061,
+  "clamp_sub1_lp": 0.181759,
+  "clamp_sub2_lp": 0.181759
+ },
+ "fir_sha256": {
+  "combined_left_hp.wav": "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6",
+  "combined_right_hp.wav": "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6",
+  "combined_sub1_lp.wav": "c07df63ecbf82230501fcd26cc2f8f7b589945feed13dd7f0c05c64a203880f1",
+  "combined_sub2_lp.wav": "97b9d9db69ae3abc524a3f87206b9a4c8d40a239ff30a98e4ebdcaf462e40c56"
+ },
+ "inputs": {
+  "g_amp": 42.4,
+  "v_amp_max": 42.426,
+  "v_dac_fs": 4.9
+ },
+ "instances": {
+  "limiter_mains": {
+   "alr": 0,
+   "at": 2.0,
+   "boost": 0,
+   "dith": 0,
+   "g_in": 1.0,
+   "g_out": 1.0,
+   "knee": 1.0,
+   "lk": 2.0,
+   "mode": 1,
+   "ovs": 0,
+   "plugin": "http://lsp-plug.in/plugins/lv2/limiter_stereo",
+   "rt": 20.0,
+   "th": 0.0203031
+  },
+  "limiter_sub1": {
+   "alr": 0,
+   "at": 2.0,
+   "boost": 0,
+   "dith": 0,
+   "g_in": 1.0,
+   "g_out": 1.0,
+   "knee": 1.0,
+   "lk": 2.0,
+   "mode": 1,
+   "ovs": 0,
+   "plugin": "http://lsp-plug.in/plugins/lv2/limiter_mono",
+   "rt": 20.0,
+   "th": 0.171592
+  },
+  "limiter_sub2": {
+   "alr": 0,
+   "at": 2.0,
+   "boost": 0,
+   "dith": 0,
+   "g_in": 1.0,
+   "g_out": 1.0,
+   "knee": 1.0,
+   "lk": 2.0,
+   "mode": 1,
+   "ovs": 0,
+   "plugin": "http://lsp-plug.in/plugins/lv2/limiter_mono",
+   "rt": 20.0,
+   "th": 0.171592
+  }
+ },
+ "k_cal_db": 1.0,
+ "profile": "2way-200hz-markaudio-ultimax",
+ "slots": {
+  "combined_left_hp.wav": {
+   "dbfs": -33.85,
+   "f_max_hz": 24000.0,
+   "k_isp_db": 3.0,
+   "limit": "heat",
+   "node": "left_hp",
+   "speaker": "sat_left"
+  },
+  "combined_right_hp.wav": {
+   "dbfs": -33.85,
+   "f_max_hz": 24000.0,
+   "k_isp_db": 3.0,
+   "limit": "heat",
+   "node": "right_hp",
+   "speaker": "sat_right"
+  },
+  "combined_sub1_lp.wav": {
+   "dbfs": -15.31,
+   "f_max_hz": 1122.1,
+   "k_isp_db": 0.023,
+   "limit": "heat",
+   "node": "sub1_lp",
+   "speaker": "sub1"
+  },
+  "combined_sub2_lp.wav": {
+   "dbfs": -15.31,
+   "f_max_hz": null,
+   "k_isp_db": 3.0,
+   "limit": "same-kind",
+   "node": "sub2_lp",
+   "speaker": null
+  }
+ },
+ "version": 1
+}

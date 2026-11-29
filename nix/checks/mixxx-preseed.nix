@@ -9,7 +9,7 @@
 #   - mixxx's ExecStart (--full-screen, never --start-autodj) and the labwc
 #     autostart (Mixxx started after WAYLAND_DISPLAY is imported);
 #   - GraphManager's speaker channel count (its HP ports are out_<n>, out_<n+1>);
-#   - the deployed 30-filter-chain-convolver.conf: conv_* -> clamp [-1, 1] -> gain_*
+#   - the deployed 30-filter-chain-convolver.conf: conv_* -> gain_* -> limiter -> backstop clamp_*
 #     on the 4 speaker channels (AE e3fd355e §4), all gain_* Mult defaults 0.0.
 #   - WS-B, Mixxx main with native PipeWire (MIXXX_NATIVE=1): soundconfig API
 #     PipeWire with NO device (AE B1); the managed [App] keys, pipewire_patchbay_sync 1

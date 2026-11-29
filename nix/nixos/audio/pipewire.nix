@@ -174,6 +174,10 @@ in
   # Acceptable for PipeWire — a trusted, upstream audio daemon on a
   # single-user workstation already granted SCHED_FIFO/88 and unlimited memlock.
   systemd.user.services.pipewire = {
+    # Limiter r4: the filter-chain loads the LSP limiters (LV2) from here.
+    # The stock package (cached on cache.nixos.org); the conf names only
+    # limiter_mono / limiter_stereo.
+    environment.LV2_PATH = "${pkgs.lsp-plugins}/lib/lv2";
     serviceConfig = {
       # F-581: seed the coefficients if needed, record the loaded generation.
       ExecStartPre = [ (lib.getExe coeffsPrepare) ];

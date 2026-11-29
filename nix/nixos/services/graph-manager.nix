@@ -35,6 +35,17 @@ in
       description = "Comma-separated 1-based sub channel numbers (e.g. '3,4' for 2-way, '1,2' for 3-way).";
     };
 
+    limiterRecord = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = ../../../configs/pipewire/limiter-record.json;
+      description = ''
+        Per-speaker limiter ceilings record (AE limiter r4), written together
+        with the shipped convolver conf by limiter_ceilings.py. GM refuses
+        open_gate unless every recorded limiter runs with the recorded settings.
+        null turns the guard off (only for a conf without limiters).
+      '';
+    };
+
     mixxxPorts = lib.mkOption {
       type = lib.types.enum [ "jack" "native" ];
       default = "jack";
@@ -65,7 +76,7 @@ in
           "PATH=${pkgs.pipewire}/bin"
           "PI4AUDIO_VENUES_DIR=${pi4audio-packages.venues}"
         ];
-        ExecStart = "${pi4audio-packages.graph-manager}/bin/pi4audio-graph-manager --mode ${cfg.mode} --log-level ${cfg.logLevel} --speaker-channels ${toString cfg.speakerChannels} --sub-channels ${cfg.subChannels} --mixxx-ports ${cfg.mixxxPorts}";
+        ExecStart = "${pi4audio-packages.graph-manager}/bin/pi4audio-graph-manager --mode ${cfg.mode} --log-level ${cfg.logLevel} --speaker-channels ${toString cfg.speakerChannels} --sub-channels ${cfg.subChannels} --mixxx-ports ${cfg.mixxxPorts}${lib.optionalString (cfg.limiterRecord != null) " --limiter-record ${cfg.limiterRecord}"}";
         Restart = "on-failure";
         RestartSec = 3;
 

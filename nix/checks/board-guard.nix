@@ -419,6 +419,54 @@ let
         !(e ? PI4AUDIO_PW_CONF_DIR) && !(e ? PI4AUDIO_SPA_CONFIG) && !(e ? PI4AUDIO_COEFFS_DIR); }
   ];
 
+  # Limiter r4 (AE 6edb243d on r2 5ed405ab): conv_X -> gain_X -> limiter ->
+  # backstop clamp_X -> out on the 4 speaker channels; th + clamps in the conf
+  # = limiter-record.json (both written by limiter_ceilings.py); GM gets the
+  # record; PipeWire finds the LSP plugins. No IFD: the conf text and the
+  # record JSON are compared as committed.
+  limRecord = builtins.fromJSON (builtins.readFile ../../configs/pipewire/limiter-record.json);
+  limCtl = inst: let m = builtins.match
+      ''.* name = ${inst} plugin = "([^"]+)" control = [{] ([^}]*) [}].*'' convCode; in
+    if m == null then null else {
+      plugin = builtins.elemAt m 0;
+      ctl = builtins.listToAttrs (map (kv: { name = builtins.elemAt kv 0; value = builtins.fromJSON (builtins.elemAt kv 1); })
+        (builtins.filter builtins.isList (builtins.split ''"([a-z_]+)" = (-?[0-9.e-]+)'' (builtins.elemAt m 1))));
+    };
+  clampMax = n: let m = builtins.match ''.* name = clamp_${n} label = clamp control = [{] "Min" = (-?[0-9.e-]+) "Max" = ([0-9.e-]+) [}].*'' convCode; in
+    if m == null then null else { min = builtins.fromJSON (builtins.elemAt m 0); max = builtins.fromJSON (builtins.elemAt m 1); };
+  limChains = { left_hp = [ "limiter_mains:in_l" "limiter_mains:out_l" ]; right_hp = [ "limiter_mains:in_r" "limiter_mains:out_r" ];
+                sub1_lp = [ "limiter_sub1:in" "limiter_sub1:out" ]; sub2_lp = [ "limiter_sub2:in" "limiter_sub2:out" ]; };
+  hasLink = o: i: lib.hasInfix ''{ output = "${o}" input = "${i}" }'' convCode;
+  limiterChecks = c: let gm = c.systemd.user.services.pi4audio-graph-manager.serviceConfig.ExecStart;
+      lv2 = c.systemd.user.services.pipewire.environment.LV2_PATH or ""; in [
+    { name = "3 LSP limiters in the conf = the record: plugin, th and every pinned control (limiter r4)"; ok =
+        lib.all (inst: let x = limCtl inst; r = limRecord.instances.${inst}; in
+            x != null && x.plugin == r.plugin
+            && lib.all (k: (x.ctl.${k} or null) == r.${k}) (lib.remove "plugin" (builtins.attrNames r))
+            && builtins.attrNames x.ctl == lib.remove "plugin" (builtins.attrNames r))
+          [ "limiter_mains" "limiter_sub1" "limiter_sub2" ]
+        && builtins.attrNames limRecord.instances == [ "limiter_mains" "limiter_sub1" "limiter_sub2" ]; }
+    { name = "pinned per r2: ovs 0, lk = at = 2 ms, rt 20 ms, mode 1 (Herm Wide), boost/alr off (limiter r4)"; ok =
+        lib.all (inst: let r = limRecord.instances.${inst}; in
+            r.ovs == 0 && r.lk == 2.0 && r.at == 2.0 && r.rt == 20.0 && r.mode == 1 && r.boost == 0 && r.alr == 0
+            && r.g_in == 1.0 && r.g_out == 1.0 && r.knee == 1.0 && r.dith == 0 && r.th > 0.003981 && r.th < 1.0)
+          (builtins.attrNames limRecord.instances); }
+    { name = "every speaker channel conv -> gain -> limiter -> backstop clamp -> out (limiter r4)"; ok =
+        lib.all (ch: let p = limChains.${ch}; in
+            hasLink "conv_${ch}:Out" "gain_${ch}:In" && hasLink "gain_${ch}:Out" (builtins.head p)
+            && hasLink (lib.last p) "clamp_${ch}:In" && lib.hasInfix ''"clamp_${ch}:Out"'' convCode
+            && countIn ''input = "clamp_${ch}:In"'' convCode == 1 && countIn ''output = "gain_${ch}:Out"'' convCode == 1)
+          (builtins.attrNames limChains)
+        && !(lib.hasInfix ''"gain_left_hp:Out" "gain_right_hp:Out"'' convCode); }
+    { name = "backstop clamps = the record (limiter th + 0.5 dB), symmetric (limiter r4)"; ok =
+        lib.all (ch: let m = clampMax ch; in m != null && m.max == limRecord.backstop."clamp_${ch}" && m.min == -m.max)
+          (builtins.attrNames limChains); }
+    { name = "GM gets the shipped limiter record (the gate guard)"; ok =
+        lib.hasInfix (noCtx " --limiter-record ${../../configs/pipewire/limiter-record.json}") (noCtx gm); }
+    { name = "PipeWire LV2_PATH has the LSP plugins"; ok =
+        lib.hasInfix "-lsp-plugins-" lv2 && lib.hasSuffix "/lib/lv2" lv2; }
+  ];
+
   # F-587 (Arch r2): the convolver output is not passive; the speaker path
   # must run without a meter bridge pulling on it.
   f587Checks = [
@@ -541,7 +589,7 @@ let
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "no ALSA card-block rule (Pi 4 follow-up)"; ok = !hasCardBlock c; }
       { name = "no mugge cache entry (F-535: Pi 5 only)"; ok = noMugge c; }
-    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ f587Checks ++ venues c);
+    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ f587Checks ++ limiterChecks c ++ venues c);
 
   pi5Common = conf: c: [
     { name = "board is pi5"; ok = c.mugge.board.name == "pi5"; }
@@ -631,7 +679,7 @@ let
       { name = "web UI PCM channels == both pcm-bridge instances (F-548)"; ok = pcmChannelsMatch c; }
       { name = "web UI passkey origins cover 443 and 8080 (F-548)"; ok =
           ((webUnit c).environment.PI4AUDIO_RP_ORIGIN or "") == "https://mugge.local,https://mugge.local:8080"; }
-    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ f587Checks ++ venues c);
+    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ f587Checks ++ limiterChecks c ++ venues c);
 
   installer = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) [
