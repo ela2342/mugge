@@ -18,14 +18,14 @@ damage and hearing injury.
 The Pi 5 (`ela@192.168.178.89`) runs a **bootstrap/dev image. It is NOT
 gig-capable.** Evidence: `docs/lab-notes/US-163-pi5-bootstrap.md`.
 
-F-584 (fixed by the Mixxx patch in #94): the patched Mixxx main selects its
-native PipeWire backend without developer mode and starts without
-`--developer` (verified on 5 warm test boots on the Pi 5; cold boots not yet).
-It no longer logs from the real-time audio thread on underflows. Until the
-Pi's default boot runs the patched build, the running Mixxx may still start
-with `--developer`; check its command line. Xrun counts from a Mixxx running
-with `--developer`, including every session before #94, may be inflated by
-that logging.
+F-584 (closed): since D-110 (main 35719367, 2026-11-29) the Pi's default
+boot runs the patched Mixxx main without `--developer`. It no longer logs
+from the real-time audio thread on underflows. Xrun counts from any Mixxx
+session that ran with `--developer`, including every session before #94,
+may be inflated by that logging.
+This start without `--developer` is shown on 5 warm test boots and the
+D-110 deploy boot (a plain reboot); cold boots (power-on) are not yet
+tested (QE).
 
 **No amps, headphones or IEM, and no signal-gen measurement use,** until
 every Pi 5 row of the AMPS-ON PRECONDITION LIST (Pi 5) below holds. The

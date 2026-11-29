@@ -43,10 +43,10 @@ def _probe_server(url: str) -> bool:
 
 
 @pytest.fixture(scope="module")
-def local_demo_url():
+def local_demo_url(require_stack):
     url = os.environ.get("LOCAL_DEMO_URL", "http://localhost:8080")
     if not _probe_server(url):
-        pytest.skip(
+        require_stack(
             f"Local-demo server not reachable at {url}. "
             f"Start it with: nix run .#local-demo")
     return url
@@ -167,6 +167,41 @@ class TestLocalDemoHealth:
 # Phase 3: Full measurement session via API
 # ===========================================================================
 
+SESSION_BODY = {
+    "profile_name": PROFILE_NAME,
+    "channels": [{
+        "index": 0,
+        "name": "Left",
+        "target_spl_db": 80.0,
+        "thermal_ceiling_dbfs": -20.0,
+    }],
+    "positions": 1,
+    "sweep_duration_s": 2.0,
+    "sweep_level_dbfs": -20.0,
+    "sample_rate": 48000,
+    "umik_sensitivity_dbfs_to_spl": 121.4,
+    "hard_limit_spl_db": 95.0,
+}
+
+
+@pytest.fixture(scope="module")
+def completed_session(local_demo_url):
+    """Run ONE measurement session for this module; return its final status.
+
+    F-614 (QE e2988620, kind E): the post-hoc tests used to depend on the
+    session test having run first and skipped otherwise, so -k selection or
+    reordering skipped them silently. Every test that needs the session's
+    results now requests this fixture, which runs the session itself.
+    """
+    _wait_for_idle_or_abort(local_demo_url, timeout_s=30)
+    _ensure_gate_open(local_demo_url)
+    result = _api_post(
+        local_demo_url, "/api/v1/measurement/start", SESSION_BODY)
+    assert result.get("status") == "started", (
+        f"Expected started, got {result}")
+    return _poll_session_done(local_demo_url, timeout_s=120)
+
+
 class TestLocalDemoMeasurementAPI:
     """Drive a full measurement session via REST API against local-demo."""
 
@@ -176,45 +211,21 @@ class TestLocalDemoMeasurementAPI:
                "limitation, not a pipeline defect.",
         strict=False,
     )
-    def test_full_session_api(self, local_demo_url):
+    def test_full_session_api(self, completed_session):
         """POST /measurement/start with 1 channel completes end-to-end."""
-        _wait_for_idle_or_abort(local_demo_url, timeout_s=30)
-        _ensure_gate_open(local_demo_url)
-
-        body = {
-            "profile_name": PROFILE_NAME,
-            "channels": [{
-                "index": 0,
-                "name": "Left",
-                "target_spl_db": 80.0,
-                "thermal_ceiling_dbfs": -20.0,
-            }],
-            "positions": 1,
-            "sweep_duration_s": 2.0,
-            "sweep_level_dbfs": -20.0,
-            "sample_rate": 48000,
-            "umik_sensitivity_dbfs_to_spl": 121.4,
-            "hard_limit_spl_db": 95.0,
-        }
-
-        result = _api_post(
-            local_demo_url, "/api/v1/measurement/start", body)
-        assert result.get("status") == "started", (
-            f"Expected started, got {result}")
-
-        data = _poll_session_done(local_demo_url, timeout_s=120)
+        data = completed_session
         assert data["state"] == "complete", (
             f"Expected complete, got {data['state']}. "
             f"Error: {data.get('error_message', 'none')}")
 
-    def test_session_api_confirms_complete(self, local_demo_url):
-        """After a measurement session, API reports a terminal state.
+    def test_session_api_confirms_complete(self, completed_session):
+        """After the module's measurement session, the API reports a terminal state.
 
-        Accepts 'idle' as valid — the session may never have been started
-        if the xfailed test above was skipped.
+        F-614: the session always runs (completed_session), so 'idle' is no
+        longer accepted.
         """
-        data = _poll_session_done(local_demo_url, timeout_s=30)
-        assert data["state"] in ("complete", "error", "idle"), (
+        data = completed_session
+        assert data["state"] in ("complete", "error"), (
             f"Expected terminal or idle state, got {data['state']}. "
             f"Error: {data.get('error_message', 'none')}")
 
@@ -227,7 +238,7 @@ class TestLocalDemoPostHocValidation:
     """Validate that the measurement session produced correct DSP artifacts."""
 
     @pytest.fixture
-    def meas_lookup(self, local_demo_url):
+    def meas_lookup(self, local_demo_url, completed_session):
         """(run_dir, why) of the last session, from the cached filter-gen result.
 
         F-348/B1: the session ignores the client output_dir and writes into
@@ -263,12 +274,11 @@ class TestLocalDemoPostHocValidation:
     def test_impulse_responses_saved(self, meas_lookup):
         """Deconvolved IRs were saved during the measurement."""
         meas_dir, why = meas_lookup
-        if meas_dir is None:
-            pytest.skip(f"No run dir from the API ({why}) — "
-                        "run session test first")
+        # F-614 (kind E): the session ran (completed_session), so missing
+        # artifacts are a defect and FAIL.
+        assert meas_dir, f"No run dir from the API ({why})"
         ir_dir = os.path.join(meas_dir, "impulse_responses")
-        if not os.path.isdir(ir_dir):
-            pytest.skip("IR directory not found — run session test first")
+        assert os.path.isdir(ir_dir), f"IR directory not found: {ir_dir}"
 
         ir_files = [f for f in os.listdir(ir_dir)
                     if f.startswith("ir_") and f.endswith(".wav")]
@@ -278,11 +288,9 @@ class TestLocalDemoPostHocValidation:
     def test_ir_has_room_characteristics(self, meas_lookup):
         """The deconvolved IR shows room-sim characteristics (not a dirac)."""
         meas_dir, why = meas_lookup
-        if meas_dir is None:
-            pytest.skip(f"No run dir from the API ({why})")
+        assert meas_dir, f"No run dir from the API ({why})"
         ir_dir = os.path.join(meas_dir, "impulse_responses")
-        if not os.path.isdir(ir_dir):
-            pytest.skip("IR directory not found")
+        assert os.path.isdir(ir_dir), f"IR directory not found: {ir_dir}"
 
         import numpy as np
         import soundfile as sf
@@ -291,8 +299,7 @@ class TestLocalDemoPostHocValidation:
             f for f in os.listdir(ir_dir)
             if f.startswith("ir_ch") and f.endswith(".wav")
         ])
-        if not ir_files:
-            pytest.skip("No channel IR files found")
+        assert ir_files, f"No channel IR files found in {ir_dir}"
 
         path = os.path.join(ir_dir, ir_files[-1])
         data, sr = sf.read(path, dtype="float64")
@@ -335,8 +342,7 @@ class TestLocalDemoPostHocValidation:
             f for f in os.listdir(meas_dir)
             if f.startswith("combined_") and f.endswith(".wav")
         ])
-        if not combined_files:
-            pytest.skip("No combined filter WAVs found")
+        assert combined_files, f"No combined filter WAVs found in {meas_dir}"
 
         checked = set()
         for fname in reversed(combined_files):
@@ -378,13 +384,15 @@ class TestLocalDemoPostHocValidation:
         assert os.path.isfile(delays_path), (
             f"delays.yml not found at {delays_path}")
 
-    def test_session_status_has_results(self, local_demo_url):
+    def test_session_status_has_results(self, local_demo_url,
+                                        completed_session):
         """The most recent session status includes gain cal and sweep results."""
         data = _api_get(local_demo_url, "/api/v1/measurement/status")
         state = data["state"]
-        if state in ("idle", "error", "aborted") and not data.get("gain_cal_results"):
-            pytest.skip(f"Session in {state} with no results — "
-                        "nothing to validate")
+        # F-614 (kind E): the module's session ran, so a status without
+        # results is a defect and FAILS.
+        assert data.get("gain_cal_results"), (
+            f"Session in {state} with no gain cal results")
 
         gcr = data.get("gain_cal_results", {})
         assert len(gcr) >= 1, "No gain cal results in status"

@@ -23,6 +23,7 @@ Usage:
 """
 
 import os
+import time
 
 import pytest
 
@@ -334,6 +335,17 @@ class TestCalibrationMeasurementIntegration:
         """Start a measurement with calibration_file, verify status shows it."""
         cal_file = "e2e-test-calibration.txt"
 
+        # F-614 (QE e2988620, kind E): an earlier session may still be
+        # running. Wait (bounded) until the measurement is idle or terminal,
+        # instead of skipping on a 409 below.
+        deadline = time.monotonic() + 30.0
+        while time.monotonic() < deadline:
+            code, body = api_get("/api/v1/measurement/status")
+            if code == 200 and body.get("state") in (
+                    "idle", "complete", "error", "aborted"):
+                break
+            time.sleep(1.0)
+
         # Start a measurement session with calibration_file set.
         # Minimal channel config required by StartRequest.
         start_status, start_body = api_post(
@@ -355,12 +367,14 @@ class TestCalibrationMeasurementIntegration:
             timeout=15.0,
         )
 
-        # Session may start (200) or conflict if one is already running (409).
-        # Also 503 if signal-gen is unavailable.
+        # F-614 (kind E): on the real stack a session still running after
+        # the wait above (409) or an unavailable signal generator (503) is a
+        # defect and FAILS.
         if start_status == 409:
-            pytest.skip("Measurement session already running (409)")
+            pytest.fail("Measurement session still running after 30 s (409)",
+                        pytrace=False)
         if start_status == 503:
-            pytest.skip("Signal generator unavailable (503)")
+            pytest.fail("Signal generator unavailable (503)", pytrace=False)
 
         assert start_status == 200, (
             f"Expected 200 from measurement/start, got {start_status}: "

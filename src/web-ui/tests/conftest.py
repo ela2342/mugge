@@ -28,6 +28,32 @@ if _MEAS_DIR not in sys.path:
 
 
 # ---------------------------------------------------------------------------
+# Real-stack guard (F-614, QE rulings e2988620)
+# ---------------------------------------------------------------------------
+
+#: Set by scripts/test-e2e.sh (CI and ``nix run .#test-e2e``). A real-stack
+#: runner guarantees the stack is up, so an unreachable stack is a failure.
+REQUIRE_STACK_ENV = "PI4AUDIO_REQUIRE_STACK"
+
+
+@pytest.fixture(scope="session")
+def require_stack():
+    """Return ``guard(reason)`` for "the stack is not reachable".
+
+    With ``PI4AUDIO_REQUIRE_STACK=1`` (the real-stack runner) the guard FAILS
+    the test, so a stack that never came up turns the job red instead of
+    skipping every test silently. Without it (a developer running pytest
+    without a stack) the guard skips, as before.
+    """
+    def guard(reason: str):
+        if os.environ.get(REQUIRE_STACK_ENV) == "1":
+            pytest.fail(f"{reason} ({REQUIRE_STACK_ENV}=1: the runner "
+                        "requires the stack)", pytrace=False)
+        pytest.skip(reason)
+    return guard
+
+
+# ---------------------------------------------------------------------------
 # Marker registration (all tiers)
 # ---------------------------------------------------------------------------
 

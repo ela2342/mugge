@@ -384,7 +384,7 @@ passwordless sudo. The IP is pinned to the MAC and canonical;
 `mugge.lab.andreas.org` is an alias only. Pinned `known_hosts`, never
 `accept-new`. Deploy and rollback: `docs/guide/howto/nixos-upgrade.md` Section 8.
 
-## Pi 5 State (verified 2026-10-25; boot and graphics updated 2026-11-28)
+## Pi 5 State (verified 2026-10-25; boot and graphics updated 2026-11-28; default boot and Mixxx 2026-11-29)
 
 Evidence: `docs/lab-notes/US-163-pi5-bootstrap.md`; for the L1s layout and graphics, the US-172
 session records (step 1 tryboot, step 2 deploy, 2026-11-28).
@@ -403,14 +403,24 @@ session records (step 1 tryboot, step 2 deploy, 2026-11-28).
   pre-L1s generations use `gens/<id>/`); `g/MAP.txt` maps profile
   generations to ids. Deploy with
   `nixos-rebuild boot` plus an announced reboot, never `switch`.
-- **Graphics (US-172, in progress):** since 2026-11-28 the default boot is
-  the L1s build (commit `d78b1179`, system generation 7; deploy DEP-PASS, boot
-  `6b9d9bdd`). On its test boot the firmware applied the overlays: v3d and
-  vc4 up, HDMI connected, labwc running, GL renderer V3D 7.1.10.2, Bluetooth
-  disabled in the device tree. D-022 (hardware V3D GL) is NOT yet
-  re-confirmed: that needs the US-172 AC2 soak. Generation 6 (pre-L1s, no
-  graphics) stays the rollback target until it is pruned; the owner chose
-  on 2026-11-28 to give it up once the US-172 checks pass.
+- **Default boot (D-110, 2026-11-29):** main `35719367` (the #93 merge),
+  toplevel `7b61698i`, system generation 10; deploy READY on boot
+  `c5b0208c`. Also on the boot partition as rollbacks: `g/lxfvf6k4` (1b,
+  Mixxx 2.5 via JACK) and `g/9v245cbq`. Nothing was pruned by this deploy;
+  `g/MAP.txt` lists generations 1-6 as pruned.
+- **Mixxx (D-110):** the patched native Mixxx main (its PipeWire backend,
+  started without `--developer`; F-584 closed) autostarts after boot
+  (US-183) at quantum 256 (D-108). It runs on a fresh library; the Mixxx
+  2.5 library is kept as `~/.mixxx/mixxxdb.sqlite.2.5-live-20261129`
+  (`docs/guide/howto/nixos-upgrade.md` Section 8.8). F-595 (the native
+  Mixxx startup deadlock) is clean on 5 warm test boots, 5 Mixxx-only
+  restarts and the D-110 boot; a cold power-on of the default boot is not
+  yet tested (QE, AD).
+- **Graphics (US-172, in progress):** the L1s layout came with commit
+  `d78b1179` (2026-11-28). On its test boot the firmware applied the
+  overlays: v3d and vc4 up, HDMI connected, labwc running, GL renderer V3D
+  7.1.10.2, Bluetooth disabled in the device tree. D-022 (hardware V3D GL)
+  is NOT yet re-confirmed: that needs the US-172 AC2 soak.
 - **Audio:** PipeWire 1.6.2 at SCHED_FIFO 88 without RTKit
   (`configs/pipewire/05-rt-direct.conf`, F-358); D-013 re-confirmed on the
   Pi 5. The WirePlumber allowlist disables every ALSA card except the
