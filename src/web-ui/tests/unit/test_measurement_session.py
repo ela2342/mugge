@@ -975,7 +975,9 @@ class TestMeasurementOutputDir:
         assert os.stat(run_dir).st_mode & 0o777 == 0o700
         assert result["output_dir"] == run_dir
         written = set(os.listdir(run_dir))
-        assert "30-filter-chain-convolver.conf" in written
+        # F-348 (Arch N1): a non-deployable reference, never a *.conf.
+        assert "30-filter-chain-convolver.conf.reference" in written
+        assert not any(n.endswith(".conf") for n in written)
         for path in result["channels"].values():
             assert os.path.dirname(path) == run_dir
             assert os.path.isfile(path)

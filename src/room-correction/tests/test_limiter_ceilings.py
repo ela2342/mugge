@@ -252,3 +252,19 @@ def test_borrowed_ceiling_never_exceeds_the_slots_own_amp_term(inputs):
         assert r["slots"][n]["limit"] == "fail-safe"
         assert r["slots"][n]["mult"] <= cap * (1 + 1e-12)
     assert r["slots"]["combined_left_hp.wav"]["mult"] < r["slots"]["combined_sub1_lp.wav"]["mult"]
+
+
+def test_no_power_data_floors_at_the_most_fragile_shipped_identity(inputs):
+    """AE 3e23df06: a slot whose speaker has no power data runs at the lowest
+    ceiling of any SHIPPED identity on the amp chain (today the CHN-50P,
+    -33.85 dBFS), flagged fail-safe; never at the amp's limit."""
+    p, i, amp, dac = inputs
+    i = copy.deepcopy(i)
+    i[p["speakers"]["sub1"]["identity"]].pop("max_power_watts", None)
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    e = r["slots"]["combined_sub1_lp.wav"]
+    assert e["limit"] == "fail-safe"
+    assert e["dbfs"] == pytest.approx(-33.85, abs=0.01)
+    assert lc.shipped_identity_floor("lowpass", amp, dac) == pytest.approx(lc._lin(-33.85), rel=1e-3)
+    # The other slots keep their own ceilings.
+    assert r["slots"]["combined_left_hp.wav"]["limit"] == "heat"

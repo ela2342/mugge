@@ -95,6 +95,35 @@ def _sha256(path: str) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def shipped_identity_floor(kind: str, amp: dict, dac: dict, k_cal_db: float = K_CAL_DB,
+                           identities_dir: Path | None = None) -> float | None:
+    """F-348 (AE 3e23df06): the LOWEST ceiling of any SHIPPED speaker identity
+    on this role's amp chain (min(heat, the role's amp term) / full scale),
+    the fail-safe floor for a slot whose own power data is missing. Today
+    the CHN-50P, -33.85 dBFS, for mains and subs. None if no shipped
+    identity has power data."""
+    import os
+    import yaml
+    d = identities_dir or Path(os.environ.get("MUGGE_SPEAKERS_SHIPPED_DIR") or
+                               Path(__file__).resolve().parents[2] / "configs" / "speakers") / "identities"
+    v_dac = float(dac["output_level_0dbfs_vrms"])
+    g_amp = float(amp["voltage_gain"])
+    v_amp = math.sqrt(float(amp["max_output_power_watts"]) * float(amp["nominal_impedance_ohm"]))
+    full = v_dac * g_amp * _lin(k_cal_db)
+    clip = v_amp / _lin(role_k_isp_db(kind))
+    out = []
+    for f in sorted(Path(d).glob("*.yml")):
+        try:
+            ident = yaml.safe_load(f.read_text()) or {}
+            p = float(ident["max_power_watts"])
+            z = float(ident.get("min_impedance_ohm") or Z_MIN_FACTOR * float(ident["impedance_ohm"]))
+        except (OSError, KeyError, TypeError, ValueError):
+            continue
+        if p > 0 and z > 0:
+            out.append(min(math.sqrt(p * z), clip) / full)
+    return min(out) if out else None
+
+
 def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
                      firs: dict[str, str] | None = None,
                      k_cal_db: float = K_CAL_DB) -> dict:
@@ -150,7 +179,10 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
             same = [x["mult"] for x in out.values() if x["kind"] == kind and "mult" in x]
             e["mult"], e["limit"] = (min(same), "same-kind") if same else (lowest, "lowest")
         else:
-            e["mult"], e["limit"] = lowest, "fail-safe"
+            # AE 3e23df06: no power data -> never the amp's limit; at most the
+            # most fragile SHIPPED speaker on this amp chain.
+            floor = shipped_identity_floor(kind, amp, dac, k_cal_db)
+            e["mult"], e["limit"] = (lowest if floor is None else min(lowest, floor)), "fail-safe"
         # F-348 (AE 39e268c3, mains too): a borrowed ceiling never exceeds the
         # slot's own role amp term (e.g. mains without power data must not get
         # a sub's ceiling, which uses a smaller K_isp): th <= cap by construction.

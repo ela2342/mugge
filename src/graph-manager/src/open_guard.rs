@@ -431,6 +431,22 @@ pub fn check_readback(writes: &[Write], params: &BTreeMap<String, f64>) -> Resul
     Ok(())
 }
 
+/// AD N1 (#99, team-lead's option 2): what the running values may be when
+/// GM has written nothing since ITS start: the conf's boot values (a fresh
+/// PipeWire), or the current generation's plan (a GM-only restart: the old
+/// GM's writes are still live). Returns the index of the first match, or
+/// the drift against the last candidate. No writes.
+pub fn check_drift_any(candidates: &[&[Write]], params: &BTreeMap<String, f64>) -> Result<usize, String> {
+    let mut last = Err("no expected values".to_string());
+    for (i, c) in candidates.iter().enumerate() {
+        match check_drift(c, params) {
+            Ok(()) => return Ok(i),
+            Err(e) => last = Err(e),
+        }
+    }
+    last
+}
+
 /// The per-channel facts the web UI indicators use (the backstop-hit
 /// threshold follows the RUNNING clamps after open_gate).
 pub fn active_channels(gen: &Generation) -> BTreeMap<String, f64> {
@@ -527,6 +543,27 @@ mod tests {
         r.extend(after);
         assert_eq!(check_drift(&w, &r), Ok(()));
         assert!(check_drift(&boot, &r).is_err(), "the opened values are not the boot values");
+    }
+
+    #[test]
+    fn after_a_gm_only_restart_the_live_plan_values_are_no_drift() {
+        // AD N1: GM restarted, PipeWire kept the old GM's writes (the plan).
+        let s = shipped();
+        let mut p = running(true);
+        for (clamp, v) in &s.backstop {
+            p.insert(format!("{}:Min", clamp), -v);
+            p.insert(format!("{}:Max", clamp), *v);
+        }
+        let boot = boot_writes(&s, &p);
+        let plan = plan_writes(&s, &seed_gen(), &p).unwrap();
+        let mut live = p.clone();
+        live.extend(plan.iter().map(|w| (w.key.clone(), w.value)));
+        assert!(check_drift(&boot, &live).is_err(), "against the boot values alone: a false red");
+        assert_eq!(check_drift_any(&[&boot, &plan], &live), Ok(1));
+        assert_eq!(check_drift_any(&[&boot, &plan], &p), Ok(0));      // a fresh PipeWire
+        let mut odd = live.clone();
+        odd.insert("limiter_sub2:th".into(), 0.9);
+        assert!(check_drift_any(&[&boot, &plan], &odd).unwrap_err().starts_with("limiter mismatch: limiter_sub2"));
     }
 
     #[test]

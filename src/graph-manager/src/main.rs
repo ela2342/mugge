@@ -1439,11 +1439,35 @@ fn run_gain_integrity_check(
                     (Some(Ok(shipped)), Ok(v)) => {
                         let params: std::collections::BTreeMap<String, f64> = v.into_iter().collect();
                         let cid = graph.borrow().node_by_name(watchdog::CONVOLVER_NODE_NAME).map(|c| c.id);
-                        let expected = match (&*last_writes.borrow(), cid) {
-                            (Some((id, w)), Some(c)) if *id == c => w.clone(),
-                            _ => open_guard::boot_writes(shipped, &params),
+                        let last = match (&*last_writes.borrow(), cid) {
+                            (Some((id, w)), Some(c)) if *id == c => Some(w.clone()),
+                            _ => None,
                         };
-                        open_guard::check_drift(&expected, &params)
+                        match last {
+                            Some(w) => open_guard::check_drift(&w, &params),
+                            // AD N1 (team-lead option 2): nothing written since
+                            // GM's start: the boot values (fresh PipeWire) or the
+                            // current plan (a GM-only restart). GM rebuilds its
+                            // expected values from the plan; it writes nothing.
+                            None => {
+                                let boot = open_guard::boot_writes(shipped, &params);
+                                let planned = plan.as_ref().map(|p| p.writes.clone());
+                                let mut cands: Vec<&[open_guard::Write]> = vec![&boot];
+                                if let Some(w) = planned.as_ref() {
+                                    cands.push(w);
+                                }
+                                match open_guard::check_drift_any(&cands, &params) {
+                                    Ok(1) => {
+                                        if let (Some(c), Some(w)) = (cid, planned) {
+                                            *last_writes.borrow_mut() = Some((c, w));
+                                        }
+                                        Ok(())
+                                    }
+                                    Ok(_) => Ok(()),
+                                    Err(e) => Err(e),
+                                }
+                            }
+                        }
                     }
                     _ => Ok(()),
                 };

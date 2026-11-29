@@ -1267,9 +1267,10 @@ class MeasurementSession:
             identities_dir=identities_dir,
             validate=False,
         )
-        pw_conf_path = os.path.join(output_dir, "30-filter-chain-convolver.conf")
+        from ..filter_routes import REFERENCE_CONF_HEADER, REFERENCE_CONF_NAME
+        pw_conf_path = os.path.join(output_dir, REFERENCE_CONF_NAME)
         with open(pw_conf_path, "w") as f:
-            f.write(pw_conf)
+            f.write(REFERENCE_CONF_HEADER + pw_conf)
 
         crossover_raw = profile.get("crossover", {}).get("frequency_hz")
 

@@ -479,3 +479,15 @@ class TestRecordsF348:
         os.chmod(d / "SHA256SUMS", 0o644)
         (d / "SHA256SUMS").write_text("\n".join(l for l in sums if "delays.json" not in l) + "\n")
         assert not cs.check_generation(gen, store)
+
+
+def test_generate_writes_only_a_non_deployable_reference_conf(tmp_path, monkeypatch):
+    """F-348 (Arch N1): the run dir gets no *.conf, only a *.conf.reference
+    with the NOT DEPLOYABLE header (no limiters, a second chain if loaded)."""
+    monkeypatch.setattr(filter_routes, "DEFAULT_OUTPUT_DIR", str(tmp_path / "out"))
+    res = filter_routes._run_pipeline(filter_routes.FilterGenerateRequest(profile=PROFILE))
+    names = os.listdir(res["output_dir"])
+    assert not [n for n in names if n.endswith(".conf")], names
+    ref = pathlib.Path(res["pw_conf_path"])
+    assert ref.name == "30-filter-chain-convolver.conf.reference"
+    assert ref.read_text().startswith("# NOT DEPLOYABLE (F-348, Arch N1)")
