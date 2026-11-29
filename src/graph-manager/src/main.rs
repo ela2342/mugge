@@ -32,6 +32,7 @@
 
 // Pure-logic modules — compile on all platforms.
 mod gain_integrity;
+mod limiter_guard;
 mod graph;
 mod lifecycle;
 mod link_audit;
@@ -93,6 +94,12 @@ struct Args {
     #[arg(long, default_value = "jack")]
     mixxx_ports: String,
 
+    /// Per-speaker limiter ceilings record (AE limiter r4). When given, GM
+    /// refuses open_gate unless every recorded limiter is in the running
+    /// convolver with the recorded settings (limiter_guard.rs).
+    #[arg(long)]
+    limiter_record: Option<String>,
+
     /// Write the actual bound port to this file after binding.
     /// Used by orchestration scripts when --listen uses port 0.
     #[arg(long)]
@@ -149,6 +156,7 @@ fn run_pipewire(
     initial_mode: Mode,
     speaker_layout: SpeakerLayout,
     mixxx_ports: MixxxPorts,
+    limiter_record: Option<Result<limiter_guard::LimiterRecord, String>>,
     cmd_rx: std::sync::mpsc::Receiver<rpc::RpcCommand>,
     event_tx: std::sync::mpsc::Sender<rpc::GraphEvent>,
     shutdown: Arc<AtomicBool>,
@@ -329,6 +337,7 @@ fn run_pipewire(
         let reconcile_epoch = reconcile_epoch.clone();
         let settled_epoch = settled_epoch.clone();
         let pending_waiters = pending_waiters.clone();
+        let limiter_record = limiter_record.clone();
         move |_expirations| {
             // Drain all pending commands.
             while let Ok(cmd) = cmd_rx.try_recv() {
@@ -359,6 +368,7 @@ fn run_pipewire(
                     &reconcile_epoch,
                     &settled_epoch,
                     &pending_waiters,
+                    &limiter_record,
                 );
             }
         }
@@ -529,6 +539,7 @@ fn dispatch_rpc_command(
     reconcile_epoch: &std::rc::Rc<std::cell::Cell<u64>>,
     settled_epoch: &std::rc::Rc<std::cell::Cell<u64>>,
     pending_waiters: &std::rc::Rc<std::cell::RefCell<Vec<rpc::PendingSettlementWaiter>>>,
+    limiter_record: &Option<Result<limiter_guard::LimiterRecord, String>>,
 ) {
     use rpc::{DeviceStatus, GraphEvent, LinkSnapshot, RpcResult};
 
@@ -769,6 +780,24 @@ fn dispatch_rpc_command(
                 return;
             }
 
+            // Limiter r4 §4: every recorded limiter present, with the
+            // recorded settings, before any Mult write (fail closed).
+            if let Some(rec) = limiter_record {
+                let verdict = rec
+                    .as_ref()
+                    .map_err(|e| format!("limiter record unreadable: {}", e))
+                    .and_then(|r| {
+                        run_pw_dump()
+                            .and_then(|j| limiter_guard::parse_pw_dump_params(&j))
+                            .and_then(|p| limiter_guard::check(r, &p))
+                    });
+                if let Err(e) = verdict {
+                    log::warn!("open_gate refused: {}", e);
+                    let _ = reply.send(RpcResult::Error(e));
+                    return;
+                }
+            }
+
             let g = graph.borrow();
             let convolver = match g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
                 Some(c) => c,
@@ -946,6 +975,21 @@ fn check_pending_waiters(
     });
 }
 
+/// One `pw-dump` snapshot as text: the ONLY pw-dump spawn in GM. Used by the
+/// 30-s gain-integrity check and, on demand, by the limiter gate guard on
+/// open_gate (no graph-info polling, F-549 R2).
+#[cfg(feature = "pipewire-backend")]
+fn run_pw_dump() -> Result<String, String> {
+    let out = std::process::Command::new("pw-dump")
+        .arg("--no-colors")
+        .output()
+        .map_err(|e| format!("pw-dump failed to execute: {}", e))?;
+    if !out.status.success() {
+        return Err(format!("pw-dump exited {}", out.status));
+    }
+    String::from_utf8(out.stdout).map_err(|_| "pw-dump output not UTF-8".to_string())
+}
+
 /// Run one cycle of the gain integrity check (T-044-5).
 ///
 /// Spawns `pw-dump` as a subprocess, parses gain node Mult values,
@@ -963,43 +1007,15 @@ fn run_gain_integrity_check(
     graph: &std::rc::Rc<std::cell::RefCell<graph::GraphState>>,
     gate_open: &std::rc::Rc<std::cell::RefCell<bool>>,
 ) {
-    use std::process::Command;
-
-    // Run pw-dump and capture output (timeout: 5s).
-    let output = Command::new("pw-dump")
-        .arg("--no-colors")
-        .output();
-
-    let output = match output {
-        Ok(o) => o,
+    let json = match run_pw_dump() {
+        Ok(j) => j,
         Err(e) => {
-            log::warn!("Gain integrity: pw-dump failed to execute: {}", e);
-            gain_integrity_state.borrow_mut().record_failure(
-                format!("pw-dump exec failed: {}", e),
-            );
+            log::warn!("Gain integrity: {}", e);
+            gain_integrity_state.borrow_mut().record_failure(e);
             return;
         }
     };
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        log::warn!("Gain integrity: pw-dump exited with {}: {}", output.status, stderr);
-        gain_integrity_state.borrow_mut().record_failure(
-            format!("pw-dump exited {}", output.status),
-        );
-        return;
-    }
-
-    let json_str = match std::str::from_utf8(&output.stdout) {
-        Ok(s) => s,
-        Err(e) => {
-            log::warn!("Gain integrity: pw-dump output not UTF-8: {}", e);
-            gain_integrity_state.borrow_mut().record_failure(
-                "pw-dump output not UTF-8".to_string(),
-            );
-            return;
-        }
-    };
+    let json_str = json.as_str();
 
     let gains = match gain_integrity::parse_pw_dump_gains(json_str) {
         Ok(g) => g,
@@ -1277,7 +1293,21 @@ fn main() {
     });
     info!("Mixxx port naming: {:?}", mixxx_ports);
 
-    run_pipewire(initial_mode, speaker_layout, mixxx_ports, cmd_rx, event_tx, shutdown);
+    // Limiter r4: an unreadable record does not stop GM; every open_gate is
+    // then refused with the reason (fail closed).
+    let limiter_record = args.limiter_record.as_deref().map(|p| {
+        let r = limiter_guard::LimiterRecord::load(p);
+        match &r {
+            Ok(rec) => info!("Limiter record {}: {} instance(s), profile {}", p, rec.instances.len(), rec.profile),
+            Err(e) => log::error!("Limiter record: {} (open_gate will be refused)", e),
+        }
+        r
+    });
+    if limiter_record.is_none() {
+        log::warn!("No --limiter-record: the limiter gate guard is off");
+    }
+
+    run_pipewire(initial_mode, speaker_layout, mixxx_ports, limiter_record, cmd_rx, event_tx, shutdown);
 
     info!("pi4audio-graph-manager exited");
 }
@@ -1298,9 +1328,10 @@ mod tests {
     use super::*;
 
     // F-549 R2 (team-lead, Architect): no graph-info polling. GM spawns
-    // pw-dump only for the 30-s gain-integrity check (TS child, Architect:
-    // follow-up to events) and pw-metadata only to set the quantum on a mode
-    // change; there is no graph-info timer any more.
+    // pw-dump in ONE place (run_pw_dump), called by the 30-s gain-integrity
+    // check (TS child, Architect: follow-up to events) and on demand by the
+    // limiter gate guard on open_gate; pw-metadata only to set the quantum on
+    // a mode change; there is no graph-info timer any more.
     #[test]
     fn no_graph_info_polling_subprocesses() {
         let src = include_str!("main.rs");
@@ -1308,15 +1339,17 @@ mod tests {
         // Each needle is split so this test's own text does not match.
         let dump = ["Command::new(", "\"pw-dump\")"].concat();
         let meta = ["Command::new(", "\"pw-metadata\")"].concat();
-        assert_eq!(count(&dump), 1, "only the gain-integrity pw-dump");
+        assert_eq!(count(&dump), 1, "one pw-dump spawn site (run_pw_dump)");
         assert_eq!(count(&meta), 1, "only set_quantum_for_mode's pw-metadata");
         assert_eq!(count(&["fn ", "update_graph_info_cache"].concat()), 0);
         assert_eq!(count(&["_graph_info", "_timer"].concat()), 0);
-        let gain_fn = src.find(&["fn ", "run_gain_integrity_check"].concat()).unwrap();
+        let gain_fn = src.find(&["fn ", "run_pw_dump"].concat()).unwrap();
         let q_fn = src.find(&["fn ", "set_quantum_for_mode"].concat()).unwrap();
         let d = src.find(&dump).unwrap();
         let m = src.find(&meta).unwrap();
-        assert!(d > gain_fn, "pw-dump spawn lives in run_gain_integrity_check");
+        assert!(d > gain_fn, "pw-dump spawn lives in run_pw_dump");
+        let callers = count(&["run_pw", "_dump()"].concat());
+        assert_eq!(callers, 3, "the definition + the gain check + the open_gate guard");
         assert!(m > q_fn, "pw-metadata spawn lives in set_quantum_for_mode");
     }
 
