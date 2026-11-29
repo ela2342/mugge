@@ -561,13 +561,19 @@ Filter files (on Pi):
 - `/etc/pi4audio/coeffs/combined_sub1_lp.wav` — Sub 1 (lowpass + correction)
 - `/etc/pi4audio/coeffs/combined_sub2_lp.wav` — Sub 2 (lowpass + correction, phase-inverted for isobaric)
 
-### 2. Dual Quantum: 1024 (DJ) vs 256 (Live)
+### 2. One Quantum: 256 for All Modes on the Pi 5 (D-108)
 
 Post-D-040, the PipeWire quantum is the single latency-controlling parameter. The
 convolver processes within the same graph cycle, adding no buffering latency.
 
-- DJ/PA mode: quantum 1024 (~21ms PA path) — efficient convolution, saves CPU for Mixxx
-- Live mode: quantum 256 (~5.3ms PA path) — prevents singer hearing slapback echo from PA
+- Pi 5: one quantum of 256 (~5.3ms PA path) in every mode, DJ included (owner 2026-11-28:
+  "I think I am very happy with the 256 here. We can keep it."; D-108). The USBStreamer
+  drives the graph in IRQ mode with a 256-frame period (D-087).
+- Pi 4 (historical): DJ/PA used quantum 1024 (~21ms) to save CPU for Mixxx, live used 256.
+  That split came from Pi 4 performance monitoring and is not used on the Pi 5.
+- If the CPU ever gets too tight, D-108 records the fallback order: Mixxx display settings,
+  then 2 decks, then core placement, then a single quantum of 512, and only then a DJ/live
+  split. The FIR length is never shortened (D-088).
 
 The singer's IEM path bypasses the convolver entirely (~5ms via direct PipeWire link).
 She also hears the PA acoustically. At quantum 256, total PA path is ~5.3ms — far below

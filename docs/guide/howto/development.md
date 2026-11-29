@@ -590,7 +590,7 @@ CI runs these jobs:
 **Manual runs.** `workflow_dispatch` with `full: true` (the default) runs every suite whatever changed. `run_e2e: false` leaves E2E out.
 
 T3 (the SD image build) runs only in `release.yml`, for releases (tag `v*` or
-manual; owner 2026-11-28: T3 for releases only).
+manual; owner 2026-11-28: T3 for releases only, D-082).
 
 Nix store caching uses `cachix/cachix-action@v17` with the `mugge` cache.
 
