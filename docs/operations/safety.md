@@ -64,10 +64,17 @@ alternative (rows 14 and 21).
 
 Until the list is closed, these rules apply on the Pi 5:
 
-- **F2 rule (after a PipeWire restart):** since F-587, pcm-bridge,
-  level-bridge, signal-gen and Mixxx restart together with PipeWire
-  (BindsTo/PartOf pipewire.service), and the gate comes back closed with
-  every gain at 0. Before any amp goes on, the meters are confirmed
+- **F2 rule (after a PipeWire restart):** after `systemctl --user
+  restart pipewire`, pcm-bridge, level-bridge, signal-gen and Mixxx
+  restart with it (BindsTo/PartOf pipewire.service); after a PipeWire
+  crash the bridges and signal-gen come back with PipeWire, but Mixxx
+  stays stopped until it is started again (`systemctl --user start
+  mixxx`), provided PipeWire itself comes back (after a USB device loss
+  it may hit its start limit; then nothing returns until the manual
+  recovery). Mixxx starts with no links of its own; GraphManager links
+  it, and the gate stays closed until it is opened, so starting Mixxx by
+  hand is not a gain increase. In both cases the gate comes back closed
+  with every gain at 0. Before any amp goes on, the meters are confirmed
   live, the gate reads closed, and signal-gen reads idle (no tone
   resumes by itself). If a meter is not live within 60 s, restart that
   bridge by hand. A bridge that loses its PipeWire connection while

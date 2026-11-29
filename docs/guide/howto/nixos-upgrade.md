@@ -273,11 +273,17 @@ After the reboot, check:
   report it (`docs/operations/safety.md`).
 - PipeWire runs at SCHED_FIFO 88: `ps -L -o tid,cls,rtprio,comm -p $(pgrep -x pipewire)`
   shows `FF 88` for `data-loop.0`.
-- **F2 (after a PipeWire restart):** since F-587, pcm-bridge, level-bridge,
-  signal-gen and Mixxx restart together with PipeWire (BindsTo/PartOf
-  pipewire.service), and the gate comes back closed with every gain at 0. Before
-  any amp goes on, the meters are confirmed live, the gate reads closed, and
-  signal-gen reads idle (no tone resumes by itself). If a meter is not live
+- **F2 (after a PipeWire restart):** after `systemctl --user restart pipewire`,
+  pcm-bridge, level-bridge, signal-gen and Mixxx restart with it (BindsTo/PartOf
+  pipewire.service); after a PipeWire crash the bridges and signal-gen come back
+  with PipeWire, but Mixxx stays stopped until it is started again (`systemctl
+  --user start mixxx`), provided PipeWire itself comes back (after a USB device
+  loss it may hit its start limit; then nothing returns until the manual
+  recovery). Mixxx starts with no links of its own; GraphManager links it, and
+  the gate stays closed until it is opened, so starting Mixxx by hand is not a
+  gain increase. In both cases the gate comes back closed with every gain at 0.
+  Before any amp goes on, the meters are confirmed live, the gate reads closed,
+  and signal-gen reads idle (no tone resumes by itself). If a meter is not live
   within 60 s, restart that bridge by hand. A bridge that loses its PipeWire
   connection while PipeWire keeps running is NOT recovered automatically
   (F-592); the meters then show nothing, and that is not proof of silence.
@@ -540,6 +546,8 @@ The gate stays closed and every gain stays at 0 until the owner opens the gate.
   the Hercules DJControl Mix Ultra mapping) and creates the library database only if it is
   absent. Hand edits to those managed keys are overwritten at the next start; every other
   Mixxx preference is kept. No level, gain, volume, EQ or crossfader key is managed (AE).
+- **Menus.** Mixxx runs full-screen with its menu bar hidden (D-094), so Preferences and Quit
+  need the keyboard: Alt shows the menu bar.
 - **Library database.** Mixxx main migrates `~/.mixxx/mixxxdb.sqlite` to a newer schema that
   Mixxx 2.5.3 cannot read. Before going back to a Mixxx 2.5 generation, move that file (and
   its `-wal`/`-shm` files) aside; Mixxx 2.5 then starts on a fresh database (rollback to #88,

@@ -179,3 +179,4 @@ Generated from the per-item files in `stories/` (the source of truth). Do NOT ru
 | [US-172](stories/US-172.md) | in progress (2026-10-25; owner via team-lead: "start the ... | Pi 5 local display (D-022): vc4/DRM, greetd/labwc, Mixxx on HDMI |
 | [US-173](stories/US-173.md) | in progress (PO, 2026-10-25; P1/High, milestone; sub-item... | Supervised home-lab first DJ session (Pi 5) |
 | [US-174](stories/US-174.md) | in progress (PO, 2026-10-25; P1 epic; 174b active, runs i... | Automated room correction pipeline (Pi 5, home lab first) |
+| [US-183](stories/US-183.md) | IN PROGRESS | Pi 5 production DJ autostart |
