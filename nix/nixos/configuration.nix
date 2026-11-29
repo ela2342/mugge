@@ -12,7 +12,7 @@
 # pi4audio-packages is passed via specialArgs from flake.nix — it contains
 # the Nix-built packages for our custom Rust services (graph-manager,
 # level-bridge, pcm-bridge, signal-gen).
-{ config, lib, pkgs, pi4audio-packages, pwUnstablePkg, ... }:
+{ config, lib, pkgs, pi4audio-packages, pwUnstablePkg, audioPins, ... }:
 
 {
   imports = [
@@ -91,27 +91,23 @@
       '';
     });
 
-    # PipeWire: upgrade to 1.6.2 (US-128), disable Bluetooth + libcamera.
-    # Source + nixpkgs patches from nixpkgs-unstable (pwUnstablePkg);
-    # build deps from nixos-25.11.  Adds US-112 convolver-reload patch.
-    # D-019: Bluetooth fully disabled (kernel BT=n, dtoverlay=disable-bt).
-    # US-119: libcamera not needed (audio workstation, no camera).
-    pipewire = (prev.pipewire.override {
-      bluezSupport = false;
-    }).overrideAttrs (oldAttrs: {
-      version = pwUnstablePkg.version;
-      src = pwUnstablePkg.src;
-      # Replace mesonFlags entirely — nixos-25.11 passes -Dsystemd=enabled
-      # which doesn't exist in PW 1.6.2 (renamed to -Dlibsystemd=enabled).
-      mesonFlags = pwUnstablePkg.mesonFlags ++ [
-        (prev.lib.mesonEnable "libcamera" false)
-      ];
-      # Replace nixos-25.11 PW patches with nixpkgs-unstable versions
-      # (written for 1.6.2), plus US-112 convolver-reload patch.
-      patches = pwUnstablePkg.patches ++ [
-        ../patches/pipewire-convolver-reload.patch
-      ];
-    });
+    # PipeWire 1.6.12 (US-128, F-554): source (audio-pins.nix) + recipe/patches
+    # from nixpkgs-pw (pwUnstablePkg, flake.nix mkPipewire), build deps from
+    # nixos-25.11, plus the US-112 convolver-reload patch. Bluetooth and
+    # libcamera off. The same builder gives the Rust services their libpipewire.
+    pipewire = import ../pkgs/pipewire-system.nix {
+      inherit (prev) lib;
+      base = prev.pipewire;
+      recipe = pwUnstablePkg;
+    };
+
+    # WirePlumber 0.5.19 (F-554, audio-pins.nix): only the source moves. The
+    # 25.11 recipe and build deps stay (meson 1.9.1, glib 2.86, Lua 5.4.7; 0.5.19
+    # needs meson >= 0.59, glib >= 2.68, Lua 5.3-5.5, libpipewire >= 1.0.2);
+    # the meson flags are the same as nixpkgs-pw's 0.5.19 recipe. Built against
+    # the PipeWire above.
+    wireplumber = prev.wireplumber.overrideAttrs
+      (audioPins.pinSrc prev.fetchFromGitLab "wireplumber" audioPins.wireplumber);
   })];
 
   # Allow specific unfree packages (Reaper DAW)

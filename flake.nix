@@ -8,8 +8,11 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
-    # US-128: PipeWire 1.6.2 source — nixos-25.11 ships 1.4.9.
-    # Only PW is imported from this input; everything else stays on nixos-25.11.
+    # US-128, F-554: the PipeWire recipe (1.6.11 at 9de57ddb) under the
+    # nix/pkgs/audio-pins.nix source pins (PW 1.6.12, WP 0.5.19); nixos-25.11
+    # ships PW 1.4.9 / WP 0.5.12. Only the PW recipe is taken from this input;
+    # everything else stays on nixos-25.11. When the base moves to a release
+    # with these recipes (WS-B: nixos-26.11), this input goes.
     nixpkgs-pw.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     flake-utils.url = "github:numtide/flake-utils/11707dc2f618dd54ca8739b309ec4fc024de578b";
     nixos-hardware.url = "github:NixOS/nixos-hardware";
@@ -25,6 +28,31 @@
   };
 
   outputs = { self, nixpkgs, nixpkgs-pw, flake-utils, nixos-hardware, nixgl, disko }:
+    let
+      # F-554: PipeWire 1.6.12 / WirePlumber 0.5.19 source pins (ported from
+      # WS-B, the same hashes; Arch d279c352).
+      audioPins = import ./nix/pkgs/audio-pins.nix;
+
+      # PipeWire 1.6.12 on nixpkgs-pw's 1.6.11 recipe, Bluetooth off (D-019).
+      # nixpkgs' patches, checked with git apply --check on the 1.6.12 tarball
+      # (no fuzz, no offset):
+      #   - libcamera-0.8-compat: dropped, 1.6.12 contains it (NEWS 1.6.12);
+      #   - 0070-installed-tests-path: replaced by a copy refreshed for 1.6.12
+      #     (still needed: the recipe builds installedTests with
+      #     -Dinstalled_test_prefix, which the patch defines);
+      #   - 0060-libjack-path, musl: unchanged.
+      # Our US-112 reload patch is added at the use sites.
+      mkPipewire = system:
+        let pwPkgs = import nixpkgs-pw { inherit system; }; in
+        (pwPkgs.pipewire.override { bluezSupport = false; }).overrideAttrs (old:
+          audioPins.pinSrc pwPkgs.fetchFromGitLab "pipewire" audioPins.pipewire old // {
+            patches = builtins.filter
+              (p: !(pwPkgs.lib.hasInfix "libcamera-0.8-compat" (toString p))
+                  && !(pwPkgs.lib.hasInfix "0070-installed-tests-path" (toString p)))
+              old.patches
+              ++ [ ./nix/patches/pipewire-1.6.12-installed-tests-path.patch ];
+          });
+    in
     (flake-utils.lib.eachSystem [
       "x86_64-darwin"   # macOS Intel dev
       "aarch64-darwin"  # macOS Apple Silicon dev
@@ -178,16 +206,12 @@
             || pkgs.lib.hasPrefix (toString ./src/signal-gen) (toString path);
         };
 
-        # US-128: PipeWire 1.6.2 from nixpkgs-unstable with US-112 reload patch.
-        # nixos-25.11 ships PW 1.4.9; we upgrade source + nixpkgs patches from
-        # nixpkgs-unstable while keeping all build deps from nixos-25.11.
-        # The convolver-reload patch (1.6.2 version) uses the clean API:
-        # plugin_builtin.c, spa_loop_locked, control_changed callback.
-        pwUnstable = ((import nixpkgs-pw { inherit system; }).pipewire.override {
-          # Disable Bluetooth codecs — build deps from nixos-25.11 may lack
-          # ldacbt-dec and other BT libraries present in nixpkgs-unstable.
-          bluezSupport = false;
-        });
+        # US-128, F-554: PipeWire 1.6.12 (mkPipewire above) with the US-112
+        # reload patch. nixos-25.11 ships PW 1.4.9; we take source + recipe +
+        # nixpkgs patches from there while keeping all build deps from
+        # nixos-25.11. The convolver-reload patch (regenerated at 1.6.12) uses
+        # the clean API: plugin_builtin.c, spa_loop_locked, control_changed.
+        pwUnstable = mkPipewire system;
         pipewire-patched = pkgs.pipewire.overrideAttrs (oldAttrs: {
           version = pwUnstable.version;
           src = pwUnstable.src;
@@ -843,7 +867,15 @@
           # units can reference Nix store paths instead of ~/bin.
           rustPwArgs = {
             nativeBuildInputs = [ pkgs.pkg-config pkgs.llvmPackages.libclang ];
-            buildInputs = [ pkgs.pipewire ];
+            # F-554 (WS-B d4c8fd31, worker-10's finding): GM, level-bridge,
+            # pcm-bridge and signal-gen build against the PipeWire the Pi runs
+            # (1.6.12), not the plain pkgs.pipewire, which pulled pipewire-1.4.9
+            # into the toplevel closure next to the 1.6.x daemon.
+            buildInputs = [ (import ./nix/pkgs/pipewire-system.nix {
+              inherit (pkgs) lib;
+              base = pkgs.pipewire;
+              recipe = pwUnstablePkg;
+            }) ];
             LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
             BINDGEN_EXTRA_CLANG_ARGS = builtins.toString [
               "-isystem ${pkgs.llvmPackages.libclang.lib}/lib/clang/${pkgs.llvmPackages.libclang.version}/include"
@@ -863,16 +895,14 @@
               || pkgs.lib.hasPrefix (toString ./src/signal-gen) (toString path);
           };
 
-          # US-128: PipeWire 1.6.2 from nixpkgs-unstable for NixOS overlay.
-          # Apply bluezSupport=false here so mesonFlags already have bluez
-          # disabled — the NixOS overlay inherits these flags directly.
-          pwUnstablePkg = ((import nixpkgs-pw { inherit system; }).pipewire.override {
-            bluezSupport = false;
-          });
+          # US-128, F-554: PipeWire 1.6.12 for the NixOS overlay (mkPipewire
+          # above; bluezSupport=false there, so mesonFlags already have bluez
+          # disabled — the NixOS overlay inherits these flags directly).
+          pwUnstablePkg = mkPipewire system;
 
           # Shared specialArgs for both NixOS configurations.
           sharedSpecialArgs = {
-            inherit pwUnstablePkg;
+            inherit pwUnstablePkg audioPins;
             pi4audio-packages = {
               graph-manager = pkgs.rustPlatform.buildRustPackage (rustPwArgs // {
                 pname = "pi4audio-graph-manager";

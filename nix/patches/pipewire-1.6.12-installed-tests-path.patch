@@ -1,0 +1,32 @@
+# nixpkgs 0070-installed-tests-path.patch (pkgs/by-name/pi/pipewire, nixpkgs 9de57ddb), refreshed
+# against PipeWire 1.6.12 (F-554): same two hunks, new context. Needed: nixpkgs builds the
+# installedTests output with -Dinstalled_test_prefix, which this patch defines.
+diff --git a/meson.build b/meson.build
+index 49e7bad..12e396b 100644
+--- a/meson.build
++++ b/meson.build
+@@ -558,8 +558,8 @@ foreach f : check_functions
+                             dependencies: f.get(3)))
+ endforeach
+ 
+-installed_tests_metadir = pipewire_datadir / 'installed-tests' / pipewire_name
+-installed_tests_execdir = pipewire_libexecdir / 'installed-tests' / pipewire_name
++installed_tests_metadir = get_option('installed_test_prefix') / 'share' / 'installed-tests' / pipewire_name
++installed_tests_execdir = get_option('installed_test_prefix') / 'libexec' / 'installed-tests' / pipewire_name
+ installed_tests_enabled = get_option('installed_tests').allowed()
+ installed_tests_template = files('template.test.in')
+ 
+diff --git a/meson_options.txt b/meson_options.txt
+index 206d686..5f7937c 100644
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -22,6 +22,9 @@ option('installed_tests',
+        description: 'Install manual and automated test executables',
+        type: 'feature',
+        value: 'disabled')
++option('installed_test_prefix',
++       description: 'Prefix for installed tests',
++       type: 'string')
+ option('gstreamer',
+        description: 'Build GStreamer plugins',
+        type: 'feature',

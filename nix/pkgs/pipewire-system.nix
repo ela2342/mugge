@@ -1,0 +1,23 @@
+# F-554: the PipeWire the Pi runs, built from nixos-25.11's build deps with
+# the 1.6.12 source and recipe of `recipe` (flake.nix mkPipewire: nixpkgs-pw's
+# recipe under the audio-pins.nix source pin), plus the US-112 convolver-
+# reload patch. One definition for the NixOS overlay (configuration.nix) and
+# for the Rust services that link libpipewire (flake.nix rustPwArgs, WS-B
+# d4c8fd31), so client and daemon are the same build.
+# D-019: Bluetooth fully disabled (kernel BT=n, dtoverlay=disable-bt).
+# US-119: libcamera not needed (audio workstation, no camera).
+{ lib, base, recipe }:
+(base.override {
+  bluezSupport = false;
+}).overrideAttrs (oldAttrs: {
+  version = recipe.version;
+  src = recipe.src;
+  # Replace mesonFlags entirely — nixos-25.11 passes -Dsystemd=enabled
+  # which doesn't exist in PW 1.6 (renamed to -Dlibsystemd=enabled).
+  mesonFlags = recipe.mesonFlags ++ [
+    (lib.mesonEnable "libcamera" false)
+  ];
+  patches = recipe.patches ++ [
+    ../patches/pipewire-convolver-reload.patch
+  ];
+})
