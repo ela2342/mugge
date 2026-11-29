@@ -4816,6 +4816,34 @@ priority!"
     list above; the workflow model b671a1f4 and the US-184 design
     remain the owner's. The amps-on state (header) applies. Others as
     in v396.
+  - v397 PUSHED (CM): bb252c25b3e781d8a62c562062371bd5876e2e7a. v398
+    bases on it and consumes PM addendum 207
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v398-add207-20261129.txt,
+    sha256
+    46adf0cdbb7b72573912a4c1bfc1247f72f401c873fffad2b7a31f5f12ede9c5).
+    Built for AUDIO SAFETY: the amps-on row 21 (F-348) mirror.
+  - AMPS-ON ROW 21 MIRRORED (TW 8557bca8 on docs/f348, part of #99;
+    the AE 966dee92): the F-348 rule RETIRES only when #99 is the
+    default boot AND a one-time Pi read shows no
+    ~/.config/pipewire/pipewire.conf.d/*filter-chain* file. The same
+    commit rewords the safety.md "F-348 rule" section and adds the
+    d031_exception note (Section 2), the rt-audio-stack limiter
+    section and venue-setup step 13 (not numbered rows; not mirrored).
+    GAP: the new row 21 reaches main only with #99.
+  - COMBINED PI BOOT (QE + AE: YES): ONE tryboot of #99's FINAL build
+    counts for #95's C2 AND #99's Pi check, if: #95's C2 runs FIRST,
+    unchanged, on the shipped generation, then #99's reads, each with
+    its own PASS / FAIL line; #95 merges at #99's EXACT base and #95 +
+    #99 merge BACK TO BACK; if #99 slips, #95 may still merge, but
+    deploying #95 alone as the default needs its own C2 first. F-622
+    assigned to worker-6 (datasheet power, impedance, sensitivity and
+    Xmax for the lavoce, s218, horn-sub and onken mains and the lavoce
+    subs, with sources; file + sha for the AE). The UX's unbuilt #93
+    U1 checkbox wording = F-597 (2) (it touches the prompt #99 reuses
+    after Activate; it can ride with F-609).
+  - OPEN TRACKING (v398; supersedes v397's line): as v397, plus the
+    row 21 gap (closes with #99) and the combined #95 / #99 Pi boot.
+    The amps-on state (header) applies. Others as in v397.
 
 ## Reserved IDs
 
@@ -7774,6 +7802,17 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      signal-gen idle) still run after every restart. A bridge losing
      its connection while PipeWire keeps running (F-592) is not
      covered by this row and stays under the F2 rule's manual step."
+  21. F-348 (v398; MIRRORED from the TW's safety.md on branch
+     docs/f348, commit 8557bca80e09c1f9c2c306cdacf6a087c6530cc7, part
+     of #99; the AE's 966dee92 wording; SUPERSEDES the row 21 text "No
+     generated ..." above (MIRRORED v316); lands on main with #99's
+     merge; until then main keeps the old row 21), verbatim: "No
+     PipeWire conf other than the shipped one is loaded. Since F-348
+     (#99) Activate profile, deploy and rollback only publish
+     coefficient generations; GraphManager refuses Open Gate with two
+     filter chains and zeroes every gain_* stage. Holds when #99's
+     build is the default boot and a Pi read shows no user-dir
+     filter-chain conf; until then, the F-348 rule below."
   24. F-604 (MIRRORED v389 from the TW final text r3, the AE's
      wording, AE-OK, 2026-11-29,
      /Users/gabriela.bogk/mugge-team-evidence/live/project-manager/../technical-writer/row24/safety-row24-limiter-guard-r3.md
