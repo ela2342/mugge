@@ -7,6 +7,7 @@ worst current state (most serious first):
     missing   2  the limiter is missing (red "L ✕"); GM keeps the gate closed
     mismatch  3  the limiter does not match the profile or filters (red "L ≠")
     failsafe  5b a fail-safe ceiling is in use (amber "L ↓" on all four)
+    override  5c D-123: this channel's ceiling is a user override ("L ✎")
     normal    6  grey "L"
     unknown   7  grey "L ?": the limiter state can't be read
 
@@ -60,6 +61,9 @@ WORDS = {
                 "{what}.",
     "failsafe": "Safe but quieter: every speaker is limited to the level of "
                 "the most fragile one until the data is fixed.",
+    # D-123 (placeholder until the UX's wording).
+    "override": "User override: the {name} limiter ceiling is set by hand "
+                "(at most the amp-chain cap).",
     "normal": "Limiter ready.",  # UX 9d38c226 (a)
     "unknown": "Limiter state can't be read.",
 }
@@ -141,8 +145,9 @@ def chips(gm_limiter: dict | None, detector: BackstopDetector | None) -> dict:
         if fault is None:
             known = False   # e.g. a failed read: unknown, never "ready"
     failsafe = lim.get("failsafe") is True
+    channels = lim.get("channels") or {}
     out = {}
-    for chip, (_, _, _, name) in CHIPS.items():
+    for chip, (node, _, _, name) in CHIPS.items():
         count = detector.counts[chip] if detector else 0
         if count:
             state, what = "peak", None
@@ -152,6 +157,8 @@ def chips(gm_limiter: dict | None, detector: BackstopDetector | None) -> dict:
             state, what = "unknown", None
         elif failsafe:
             state, what = "failsafe", None
+        elif (channels.get(node) or {}).get("limit") == "user-override":
+            state, what = "override", None
         else:
             state, what = "normal", None
         words = WORDS[state].format(name=name, count=count,

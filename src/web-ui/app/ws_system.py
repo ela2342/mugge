@@ -101,10 +101,17 @@ def _thermal_limiter_section(app) -> dict:
 
 def _limiter_section(app, cdsp_col) -> dict:
     """Per-speaker limiter chips (UX r2 b8717e63; app/limiter_indicators.py)."""
-    from . import limiter_indicators
-    return limiter_indicators.chips(
-        cdsp_col.limiter_state() if cdsp_col else None,
-        getattr(app.state, "backstop_detector", None))
+    from . import limiter_indicators, limiter_notices
+    gm_limiter = cdsp_col.limiter_state() if cdsp_col else None
+    out = limiter_indicators.chips(
+        gm_limiter, getattr(app.state, "backstop_detector", None))
+    # D-123: the status bar's fat warning (no power data) and override marks.
+    try:
+        from .speaker_routes import _read_yaml
+        out["notices"] = limiter_notices.status_notices(gm_limiter, _read_yaml)
+    except Exception:
+        out["notices"] = []
+    return out
 
 
 def _gate_section(cdsp_col) -> dict:
