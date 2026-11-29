@@ -2,7 +2,7 @@
 # 4x450W @ 4 ohm, bridgeable.
 #
 # Voltage gain measured at full gain position.
-# At 4 ohm: 450W -> V_out = sqrt(450*4) = 42.4V peak
+# At 4 ohm: 450W -> V_out = sqrt(450*4) = 42.4V RMS (AE bd7f21de: RMS, not peak)
 # Input sensitivity: 1.0V for full output (+2.2 dBu)
 # -> Voltage gain = 42.4V / 1.0V = 42.4x
 

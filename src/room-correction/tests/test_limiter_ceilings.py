@@ -56,6 +56,9 @@ def test_sub_follows_the_identity_data(boot, inputs):
     want = min(heat, clip) / (4.9 * 42.4 * 10 ** (1 / 20))
     assert e["mult"] == pytest.approx(want, rel=1e-9)
     assert boot["slots"]["combined_sub2_lp.wav"]["mult"] == e["mult"]   # sub2 = sub1 (AE r4)
+    # AE ruling (b) 2026-11-29: the identity carries the driver's 1200 W, so the
+    # sub is amp-limited at the settled -14.8 dBFS.
+    assert e["limit"] == "amp" and e["dbfs"] == pytest.approx(-14.82, abs=0.01)
 
 
 def test_sub_amp_limited_at_1200_w_is_ae_value(inputs):

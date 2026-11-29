@@ -42,7 +42,11 @@ max_boost_db: 0
 mandatory_hpf_hz: null  # D-031 exception: see comment above
 
 # Power handling
-max_power_watts: 500
+# The DRIVER's rating (Dayton UMII18-22 datasheet: 1200 W RMS, 2400 W peak);
+# AE ruling 2026-11-29, owner confirmed. The amp's limit lives in the amp
+# profile; the limiter and thermal formulas take the min (500 W here
+# double-counted the amp).
+max_power_watts: 1200
 power_limit_note: >
   Driver rated 1200W RMS (2400W peak) but amp channel delivers max 450W
   @ 4 ohm. Amp power ceiling provides implicit thermal protection.
