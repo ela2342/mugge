@@ -550,6 +550,7 @@ fn run_pipewire(
     drop(_settings_registry_listener);
     drop(settings_registry);
     drop(_settlement_timer);
+    drop(_gate_zero_timer);
     drop(_gain_timer);
     drop(_rpc_timer);
     drop(_shutdown_timer);
@@ -1423,9 +1424,13 @@ fn build_state_snapshot(
         links,
         devices,
         gate_open: false,
+        // Set by GetState from the gate-zero state (F-320 E).
+        gate_state: "unknown".to_string(),
         venue_loaded: false,
         persisted_venue: None,
         quantum: 0,
+        // Set by GetState (limiter_guard::status_json).
+        limiter: serde_json::Value::Null,
     }
 }
 
