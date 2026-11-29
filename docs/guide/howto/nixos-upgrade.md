@@ -373,6 +373,9 @@ both activate live and restart PipeWire. Return to the newer generation the
 same way. This procedure was tested in US-163 T54 and T54b on the pre-L1s
 layout. Under L1s it is not yet tested on the Pi.
 
+If the 1b or #88 rollback is booted, Mixxx runs with its old flags again
+(AE; see safety.md, F-584).
+
 **Known limitation: rollback to a pre-L1s generation.** A generation built
 before L1s still writes the old `gens/<id>/` layout when you roll back to
 it. It boots, but silently without graphics, and with Bluetooth not
