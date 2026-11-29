@@ -468,6 +468,21 @@ let
         && lib.hasSuffix "/lib/lv2" lv2; }
   ];
 
+  # F-587 part 2 (worker-6 4931e602 on ws/A-2-f587-units, Arch r2 item 2):
+  # the bridges, signal-gen and Mixxx follow PipeWire (bindsTo + partOf), and
+  # the bridges + signal-gen are started with it (wantedBy), so the meters come
+  # back after a PipeWire restart (F-579).
+  f587Units = c: lib.filterAttrs (n: _: lib.hasPrefix "pcm-bridge-" n || lib.hasPrefix "level-bridge-" n
+      || n == "pi4audio-signal-gen") c.systemd.user.services;
+  pwIn = u: attr: builtins.elem "pipewire.service" (u.${attr} or [ ]);
+  f587UnitChecks = c: let mx = c.systemd.user.services.mixxx or null; in [
+    { name = "bridges + signal-gen: pipewire.service in bindsTo, partOf and wantedBy (F-587, F-579)"; ok =
+        builtins.length (builtins.attrNames (f587Units c)) >= 6
+        && lib.all (u: pwIn u "bindsTo" && pwIn u "partOf" && pwIn u "wantedBy") (builtins.attrValues (f587Units c)); }
+    { name = "Mixxx (when enabled): pipewire.service in bindsTo and partOf (F-587)"; ok =
+        mx == null || !(mx.enable or true) || (pwIn mx "bindsTo" && pwIn mx "partOf"); }
+  ];
+
   # F-587 (Arch r2): the convolver output is not passive; the speaker path
   # must run without a meter bridge pulling on it.
   f587Checks = [
@@ -590,7 +605,7 @@ let
       { name = "module-rt direct, RTKit off (F-358)"; ok = rtDirect c; }
       { name = "no ALSA card-block rule (Pi 4 follow-up)"; ok = !hasCardBlock c; }
       { name = "no mugge cache entry (F-535: Pi 5 only)"; ok = noMugge c; }
-    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ f587Checks ++ limiterChecks c ++ venues c);
+    ] ++ rtPi4Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ f587Checks ++ f587UnitChecks c ++ limiterChecks c ++ venues c);
 
   pi5Common = conf: c: [
     { name = "board is pi5"; ok = c.mugge.board.name == "pi5"; }
@@ -680,7 +695,7 @@ let
       { name = "web UI PCM channels == both pcm-bridge instances (F-548)"; ok = pcmChannelsMatch c; }
       { name = "web UI passkey origins cover 443 and 8080 (F-548)"; ok =
           ((webUnit c).environment.PI4AUDIO_RP_ORIGIN or "") == "https://mugge.local,https://mugge.local:8080"; }
-    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ f587Checks ++ limiterChecks c ++ venues c);
+    ] ++ rtPi5Checks c ++ f551Checks c ++ d087Checks c ++ f566Checks c ++ f581Checks c ++ f587Checks ++ f587UnitChecks c ++ limiterChecks c ++ venues c);
 
   installer = conf:
     let c = cfg conf; in map (a: check conf a.name a.ok) [
