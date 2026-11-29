@@ -151,6 +151,12 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
             e["mult"], e["limit"] = (min(same), "same-kind") if same else (lowest, "lowest")
         else:
             e["mult"], e["limit"] = lowest, "fail-safe"
+        # F-348 (AE 39e268c3, mains too): a borrowed ceiling never exceeds the
+        # slot's own role amp term (e.g. mains without power data must not get
+        # a sub's ceiling, which uses a smaller K_isp): th <= cap by construction.
+        own_clip = v_amp / _lin(role_k_isp_db(kind)) / full_scale_v
+        if e["mult"] > own_clip:
+            e["mult"] = own_clip
     for e in out.values():
         e["dbfs"] = round(_db(e["mult"]), 2)
     mains_th = min(out["combined_left_hp.wav"]["mult"], out["combined_right_hp.wav"]["mult"])

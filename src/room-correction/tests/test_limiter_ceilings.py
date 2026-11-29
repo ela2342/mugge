@@ -237,3 +237,18 @@ def test_d031_exempt_needs_an_explicit_rationale():
     shipped = yaml.safe_load((ROOT / "configs/speakers/identities/"
                               "dayton-ultimax-umii18-22-sealed-120l.yml").read_text())
     assert d031_exempt(shipped)
+
+
+def test_borrowed_ceiling_never_exceeds_the_slots_own_amp_term(inputs):
+    """F-348 (AE): mains without power data take the lowest ceiling, but never
+    above the mains' own role amp term (the sub's uses a smaller K_isp)."""
+    p, i, amp, dac = inputs
+    i = copy.deepcopy(i)
+    for spk in ("sat_left", "sat_right"):
+        i[p["speakers"][spk]["identity"]].pop("max_power_watts", None)
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    cap = r["slots"]["combined_left_hp.wav"]["amp_clip_cap"]
+    for n in ("combined_left_hp.wav", "combined_right_hp.wav"):
+        assert r["slots"][n]["limit"] == "fail-safe"
+        assert r["slots"][n]["mult"] <= cap * (1 + 1e-12)
+    assert r["slots"]["combined_left_hp.wav"]["mult"] < r["slots"]["combined_sub1_lp.wav"]["mult"]
