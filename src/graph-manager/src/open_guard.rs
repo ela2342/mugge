@@ -1,0 +1,647 @@
+//! F-348: the open_gate steps (a)-(e) on the loaded generation's records
+//! (Architect brief r2 406d8e82 §5, add-3 054073b5; the AE's clarifications).
+//!
+//! Every limiter boots at the lowest shipped ceiling (r2 §4 C3). At
+//! open_gate GM, in this order:
+//! (a) refuses two filter chains (more than one pi4audio-convolver(-out));
+//! (b) the guard: G1 (loaded == current, the generation's SHA256SUMS), G2 (the
+//!     limiter record IS the loaded generation's: its FIR shas = the
+//!     generation's), the pinned limiter settings of the SHIPPED record, the
+//!     f_max rule against the generation's record;
+//! (c) the CAP: per speaker channel, the generation's th and clamp must be <=
+//!     the selected cap from the SHIPPED (root-owned) record, never from the
+//!     generation: "amp_chain" (amp_clip_cap, default) or "shipped_speakers";
+//!     and clamp = th + 0.5 dB (C3);
+//! (d) writes th, clamp Min/Max and the delays (from the generation's
+//!     delays.json only; the venue's delay_ms is ignored);
+//! (e) reads every written value back (th and clamp within 0.01 dB, a delay
+//!     within one sample) before the venue gains (f).
+//! This module is pure: main.rs does the pw-dump reads and the writes.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use crate::limiter_guard::{LimiterRecord, SPEAKER_SLOTS, TH_TOLERANCE_DB};
+
+/// The backstop clamp sits 0.5 dB above the limiter threshold (r2 §4 C3).
+pub const CLAMP_ABOVE_TH_DB: f64 = 0.5;
+/// The builtin delay's max-delay in the conf (seconds, r2 §4 C5).
+pub const MAX_DELAY_S: f64 = 0.05;
+/// One sample at 48 kHz: the delay read-back tolerance (C5).
+pub const DELAY_TOLERANCE_S: f64 = 1.0 / 48_000.0;
+pub const CONVOLVER: &str = "pi4audio-convolver";
+pub const CONVOLVER_OUT: &str = "pi4audio-convolver-out";
+
+/// Speaker node -> its limiter instance (the conf's chains).
+pub const NODES: [(&str, &str); 4] = [
+    ("left_hp", "limiter_mains"),
+    ("right_hp", "limiter_mains"),
+    ("sub1_lp", "limiter_sub1"),
+    ("sub2_lp", "limiter_sub2"),
+];
+
+fn lin(db: f64) -> f64 {
+    10f64.powf(db / 20.0)
+}
+
+fn db(x: f64) -> f64 {
+    20.0 * x.log10()
+}
+
+fn slot_of(node: &str) -> String {
+    format!("combined_{}.wav", node)
+}
+
+/// (a) at most one filter chain.
+pub fn check_one_chain(convolvers: usize, outs: usize) -> Result<(), String> {
+    if convolvers > 1 || outs > 1 {
+        return Err(format!(
+            "two filter chains: {} x {}, {} x {} (a second filter-chain conf is loaded)",
+            convolvers, CONVOLVER, outs, CONVOLVER_OUT));
+    }
+    Ok(())
+}
+
+/// The loaded generation's records.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Generation {
+    pub name: String,
+    /// The limiter record that applies (the generation's limiter.json, or
+    /// for the unmodified seed set the shipped speakers' own ceilings).
+    pub record: LimiterRecord,
+    /// node -> delay (s), from delays.json (0 for the seed fallback).
+    pub delays: BTreeMap<String, f64>,
+    /// "limiter.json" or "shipped seed".
+    pub source: &'static str,
+}
+
+fn sums_of(gen_dir: &Path, gen: &str) -> Result<BTreeMap<String, String>, String> {
+    let text = std::fs::read_to_string(gen_dir.join("SHA256SUMS"))
+        .map_err(|e| format!("filters: {}/SHA256SUMS: {}", gen, e))?;
+    Ok(text
+        .lines()
+        .filter_map(|l| l.split_once("  ").map(|(h, n)| (n.trim().to_string(), h.trim().to_string())))
+        .collect())
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let data = std::fs::read(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    Ok(Sha256::digest(&data).iter().map(|b| format!("{:02x}", b)).collect())
+}
+
+/// A record file of the generation, verified against its SHA256SUMS.
+fn verified_text(gen_dir: &Path, gen: &str, sums: &BTreeMap<String, String>, name: &str)
+    -> Result<Option<String>, String>
+{
+    let path = gen_dir.join(name);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let want = sums
+        .get(name)
+        .ok_or_else(|| format!("filters: {}/{} is not in SHA256SUMS", gen, name))?;
+    if &sha256_file(&path)? != want {
+        return Err(format!("loaded filters do not match their checksums: {}/{}", gen, name));
+    }
+    std::fs::read_to_string(&path).map(Some).map_err(|e| format!("{}/{}: {}", gen, name, e))
+}
+
+/// Parse delays.json ({node: seconds}); C5: finite, >= 0, <= max-delay.
+pub fn parse_delays(text: &str) -> Result<BTreeMap<String, f64>, String> {
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("delays.json: {}", e))?;
+    let obj = v.as_object().ok_or_else(|| "delays.json: not an object".to_string())?;
+    let mut out = BTreeMap::new();
+    for (node, d) in obj {
+        if !NODES.iter().any(|(n, _)| n == node) {
+            return Err(format!("delays.json: unknown channel {}", node));
+        }
+        let d = d.as_f64().ok_or_else(|| format!("delays.json: {} is not a number", node))?;
+        if !d.is_finite() || d < 0.0 || d > MAX_DELAY_S {
+            return Err(format!("delays.json: {} = {} s (allowed 0..{} s)", node, d, MAX_DELAY_S));
+        }
+        out.insert(node.clone(), d);
+    }
+    Ok(out)
+}
+
+/// The shipped speakers' own record for the unmodified seed set: th per
+/// instance = the shipped ceiling (mains: the lower of L/R), clamp = th +
+/// 0.5 dB, the shipped FIR facts.
+fn seed_record(shipped: &LimiterRecord) -> Result<LimiterRecord, String> {
+    let mut rec = shipped.clone();
+    let mut th: BTreeMap<&str, f64> = BTreeMap::new();
+    for (node, inst) in NODES {
+        let c = shipped
+            .caps
+            .get(node)
+            .ok_or_else(|| format!("the shipped limiter record has no caps for {}", node))?;
+        let e = th.entry(inst).or_insert(f64::INFINITY);
+        *e = e.min(c.shipped_ceiling);
+    }
+    for (inst, t) in &th {
+        rec.instances
+            .get_mut(*inst)
+            .ok_or_else(|| format!("the shipped limiter record has no {}", inst))?
+            .insert("th".to_string(), *t);
+    }
+    rec.backstop = NODES
+        .iter()
+        .map(|(node, inst)| (format!("clamp_{}", node), th[inst] * lin(CLAMP_ABOVE_TH_DB)))
+        .collect();
+    Ok(rec)
+}
+
+/// The loaded generation and its records, after G1 (loaded == current, the
+/// speaker WAVs and the record files match SHA256SUMS) and G2 (the record's
+/// FIR shas = this generation's).
+pub fn load_generation(dir: &Path, loaded_marker: &Path, shipped: &LimiterRecord)
+    -> Result<Generation, String>
+{
+    let gen_name = |s: &str| -> Option<String> {
+        let name = s.trim().trim_end_matches('/').rsplit('/').next()?.to_string();
+        let d = name.strip_prefix('g')?;
+        (!d.is_empty() && d.chars().all(|c| c.is_ascii_digit()) && !d.starts_with('0')).then_some(name)
+    };
+    let loaded = std::fs::read_to_string(loaded_marker)
+        .ok()
+        .and_then(|s| gen_name(&s))
+        .ok_or_else(|| "filters: the generation PipeWire loaded is unknown (restart needed)".to_string())?;
+    let current = std::fs::read_link(dir.join("current"))
+        .ok()
+        .and_then(|p| gen_name(&p.to_string_lossy()))
+        .ok_or_else(|| "filters: no current coefficient generation".to_string())?;
+    if current != loaded {
+        return Err(format!("filters changed, restart needed (loaded {}, current {})", loaded, current));
+    }
+    let gen_dir: PathBuf = dir.join(&loaded);
+    let sums = sums_of(&gen_dir, &loaded)?;
+    let mut wav_shas = BTreeMap::new();
+    for slot in SPEAKER_SLOTS {
+        let want = sums
+            .get(slot)
+            .ok_or_else(|| format!("filters: {}/SHA256SUMS lacks {}", loaded, slot))?;
+        let got = sha256_file(&gen_dir.join(slot))?;
+        if &got != want {
+            return Err(format!("loaded filters do not match their checksums: {}/{}", loaded, slot));
+        }
+        wav_shas.insert(slot.to_string(), got);
+    }
+    match verified_text(&gen_dir, &loaded, &sums, "limiter.json")? {
+        Some(text) => {
+            let record = LimiterRecord::parse(&text)
+                .map_err(|e| format!("{}/limiter.json: {}", loaded, e))?;
+            for slot in SPEAKER_SLOTS {
+                if record.fir_sha256.get(slot) != wav_shas.get(slot) {
+                    return Err(format!(
+                        "the limiter record is not this generation's: {}/limiter.json {} (republish)",
+                        loaded, slot));
+                }
+            }
+            let delays = match verified_text(&gen_dir, &loaded, &sums, "delays.json")? {
+                Some(t) => parse_delays(&t).map_err(|e| format!("{}/{}", loaded, e))?,
+                None => return Err(format!("filters: {}/delays.json missing (republish)", loaded)),
+            };
+            Ok(Generation { name: loaded, record, delays, source: "limiter.json" })
+        }
+        None => {
+            // A generation without its own record (the seed, or one
+            // published before F-348): only the unmodified shipped set.
+            let seed = SPEAKER_SLOTS
+                .iter()
+                .all(|s| shipped.fir_sha256.get(*s) == wav_shas.get(*s));
+            if !seed {
+                return Err(format!(
+                    "filters: {} has no limiter record (publish the filters again)", loaded));
+            }
+            Ok(Generation {
+                name: loaded,
+                record: seed_record(shipped)?,
+                delays: NODES.iter().map(|(n, _)| (n.to_string(), 0.0)).collect(),
+                source: "shipped seed",
+            })
+        }
+    }
+}
+
+/// The f_max rule (G2, Arch d5131c54): every speaker channel's f_max in the
+/// generation's meta.json <= the f_max its record's th was computed from.
+pub fn check_f_max(gen_dir: &Path, gen: &Generation) -> Result<(), String> {
+    const SLACK_HZ: f64 = 0.5;
+    let meta: serde_json::Value = std::fs::read_to_string(gen_dir.join("meta.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .ok_or_else(|| format!("filters: {}/meta.json unreadable", gen.name))?;
+    for slot in SPEAKER_SLOTS {
+        let built = gen.record.f_max_hz.get(slot).copied().flatten();
+        let loaded = match meta.get("f_max_hz").and_then(|m| m.get(slot)) {
+            None => return Err(format!(
+                "these filters need a limiter update (rebuild): {}/{} has no f_max", gen.name, slot)),
+            Some(v) => v.as_f64(),
+        };
+        let ok = match (loaded, built) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(l), Some(b)) => l <= b + SLACK_HZ,
+        };
+        if !ok {
+            return Err(format!(
+                "these filters need a limiter update (rebuild): {} f_max {:?} Hz > built {:?} Hz",
+                slot, loaded, built));
+        }
+    }
+    Ok(())
+}
+
+/// (b) the pinned limiter settings of the SHIPPED record (every control but
+/// th) on the running convolver; a limiter without th = missing.
+pub fn check_pinned(shipped: &LimiterRecord, params: &BTreeMap<String, f64>) -> Result<(), String> {
+    const TOL: f64 = 1e-6;
+    for (inst, ctl) in &shipped.instances {
+        if !params.contains_key(&format!("{}:th", inst)) {
+            return Err(format!("limiter missing: {} (not in the running convolver)", inst));
+        }
+        for (k, want) in ctl {
+            if k == "th" {
+                continue;
+            }
+            match params.get(&format!("{}:{}", inst, k)) {
+                Some(v) if (v - want).abs() <= TOL => {}
+                Some(v) => return Err(format!("limiter mismatch: {} {} {} vs record {}", inst, k, v, want)),
+                None => return Err(format!("limiter mismatch: {} {} not readable", inst, k)),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The cap for one node from the shipped record's selector.
+pub fn cap_for(shipped: &LimiterRecord, node: &str) -> Result<f64, String> {
+    let c = shipped
+        .caps
+        .get(node)
+        .ok_or_else(|| format!("the shipped limiter record has no cap for {}", node))?;
+    match shipped.cap_source.as_deref() {
+        Some("amp_chain") => Ok(c.amp_clip_cap),
+        Some("shipped_speakers") => Ok(c.shipped_ceiling),
+        other => Err(format!("the shipped limiter record's cap_source {:?} is not amp_chain or shipped_speakers", other)),
+    }
+}
+
+/// One value GM writes at open_gate and reads back.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Write {
+    pub key: String,
+    pub value: f64,
+    pub kind: WriteKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WriteKind {
+    /// within 0.01 dB
+    Level,
+    /// within one sample
+    Delay,
+}
+
+/// (c) the cap and (d) the writes: th per instance, clamp Min/Max per node,
+/// a delay per node (only if the running conf has the delay nodes; else
+/// every delay must be 0).
+pub fn plan_writes(shipped: &LimiterRecord, gen: &Generation, params: &BTreeMap<String, f64>)
+    -> Result<Vec<Write>, String>
+{
+    let tol = lin(TH_TOLERANCE_DB);
+    let mut writes = Vec::new();
+    let mut done_inst: Vec<&str> = Vec::new();
+    for (node, inst) in NODES {
+        let th = *gen
+            .record
+            .instances
+            .get(inst)
+            .and_then(|c| c.get("th"))
+            .ok_or_else(|| format!("{}: the limiter record has no {} th", gen.name, inst))?;
+        let clamp = *gen
+            .record
+            .backstop
+            .get(&format!("clamp_{}", node))
+            .ok_or_else(|| format!("{}: the limiter record has no clamp_{}", gen.name, node))?;
+        if !(th > 0.0) || !(clamp > 0.0) {
+            return Err(format!("{}: {} th {} / clamp {} not positive", gen.name, node, th, clamp));
+        }
+        let cap = cap_for(shipped, node)?;
+        if th > cap * tol {
+            return Err(format!(
+                "limiter above the cap: {} th {:.2} dBFS > {:.2} dBFS ({})",
+                node, db(th), db(cap), shipped.cap_source.as_deref().unwrap_or("")));
+        }
+        if (db(clamp) - db(th) - CLAMP_ABOVE_TH_DB).abs() > TH_TOLERANCE_DB {
+            return Err(format!(
+                "limiter mismatch: clamp_{} {:.2} dBFS is not th + {} dB ({:.2} dBFS)",
+                node, db(clamp), CLAMP_ABOVE_TH_DB, db(th) + CLAMP_ABOVE_TH_DB));
+        }
+        if clamp > cap * lin(CLAMP_ABOVE_TH_DB) * tol {
+            return Err(format!("limiter above the cap: clamp_{} {:.2} dBFS", node, db(clamp)));
+        }
+        if !done_inst.contains(&inst) {
+            writes.push(Write { key: format!("{}:th", inst), value: th, kind: WriteKind::Level });
+            done_inst.push(inst);
+        }
+        writes.push(Write { key: format!("clamp_{}:Min", node), value: -clamp, kind: WriteKind::Level });
+        writes.push(Write { key: format!("clamp_{}:Max", node), value: clamp, kind: WriteKind::Level });
+        let d = gen.delays.get(node).copied().unwrap_or(0.0);
+        let key = format!("delay_{}:Delay (s)", node);
+        if params.contains_key(&key) {
+            writes.push(Write { key, value: d, kind: WriteKind::Delay });
+        } else if d != 0.0 {
+            return Err(format!("{}: delay {} s for {} needs the delay nodes (not in the running conf)",
+                gen.name, d, node));
+        }
+    }
+    Ok(writes)
+}
+
+/// (e) every write read back: levels within 0.01 dB (Min by magnitude),
+/// delays within one sample. The first difference is the reason.
+pub fn check_readback(writes: &[Write], params: &BTreeMap<String, f64>) -> Result<(), String> {
+    for w in writes {
+        let got = *params
+            .get(&w.key)
+            .ok_or_else(|| format!("read-back: {} not readable", w.key))?;
+        let ok = match w.kind {
+            WriteKind::Level => {
+                got.signum() == w.value.signum() && (db(got.abs()) - db(w.value.abs())).abs() <= TH_TOLERANCE_DB
+            }
+            WriteKind::Delay => (got - w.value).abs() <= DELAY_TOLERANCE_S,
+        };
+        if !ok {
+            return Err(format!("read-back: {} = {} (wrote {})", w.key, got, w.value));
+        }
+    }
+    Ok(())
+}
+
+/// The per-channel facts the web UI indicators use (the backstop-hit
+/// threshold follows the RUNNING clamps after open_gate).
+pub fn active_channels(gen: &Generation) -> BTreeMap<String, f64> {
+    NODES
+        .iter()
+        .filter_map(|(node, _)| gen.record.backstop.get(&format!("clamp_{}", node)).map(|c| (node.to_string(), *c)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHIPPED: &str = include_str!("../tests/fixtures/limiter-record.json");
+
+    fn shipped() -> LimiterRecord {
+        LimiterRecord::parse(SHIPPED).unwrap()
+    }
+
+    fn with_source(src: &str) -> LimiterRecord {
+        let mut r = shipped();
+        r.cap_source = Some(src.to_string());
+        r
+    }
+
+    /// A generation whose record is the shipped speakers' (the seed).
+    fn seed_gen() -> Generation {
+        Generation {
+            name: "g1".into(),
+            record: seed_record(&shipped()).unwrap(),
+            delays: NODES.iter().map(|(n, _)| (n.to_string(), 0.0)).collect(),
+            source: "shipped seed",
+        }
+    }
+
+    /// A generation with the sub th set to `sub_db` (and its clamps).
+    fn gen_with_sub(sub_db: f64) -> Generation {
+        let mut g = seed_gen();
+        for (node, inst) in [("sub1_lp", "limiter_sub1"), ("sub2_lp", "limiter_sub2")] {
+            g.record.instances.get_mut(inst).unwrap().insert("th".into(), lin(sub_db));
+            g.record.backstop.insert(format!("clamp_{}", node), lin(sub_db + CLAMP_ABOVE_TH_DB));
+        }
+        g
+    }
+
+    fn running(with_delays: bool) -> BTreeMap<String, f64> {
+        let mut p = BTreeMap::new();
+        for (inst, ctl) in &shipped().instances {
+            for (k, v) in ctl {
+                p.insert(format!("{}:{}", inst, k), *v);
+            }
+        }
+        if with_delays {
+            for (n, _) in NODES {
+                p.insert(format!("delay_{}:Delay (s)", n), 0.0);
+            }
+        }
+        p
+    }
+
+    #[test]
+    fn a_two_chains_refused() {
+        assert_eq!(check_one_chain(1, 1), Ok(()));
+        assert!(check_one_chain(2, 1).unwrap_err().starts_with("two filter chains"));
+        assert!(check_one_chain(1, 2).is_err());
+    }
+
+    #[test]
+    fn seed_record_is_the_shipped_speakers() {
+        let g = seed_gen();
+        let th = |i: &str| db(g.record.instances[i]["th"]);
+        assert!((th("limiter_mains") + 33.85).abs() < 0.01);
+        assert!((th("limiter_sub1") + 14.82).abs() < 0.01);
+        assert!((db(g.record.backstop["clamp_sub2_lp"]) - th("limiter_sub2") - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn b_pinned_from_the_shipped_record() {
+        let s = shipped();
+        let mut p = running(false);
+        assert_eq!(check_pinned(&s, &p), Ok(()));
+        p.insert("limiter_sub1:enabled".into(), 0.0);
+        assert_eq!(check_pinned(&s, &p).unwrap_err(), "limiter mismatch: limiter_sub1 enabled 0 vs record 1");
+        let mut p = running(false);
+        p.remove("limiter_mains:th");
+        assert!(check_pinned(&s, &p).unwrap_err().starts_with("limiter missing: limiter_mains"));
+        // A running th other than the boot th is fine here: (e) checks it.
+        let mut p = running(false);
+        p.insert("limiter_sub1:th".into(), 0.5);
+        assert_eq!(check_pinned(&s, &p), Ok(()));
+    }
+
+    #[test]
+    fn c_the_shipped_profile_passes_both_cap_sources() {
+        for src in ["amp_chain", "shipped_speakers"] {
+            let w = plan_writes(&with_source(src), &seed_gen(), &running(false)).unwrap();
+            assert_eq!(w.len(), 3 + 8, "{}: {:?}", src, w);
+        }
+    }
+
+    #[test]
+    fn c_above_the_amp_cap_refused() {
+        let e = plan_writes(&with_source("amp_chain"), &gen_with_sub(-14.0), &running(false)).unwrap_err();
+        assert!(e.starts_with("limiter above the cap: sub1_lp"), "{}", e);
+    }
+
+    #[test]
+    fn c_louder_than_today_but_within_the_amp_cap() {
+        // Mains raised from -33.85 to -25 dBFS: below the mains amp cap
+        // (-17.8 dBFS), above today's speakers.
+        let mut g = seed_gen();
+        g.record.instances.get_mut("limiter_mains").unwrap().insert("th".into(), lin(-25.0));
+        for n in ["left_hp", "right_hp"] {
+            g.record.backstop.insert(format!("clamp_{}", n), lin(-24.5));
+        }
+        assert!(plan_writes(&with_source("amp_chain"), &g, &running(false)).is_ok());
+        let e = plan_writes(&with_source("shipped_speakers"), &g, &running(false)).unwrap_err();
+        assert!(e.starts_with("limiter above the cap: left_hp"), "{}", e);
+    }
+
+    #[test]
+    fn c_clamp_not_th_plus_half_db_refused() {
+        let mut g = seed_gen();
+        g.record.backstop.insert("clamp_left_hp".into(), g.record.instances["limiter_mains"]["th"] * lin(1.0));
+        let e = plan_writes(&shipped(), &g, &running(false)).unwrap_err();
+        assert!(e.starts_with("limiter mismatch: clamp_left_hp"), "{}", e);
+    }
+
+    #[test]
+    fn c_bad_cap_source_refused() {
+        let mut s = shipped();
+        s.cap_source = None;
+        assert!(plan_writes(&s, &seed_gen(), &running(false)).unwrap_err().contains("cap_source"));
+    }
+
+    #[test]
+    fn d_delays_written_only_with_delay_nodes() {
+        let mut g = seed_gen();
+        let w = plan_writes(&shipped(), &g, &running(true)).unwrap();
+        assert_eq!(w.iter().filter(|w| w.kind == WriteKind::Delay).count(), 4);
+        g.delays.insert("sub1_lp".into(), 0.003);
+        let e = plan_writes(&shipped(), &g, &running(false)).unwrap_err();
+        assert!(e.contains("needs the delay nodes"), "{}", e);
+        let w = plan_writes(&shipped(), &g, &running(true)).unwrap();
+        assert!(w.iter().any(|w| w.key == "delay_sub1_lp:Delay (s)" && w.value == 0.003));
+    }
+
+    #[test]
+    fn delays_json_bounds() {
+        assert!(parse_delays(r#"{"sub1_lp": 0.004}"#).is_ok());
+        assert!(parse_delays(r#"{"sub1_lp": -0.001}"#).is_err());
+        assert!(parse_delays(r#"{"sub1_lp": 0.06}"#).unwrap_err().contains("allowed 0..0.05"));
+        assert!(parse_delays(r#"{"sub1_lp": "x"}"#).is_err());
+        assert!(parse_delays(r#"{"hp_l": 0.001}"#).is_err());
+    }
+
+    #[test]
+    fn e_readback_tolerances() {
+        let w = plan_writes(&shipped(), &seed_gen(), &running(true)).unwrap();
+        let mut p: BTreeMap<String, f64> = w.iter().map(|w| (w.key.clone(), w.value)).collect();
+        assert_eq!(check_readback(&w, &p), Ok(()));
+        // th 0.005 dB off: fine; 0.02 dB off: refused.
+        let k = "limiter_sub1:th".to_string();
+        let th = p[&k];
+        p.insert(k.clone(), th * lin(0.005));
+        assert_eq!(check_readback(&w, &p), Ok(()));
+        p.insert(k.clone(), th * lin(0.02));
+        assert!(check_readback(&w, &p).unwrap_err().starts_with("read-back: limiter_sub1:th"));
+        // A delay one sample off is fine, two are not.
+        let mut p: BTreeMap<String, f64> = w.iter().map(|w| (w.key.clone(), w.value)).collect();
+        p.insert("delay_left_hp:Delay (s)".into(), DELAY_TOLERANCE_S);
+        assert_eq!(check_readback(&w, &p), Ok(()));
+        p.insert("delay_left_hp:Delay (s)".into(), 2.5 * DELAY_TOLERANCE_S);
+        assert!(check_readback(&w, &p).is_err());
+        // The clamp Min must be negative.
+        let mut p: BTreeMap<String, f64> = w.iter().map(|w| (w.key.clone(), w.value)).collect();
+        let m = p["clamp_left_hp:Min"];
+        p.insert("clamp_left_hp:Min".into(), -m);
+        assert!(check_readback(&w, &p).is_err());
+    }
+
+    // -- load_generation on a temp store ------------------------------------
+
+    fn store(records: bool, tamper: Option<&str>) -> (PathBuf, PathBuf) {
+        use sha2::{Digest, Sha256};
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let base = std::env::temp_dir().join(format!("gm-open-{}-{}", std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let _ = std::fs::remove_dir_all(&base);
+        let g = base.join("g3");
+        std::fs::create_dir_all(&g).unwrap();
+        let sha = |d: &[u8]| -> String { Sha256::digest(d).iter().map(|b| format!("{:02x}", b)).collect() };
+        let mut sums = String::new();
+        let mut fir = serde_json::Map::new();
+        for (i, s) in SPEAKER_SLOTS.iter().enumerate() {
+            let data = vec![i as u8 + 7; 64];
+            std::fs::write(g.join(s), &data).unwrap();
+            sums.push_str(&format!("{}  {}\n", sha(&data), s));
+            fir.insert(s.to_string(), serde_json::json!(sha(&data)));
+        }
+        if records {
+            let mut rec: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+            rec["fir_sha256"] = serde_json::Value::Object(fir);
+            if tamper == Some("record-shas") {
+                rec["fir_sha256"]["combined_sub1_lp.wav"] = serde_json::json!("0".repeat(64));
+            }
+            let rec = rec.to_string();
+            let delays = r#"{"left_hp": 0.0, "right_hp": 0.0, "sub1_lp": 0.002, "sub2_lp": 0.0}"#;
+            std::fs::write(g.join("limiter.json"), &rec).unwrap();
+            std::fs::write(g.join("delays.json"), delays).unwrap();
+            sums.push_str(&format!("{}  limiter.json\n", sha(rec.as_bytes())));
+            sums.push_str(&format!("{}  delays.json\n", sha(delays.as_bytes())));
+            if tamper == Some("limiter.json") {
+                std::fs::write(g.join("limiter.json"), "{}").unwrap();
+            }
+        }
+        std::fs::write(g.join("SHA256SUMS"), sums).unwrap();
+        std::os::unix::fs::symlink("g3", base.join("current")).unwrap();
+        let marker = base.join("loaded");
+        std::fs::write(&marker, "g3\n").unwrap();
+        (base, marker)
+    }
+
+    #[test]
+    fn b_generation_with_its_own_records() {
+        let (base, marker) = store(true, None);
+        let g = load_generation(&base, &marker, &shipped()).unwrap();
+        assert_eq!(g.source, "limiter.json");
+        assert_eq!(g.delays["sub1_lp"], 0.002);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn b_record_of_another_generation_refused() {
+        let (base, marker) = store(true, Some("record-shas"));
+        let e = load_generation(&base, &marker, &shipped()).unwrap_err();
+        assert!(e.starts_with("the limiter record is not this generation's"), "{}", e);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn b_tampered_record_refused() {
+        let (base, marker) = store(true, Some("limiter.json"));
+        let e = load_generation(&base, &marker, &shipped()).unwrap_err();
+        assert_eq!(e, "loaded filters do not match their checksums: g3/limiter.json");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn b_no_record_and_not_the_seed_refused() {
+        let (base, marker) = store(false, None);
+        let e = load_generation(&base, &marker, &shipped()).unwrap_err();
+        assert!(e.contains("has no limiter record"), "{}", e);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn b_changed_but_not_restarted_refused() {
+        let (base, marker) = store(true, None);
+        std::fs::write(&marker, "g2\n").unwrap();
+        let e = load_generation(&base, &marker, &shipped()).unwrap_err();
+        assert!(e.starts_with("filters changed, restart needed"), "{}", e);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

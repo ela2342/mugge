@@ -34,6 +34,7 @@
 mod gain_integrity;
 mod gate_zero;
 mod limiter_guard;
+mod open_guard;
 mod subproc;
 mod graph;
 mod lifecycle;
@@ -260,6 +261,10 @@ fn run_pipewire(
     let limiter_check: Rc<RefCell<Option<Result<(), String>>>> = Rc::new(RefCell::new(None));
     // F-320 E c2 (AE): the reason GM last closed the gate on its own.
     let close_reason: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    // F-348: an open_gate waiting for its read-back; the generation whose
+    // limits were last applied or checked (the indicators' ceilings).
+    let pending_open: Rc<RefCell<Option<PendingOpen>>> = Rc::new(RefCell::new(None));
+    let limiter_gen: Rc<RefCell<Option<open_guard::Generation>>> = Rc::new(RefCell::new(None));
 
     // US-140: Settlement epoch counters (deterministic reconciler settlement).
     // Both live on the PW main loop thread — Cell<u64> is sufficient (no sync needed).
@@ -364,6 +369,8 @@ fn run_pipewire(
         let gate_zero = gate_zero.clone();
         let limiter_check = limiter_check.clone();
         let close_reason = close_reason.clone();
+        let pending_open = pending_open.clone();
+        let limiter_gen = limiter_gen.clone();
         move |_expirations| {
             // Drain all pending commands.
             while let Ok(cmd) = cmd_rx.try_recv() {
@@ -399,8 +406,13 @@ fn run_pipewire(
                     &gate_zero,
                     &limiter_check,
                     &close_reason,
+                    &pending_open,
+                    &limiter_gen,
                 );
             }
+            // F-348 (e)+(f): a pending open_gate's read-back.
+            poll_pending_open(&pending_open, &reg_handle, &gate_open, &close_reason,
+                              &active_venue, &event_tx, &limiter_check, &limiter_gen);
         }
     });
     _rpc_timer
@@ -457,6 +469,7 @@ fn run_pipewire(
         let coeffs = coeffs.clone();
         let limiter_check = limiter_check.clone();
         let close_reason = close_reason.clone();
+        let limiter_gen = limiter_gen.clone();
         move |_expirations| {
             run_gain_integrity_check(
                 &gain_integrity_state,
@@ -466,7 +479,7 @@ fn run_pipewire(
                 &graph,
                 &gate_open,
                 &gate_zero,
-                (&limiter_record, &coeffs, &limiter_check),
+                (&limiter_record, &coeffs, &limiter_check, &limiter_gen),
                 &close_reason,
             );
         }
@@ -604,6 +617,8 @@ fn dispatch_rpc_command(
     gate_zero: &std::rc::Rc<std::cell::RefCell<gate_zero::GateZero>>,
     limiter_check: &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
     close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    pending_open: &std::rc::Rc<std::cell::RefCell<Option<PendingOpen>>>,
+    limiter_gen: &std::rc::Rc<std::cell::RefCell<Option<open_guard::Generation>>>,
 ) {
     use rpc::{DeviceStatus, GraphEvent, LinkSnapshot, RpcResult};
 
@@ -694,7 +709,11 @@ fn dispatch_rpc_command(
             // US-123 AC #7: populate boot state fields.
             snap.gate_open = is_gate_open;
             snap.gate_state = gate_state_str(&gate_zero.borrow(), is_gate_open).to_string();
-            snap.limiter = limiter_guard::status_json(limiter_record, &limiter_check.borrow());
+            snap.limiter = match (&*limiter_gen.borrow(), limiter_record) {
+                // F-348: the indicators follow the loaded generation's limits.
+                (Some(g), Some(Ok(_))) => limiter_guard::status_json(&Some(Ok(g.record.clone())), &limiter_check.borrow()),
+                _ => limiter_guard::status_json(limiter_record, &limiter_check.borrow()),
+            };
             snap.close_reason = close_reason.borrow().clone();
             snap.venue_loaded = venue.is_some();
             snap.persisted_venue = venue;
@@ -853,67 +872,76 @@ fn dispatch_rpc_command(
                 return;
             }
 
-            // Limiter r4 §4: every recorded limiter present, with the
-            // recorded settings, before any Mult write (fail closed).
-            if limiter_record.is_some() {
-                let verdict = run_pw_dump(PW_DUMP_TIMEOUT_OPEN_GATE)
-                    .and_then(|j| limiter_verdict(limiter_record, coeffs, &j));
-                *limiter_check.borrow_mut() = Some(verdict.clone());
-                if let Err(e) = verdict {
-                    log::warn!("open_gate refused: {}", e);
-                    let _ = reply.send(RpcResult::Error(e));
-                    return;
-                }
+            if pending_open.borrow().is_some() {
+                let _ = reply.send(RpcResult::Error("open_gate already in progress".to_string()));
+                return;
             }
 
             let g = graph.borrow();
-            let convolver = match g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
-                Some(c) => c,
+            // F-348 (a): one filter chain only.
+            let count = |name: &str| g.nodes().filter(|n| n.name == name).count();
+            let chains = open_guard::check_one_chain(count(open_guard::CONVOLVER), count(open_guard::CONVOLVER_OUT));
+            let convolver_id = g.node_by_name(watchdog::CONVOLVER_NODE_NAME).map(|c| c.id);
+            drop(g);
+            if let Err(e) = chains {
+                log::warn!("open_gate refused: {}", e);
+                *limiter_check.borrow_mut() = Some(Err(e.clone()));
+                let _ = reply.send(RpcResult::Error(e));
+                return;
+            }
+            let convolver_id = match convolver_id {
+                Some(id) => id,
                 None => {
-                    let _ = reply.send(RpcResult::Error(
-                        "convolver node not found in graph".to_string(),
-                    ));
+                    let _ = reply.send(RpcResult::Error("convolver node not found in graph".to_string()));
                     return;
                 }
             };
 
-            // D-063: Cosine ramp-up over 30 steps.
-            // Each step applies Mult = target * (1 - cos(pi * step / 30)) / 2.
-            // NOTE: Current implementation applies all 30 steps within a single
-            // PW main loop iteration (instantaneous apply, not a true temporal
-            // ramp). PipeWire coalesces the param updates — only the final value
-            // takes effect in the next graph cycle. A true temporal ramp would
-            // require a per-cycle timer callback. Acceptable for MVP; revisit if
-            // audible clicks are reported on gate open.
-            let steps = 30u32;
-            for step in 1..=steps {
-                let t = std::f64::consts::PI * step as f64 / steps as f64;
-                let ramp = (1.0 - t.cos()) / 2.0;
-                for (param_name, target_mult) in &gains {
-                    let prefixed = format!("{}:Mult", param_name);
-                    let mult = (*target_mult * ramp) as f32;
-                    reg_handle.set_node_param_mult(convolver.id, &prefixed, mult);
+            // F-348 (b) the guard, (c) the cap, (d) the plan; fail closed.
+            let plan = match run_pw_dump(PW_DUMP_TIMEOUT_OPEN_GATE)
+                .and_then(|j| limiter_verdict(limiter_record, coeffs, &j))
+            {
+                Ok(p) => p,
+                Err(e) => {
+                    log::warn!("open_gate refused: {}", e);
+                    *limiter_check.borrow_mut() = Some(Err(e.clone()));
+                    let _ = reply.send(RpcResult::Error(e));
+                    return;
+                }
+            };
+            match plan {
+                // No coefficient store / no record (dev builds): the gains at once.
+                None => {
+                    if limiter_record.is_some() {
+                        *limiter_check.borrow_mut() = Some(Ok(()));
+                    }
+                    write_gains_and_open(reg_handle, convolver_id, &gains, gate_open, close_reason, active_venue, event_tx);
+                    let _ = reply.send(RpcResult::Ok);
+                }
+                // (d) write th, clamps, delays with the gate closed; (e)+(f)
+                // in poll_pending_open once the writes are applied.
+                Some(plan) => {
+                    for w in &plan.writes {
+                        reg_handle.set_node_param_mult(convolver_id, &w.key, w.value as f32);
+                    }
+                    info!("F-348: {} wrote {} limiter/clamp/delay values; reading back", plan.gen.name, plan.writes.len());
+                    let now = std::time::Instant::now();
+                    *pending_open.borrow_mut() = Some(PendingOpen {
+                        reply,
+                        plan,
+                        gains,
+                        convolver_id,
+                        deadline: now + OPEN_READBACK_DEADLINE,
+                        next_read: now + OPEN_READBACK_EVERY,
+                    });
                 }
             }
-            drop(g);
-
-            *gate_open.borrow_mut() = true;
-            *close_reason.borrow_mut() = None;
-
-            let venue_name = active_venue.borrow().clone().unwrap_or_default();
-            info!(
-                "D-063: Gate opened for '{}' ({} channels, {} ramp steps)",
-                venue_name, gains.len(), steps
-            );
-
-            let _ = event_tx.send(GraphEvent::GateOpened {
-                venue: venue_name,
-                channels: gains.len(),
-            });
-            let _ = reply.send(RpcResult::Ok);
         }
 
         rpc::RpcCommand::CloseGate { reply } => {
+            if let Some(p) = pending_open.borrow_mut().take() {
+                let _ = p.reply.send(RpcResult::Error("open_gate cancelled by close_gate".to_string()));
+            }
             let g = graph.borrow();
             let convolver_id = g.node_by_name(watchdog::CONVOLVER_NODE_NAME).map(|c| c.id);
             drop(g);
@@ -1070,17 +1098,126 @@ fn limiter_verdict(
     limiter_record: &Option<Result<limiter_guard::LimiterRecord, String>>,
     coeffs: &Option<(std::path::PathBuf, std::path::PathBuf)>,
     pw_dump_json: &str,
-) -> Result<(), String> {
-    let rec = match limiter_record {
-        None => return Ok(()),
+) -> Result<Option<OpenPlan>, String> {
+    let shipped = match limiter_record {
+        None => return Ok(None),
         Some(r) => r.as_ref().map_err(|e| format!("limiter record unreadable: {}", e))?,
     };
-    let params = limiter_guard::parse_pw_dump_params(pw_dump_json)?;
-    limiter_guard::check(rec, &params)?;
-    match coeffs {
-        Some((dir, marker)) => limiter_guard::check_filters(rec, dir, marker),
-        None => Ok(()),
+    let params: std::collections::BTreeMap<String, f64> =
+        limiter_guard::parse_pw_dump_params(pw_dump_json)?.into_iter().collect();
+    // F-348 (b): the shipped record's pinned settings; th is checked at (e).
+    open_guard::check_pinned(shipped, &params)?;
+    let (dir, marker) = match coeffs {
+        Some(c) => c,
+        None => return Ok(None),
+    };
+    // (b) G1 + G2 + the f_max rule, (c) the cap, (d) the writes.
+    let gen = open_guard::load_generation(dir, marker, shipped)?;
+    open_guard::check_f_max(&dir.join(&gen.name), &gen)?;
+    let writes = open_guard::plan_writes(shipped, &gen, &params)?;
+    Ok(Some(OpenPlan { gen, writes }))
+}
+
+/// F-348: what open_gate writes and then reads back before the gains.
+#[cfg(feature = "pipewire-backend")]
+#[derive(Debug, Clone)]
+struct OpenPlan {
+    gen: open_guard::Generation,
+    writes: Vec<open_guard::Write>,
+}
+
+/// F-348 (e): an open_gate waiting for its read-back (one PW loop turn at
+/// least, so the writes are applied; the RPC reply is sent from the RPC
+/// timer when the read-back is done).
+#[cfg(feature = "pipewire-backend")]
+struct PendingOpen {
+    reply: std::sync::mpsc::Sender<rpc::RpcResult>,
+    plan: OpenPlan,
+    gains: Vec<(String, f64)>,
+    convolver_id: u32,
+    deadline: std::time::Instant,
+    next_read: std::time::Instant,
+}
+
+#[cfg(feature = "pipewire-backend")]
+const OPEN_READBACK_DEADLINE: std::time::Duration = std::time::Duration::from_secs(3);
+#[cfg(feature = "pipewire-backend")]
+const OPEN_READBACK_EVERY: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// D-063 gains for the 8 known channels + the gate state + the event.
+#[cfg(feature = "pipewire-backend")]
+fn write_gains_and_open(
+    reg_handle: &registry::RegistryHandle,
+    convolver_id: u32,
+    gains: &[(String, f64)],
+    gate_open: &std::rc::Rc<std::cell::RefCell<bool>>,
+    close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    active_venue: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    event_tx: &std::sync::mpsc::Sender<rpc::GraphEvent>,
+) {
+    // D-063: Cosine ramp-up over 30 steps, applied within one PW loop
+    // iteration (PipeWire coalesces them: effectively a step to the target).
+    let steps = 30u32;
+    for step in 1..=steps {
+        let t = std::f64::consts::PI * step as f64 / steps as f64;
+        let ramp = (1.0 - t.cos()) / 2.0;
+        for (param_name, target_mult) in gains {
+            let prefixed = format!("{}:Mult", param_name);
+            reg_handle.set_node_param_mult(convolver_id, &prefixed, (*target_mult * ramp) as f32);
+        }
     }
+    *gate_open.borrow_mut() = true;
+    *close_reason.borrow_mut() = None;
+    let venue_name = active_venue.borrow().clone().unwrap_or_default();
+    info!("D-063: Gate opened for '{}' ({} channels, {} ramp steps)", venue_name, gains.len(), steps);
+    let _ = event_tx.send(rpc::GraphEvent::GateOpened { venue: venue_name, channels: gains.len() });
+}
+
+/// F-348 (e)+(f): read the open_gate writes back; on success the venue gains.
+#[cfg(feature = "pipewire-backend")]
+#[allow(clippy::too_many_arguments)]
+fn poll_pending_open(
+    pending: &std::rc::Rc<std::cell::RefCell<Option<PendingOpen>>>,
+    reg_handle: &registry::RegistryHandle,
+    gate_open: &std::rc::Rc<std::cell::RefCell<bool>>,
+    close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    active_venue: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    event_tx: &std::sync::mpsc::Sender<rpc::GraphEvent>,
+    limiter_check: &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
+    limiter_gen: &std::rc::Rc<std::cell::RefCell<Option<open_guard::Generation>>>,
+) {
+    let now = std::time::Instant::now();
+    if pending.borrow().as_ref().map_or(true, |p| now < p.next_read) {
+        return;
+    }
+    let verdict = {
+        let p = pending.borrow();
+        let p = p.as_ref().expect("checked above");
+        run_pw_dump(PW_DUMP_TIMEOUT_OPEN_GATE)
+            .and_then(|j| limiter_guard::parse_pw_dump_params(&j))
+            .and_then(|v| open_guard::check_readback(&p.plan.writes, &v.into_iter().collect()))
+    };
+    let p = match verdict {
+        Err(e) if now < pending.borrow().as_ref().expect("checked above").deadline => {
+            log::debug!("F-348 read-back not yet: {}", e);
+            pending.borrow_mut().as_mut().expect("checked above").next_read = now + OPEN_READBACK_EVERY;
+            return;
+        }
+        Err(e) => {
+            let p = pending.borrow_mut().take().expect("checked above");
+            log::warn!("open_gate refused: {} (th/clamp/delay left as read back; gate closed)", e);
+            *limiter_check.borrow_mut() = Some(Err(e.clone()));
+            let _ = p.reply.send(rpc::RpcResult::Error(e));
+            return;
+        }
+        Ok(()) => pending.borrow_mut().take().expect("checked above"),
+    };
+    info!("F-348: {} limiter/clamp/delay values of {} ({}) read back; opening",
+          p.plan.writes.len(), p.plan.gen.name, p.plan.gen.source);
+    *limiter_check.borrow_mut() = Some(Ok(()));
+    *limiter_gen.borrow_mut() = Some(p.plan.gen.clone());
+    write_gains_and_open(reg_handle, p.convolver_id, &p.gains, gate_open, close_reason, active_venue, event_tx);
+    let _ = p.reply.send(rpc::RpcResult::Ok);
 }
 
 /// F-320 E: the gate-zero tick period. The write and its read-back are one
@@ -1226,6 +1363,7 @@ fn run_gain_integrity_check(
         &Option<Result<limiter_guard::LimiterRecord, String>>,
         &Option<(std::path::PathBuf, std::path::PathBuf)>,
         &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
+        &std::rc::Rc<std::cell::RefCell<Option<open_guard::Generation>>>,
     ),
     close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
 ) {
@@ -1245,9 +1383,17 @@ fn run_gain_integrity_check(
 
     // UX r2 b8717e63 indicators: the limiter guard on the same read, so the
     // web UI shows a missing or mismatched limiter without an Open attempt.
-    let (limiter_record, coeffs, limiter_check) = limiter;
+    let (limiter_record, coeffs, limiter_check, limiter_gen) = limiter;
     if limiter_record.is_some() {
-        *limiter_check.borrow_mut() = Some(limiter_verdict(limiter_record, coeffs, json_str));
+        match limiter_verdict(limiter_record, coeffs, json_str) {
+            Ok(plan) => {
+                *limiter_check.borrow_mut() = Some(Ok(()));
+                if let Some(p) = plan {
+                    *limiter_gen.borrow_mut() = Some(p.gen);
+                }
+            }
+            Err(e) => *limiter_check.borrow_mut() = Some(Err(e)),
+        }
     }
 
     // F-320 E c2: a closed gate (closed at read start and still closed)
@@ -1629,9 +1775,9 @@ mod tests {
         let m = src.find(&meta).unwrap();
         assert!(d > gain_fn, "pw-dump spawn lives in run_pw_dump");
         let callers = count(&["run_pw", "_dump(PW_DUMP_TIMEOUT_"].concat());
-        assert_eq!(callers, 4,
-            "the gain check, the open_gate guard, the gate-zero read-back and zero_every_gain's \
-             discovery (F-348 add-2), each with a timeout");
+        assert_eq!(callers, 5,
+            "the gain check, the open_gate guard, the gate-zero read-back, zero_every_gain's \
+             discovery (F-348 add-2) and the open_gate read-back (F-348 e), each with a timeout");
         assert!(m > q_fn, "pw-metadata spawn lives in set_quantum_for_mode");
     }
 

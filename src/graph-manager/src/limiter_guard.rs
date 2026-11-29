@@ -10,7 +10,10 @@
 //!   (ovs, lk, at, rt, mode, knee, boost, alr, g_in, g_out, dith, and since
 //!   F-607 enabled, extsc, scp, and slink on the stereo mains) differs:
 //!   "limiter mismatch" (S3).
-//! GM never writes `th` (r2 §4). The check runs once per open_gate request,
+//! Since F-348 the open_gate order lives in open_guard.rs: the limiters boot
+//! at the lowest shipped ceiling and GM writes the loaded generation's th,
+//! clamps and delays (replacing r4's "GM never writes th"); this module keeps
+//! the record parser, `status_json` and the r4 checks below. The check runs once per open_gate request,
 //! on the convolver node's Props params (the same `pw-dump` source as the
 //! gain integrity check).
 //!
@@ -42,6 +45,21 @@ pub struct LimiterRecord {
     /// Speaker slot file -> its node, ceiling and limit source (UX r2
     /// b8717e63 indicators: per-channel ceilings, "fail-safe" = 5b).
     pub slots: BTreeMap<String, SlotInfo>,
+    /// `clamp_<node>` -> its level (linear).
+    pub backstop: BTreeMap<String, f64>,
+    /// Speaker slot file -> the sha256 of the FIR the th was computed from.
+    pub fir_sha256: BTreeMap<String, String>,
+    /// F-348 add-3 (the shipped record only): node -> its caps.
+    pub caps: BTreeMap<String, Caps>,
+    /// F-348 add-3: "amp_chain" | "shipped_speakers" (the shipped record only).
+    pub cap_source: Option<String>,
+}
+
+/// F-348 add-3: one speaker channel's caps in the shipped record (linear).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Caps {
+    pub amp_clip_cap: f64,
+    pub shipped_ceiling: f64,
 }
 
 /// One speaker slot of the record (`slots.<file>`).
@@ -109,12 +127,36 @@ impl LimiterRecord {
                 });
             }
         }
+        let mut backstop = BTreeMap::new();
         if let Some(b) = v.get("backstop").and_then(|b| b.as_object()) {
             for s in slot_info.values_mut() {
                 s.backstop = b.get(&format!("clamp_{}", s.node)).and_then(|x| x.as_f64());
             }
+            for (k, x) in b {
+                if let Some(f) = x.as_f64() {
+                    backstop.insert(k.clone(), f);
+                }
+            }
         }
-        Ok(LimiterRecord { profile, instances, f_max_hz, slots: slot_info })
+        let fir_sha256 = v
+            .get("fir_sha256")
+            .and_then(|f| f.as_object())
+            .map(|m| m.iter().filter_map(|(k, x)| x.as_str().map(|s| (k.clone(), s.to_string()))).collect())
+            .unwrap_or_default();
+        let mut caps = BTreeMap::new();
+        if let Some(c) = v.get("caps").and_then(|c| c.as_object()) {
+            for (node, e) in c {
+                let num = |k: &str| e.get(k).and_then(|x| x.as_f64()).filter(|x| *x > 0.0);
+                match (num("amp_clip_cap"), num("shipped_ceiling")) {
+                    (Some(a), Some(b)) => {
+                        caps.insert(node.clone(), Caps { amp_clip_cap: a, shipped_ceiling: b });
+                    }
+                    _ => return Err(format!("limiter record: caps.{} needs positive amp_clip_cap and shipped_ceiling", node)),
+                }
+            }
+        }
+        let cap_source = v.get("cap_source").and_then(|c| c.as_str()).map(|s| s.to_string());
+        Ok(LimiterRecord { profile, instances, f_max_hz, slots: slot_info, backstop, fir_sha256, caps, cap_source })
     }
 
     pub fn load(path: &str) -> Result<Self, String> {
