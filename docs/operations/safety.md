@@ -689,8 +689,7 @@ writes nothing.
 - **The Config tab's Audio Gate indicator** follows the same gate state as
   the banner and the MUTE button: OPEN, CLOSED, UNKNOWN (in red) or MUTING.
   While it reads UNKNOWN or MUTING, its Open/Close buttons keep their last
-  state. Before #93 it changed only after this browser's own Open, Close or
-  venue select.
+  state.
 - **If the mute cannot be confirmed** (gate close failed, or any `gain_*`
   not read back as 0) the request returns 502 (`close_gate_failed` or
   `mute_unverified`), the red MUTE FAILED banner appears, and the button stays
