@@ -42,6 +42,13 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- PI STATE 2026-11-29 evening (v400): the gate CLOSED at 19:12:24Z
+  (16/16 = 0); the connected setup is venue
+  home-lab-chn50p-ultimax-knobs-up / profile
+  2way-200hz-markaudio-ultimax (CHN-50P L / R 7 W, UMII18-22 sub1,
+  McGrey PA4504). The warm series runs; then the combined #95 + #99
+  boot pinned to #99's e113ad7b. D-123: a "fat warning" + a way to
+  adjust for speakers without data (worker-6).
 - SCOPE 2026-11-29 (v399; D-122; supersedes the v397 "FIRST PRIORITY
   F-622" line below): the owner: "forget about any speakers except the
   ones connected right now." Profile and speaker-data work covers ONLY
@@ -4881,6 +4888,54 @@ priority!"
     platform PR) + WS-B; F-614 (CI); the Mixxx upstream handover; the
     owner note with the defaults list. F-622 parked (D-122). The
     amps-on state (header) applies. Others as in v398.
+  - v399 PUSHED (CM): 4a0841d52eab41d51580ec9af145c64edfbd7d8c. v400
+    bases on it and consumes PM addendum 209
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v400-add209-20261129.txt,
+    sha256
+    030a0126cc111a69fbcc817db9c0d3a817249ccb1015267119f163108ef8efb6).
+    Built at MILESTONE: owner decision D-123 + the gate-close Pi
+    result.
+  - D-123 (owner, verbatim via team-lead / the CM): "For speakers
+    without data, I want a fat warning and a way to adjust the
+    settings." Assigned to worker-6 on ws/A-D123-nodata-warning,
+    stacked on #99 e113ad7b; the UX gives texts and placement, the AE
+    the risk line; no pre-build review; Rule 13 at the PR. It folds in
+    the TW's wizard-text note ("install disabled until F-348 fix and
+    US-174d" -> "until US-174d"). Related: F-348 (the fail-safe
+    ceiling), F-622 (parked), D-122.
+  - TEAM-LEAD CONFIRMED (supersedes v399's "PM READING"): F-617,
+    F-618, F-619 and F-620 PARKED under D-122; items (10) and (11)
+    (the PA ones) OFF the owner's "built with defaults" list, kept as
+    recorded facts only. F-622 (parked) AE ruling b6892643: P_rated =
+    AES continuous; wideband-selfbuilt-v1 and sub-custom-15 stay on
+    the -33.85 fail-safe until the drivers are named; lavoce unchanged
+    until the owner confirms the cabinet (today's th unchanged: amp
+    cap -17.8).
+  - PI RESULTS: the gate CLOSED by worker-5 (under 22108530) at
+    19:12:24Z with ONE POST to /api/v1/venue/gate/close (HTTP 200);
+    all 16 gains read 0. CONNECTED-SETUP READ (read-only): venue
+    home-lab-chn50p-ultimax-knobs-up -> profile
+    2way-200hz-markaudio-ultimax; CHN-50P L / R at 7 W; UMII18-22 as
+    sub1; the amp McGrey PA4504 is the ONLY amp listed, with NO field
+    linking it to the venue or profile (a data-model fact; the link
+    would live in the Architect's workflow model, b671a1f4; no new ID
+    unless the Architect / AE call it a gap). The warm series is
+    running.
+  - #99 FINAL HEAD e113ad7b (676b5c4c + docs/f348 0f35d2fe; docs-only
+    over 676b5c4c); limiter record f4da6b78; Pi build 46299665757, CI
+    46299668248; the combined Pi test PINNED to e113ad7b; a later TW
+    docs-only commit (6ebdd44e, U8) needs only the QE's docs-only
+    check. WS-B unit fix 93a77010 (the two CamillaDSP YAMLs restored
+    as test fixtures; the D-040 removal stands), CI 46299670783. F-580
+    RE-OPENED: test_mute_click_closes_gate failed on 3 branches
+    (worker-6: a flake; team-lead asks the Architect whether F-608's
+    3-s overlay fires falsely); the F-614 re-run held.
+  - OPEN TRACKING (v400; supersedes v399's line): the warm series; the
+    combined #95 + #99 boot (e113ad7b); #95 / #99 merges back to back;
+    D-123 (worker-6); F-580 (the Architect's answer); #97 + WS-B;
+    F-614; the Mixxx upstream handover; the owner note with the
+    defaults list. The amps-on state (header) applies. Others as in
+    v399.
 
 ## Reserved IDs
 
@@ -5186,6 +5241,8 @@ Next free (v397; supersedes the line above; F-615 to F-622 and D-121
 filed in this version): F-623, US-185, D-122, T66.
 Next free (v399; supersedes the line above; D-122 filed in this
 version): F-623, US-185, D-123, T66.
+Next free (v400; supersedes the line above; F-623 and D-123 filed in
+this version): F-624, US-185, D-124, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -6522,6 +6579,12 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-580 RE-OPENED (v400):** test_mute_click_closes_gate failed on 3
+  branches after #92's green run (worker-6: a flake). Open question to
+  the Architect (team-lead): does F-608's 3-s "connection lost"
+  overlay fire FALSELY and block the click? The F-614 re-run is held
+  until the answer. Related: F-608, F-614.
 
 - **F-622 PARKED (v399; D-122; supersedes "P1, FIRST PRIORITY" in the
   F-622 entry below):** the owner: "forget about any speakers except
@@ -19891,6 +19954,18 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-623** P3 (D-040 cleanup):
+  src/room-correction/validate_power_budget.py still DEFAULTS to
+  configs/camilladsp/production (pre-D-040); it fails only if someone
+  runs it. Fix: point it at the PipeWire / speaker-identity data or
+  retire it. Dup check: no backlog hit. Related: D-040, F-578, F-621.
+
+- **F-617 / F-618 / F-619 / F-620 / F-622 PARKED (v400; D-122):**
+  profile / data gaps outside the connected setup; kept as items, not
+  worked on. The connected setup is venue
+  home-lab-chn50p-ultimax-knobs-up / profile
+  2way-200hz-markaudio-ultimax.
 
 - **F-615** P3 (UX; a later follow-up, team-lead): the gate
   close-reason line shown in RED instead of amber. Related: F-609,
