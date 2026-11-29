@@ -24,6 +24,11 @@ expectations and GM's gate guard all use its output (r2 section 4).
   sub1), else the lowest of all.
 - Fail-safe (r2 section 4): a speaker with an unparsable value gets the lowest
   computed ceiling, with a finding; no parsable speaker at all = an error.
+- D-123 (owner): a profile speaker entry may set
+  ``limiter_ceiling_override_dbfs``. That slot then uses the override, always
+  clamped to the slot's amp-chain cap (amp_clip_cap), with limit
+  "user-override"; the record notes the requested value and whether it was
+  clamped. Overrides never feed the fail-safe floor of other slots.
 """
 
 from __future__ import annotations
@@ -54,6 +59,23 @@ def role_k_isp_db(kind: str) -> float:
 K_CAL_DB = 1.0
 F_MAX_FLOOR_DB = -60.0
 Z_MIN_FACTOR = 0.8
+OVERRIDE_KEY = "limiter_ceiling_override_dbfs"
+LIMIT_OVERRIDE = "user-override"
+LIMIT_FAILSAFE = "fail-safe"
+
+
+def override_dbfs(spk: dict) -> float | None:
+    """The speaker entry's D-123 ceiling override (dBFS), or None.
+
+    Raises ValueError for a value that is set but not a finite number <= 0
+    (the publish validator then refuses the profile)."""
+    v = (spk or {}).get(OVERRIDE_KEY)
+    if v is None or v == "":
+        return None
+    x = float(v)
+    if not math.isfinite(x) or x > 0:
+        raise ValueError(f"{OVERRIDE_KEY} must be a number <= 0 dBFS, got {v!r}")
+    return x
 
 
 class CeilingError(ValueError):
@@ -152,14 +174,21 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
         if ch in by_ch:
             key, spk = by_ch[ch]
             entry["speaker"] = key
+            entry["identity"] = spk.get("identity")
             ident = identities.get(spk.get("identity")) or {}
+            ov = override_dbfs(spk)
+            if ov is not None:
+                # D-123: the user's ceiling, clamped below to nothing and above
+                # to the slot's own amp-chain cap; computed in the loop below.
+                entry["override_dbfs"] = ov
             try:
                 p = float(ident["max_power_watts"])
                 z = float(ident.get("min_impedance_ohm") or Z_MIN_FACTOR * float(ident["impedance_ohm"]))
                 if p <= 0 or z <= 0:
                     raise ValueError("non-positive")
             except (KeyError, TypeError, ValueError) as exc:
-                findings.append(f"{key}: unparsable power/impedance ({exc}); lowest ceiling used")
+                if "override_dbfs" not in entry:
+                    findings.append(f"{key}: unparsable power/impedance ({exc}); lowest ceiling used")
             else:
                 heat = math.sqrt(p * z)
                 clip = v_amp / _lin(role_k_isp_db(kind))   # = amp_clip_cap x full scale
@@ -168,25 +197,48 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
         out[name] = entry
 
     computed = [e["mult"] for e in out.values() if "mult" in e]
-    if not computed:
+    needs_borrow = [n for n, e in out.items() if "mult" not in e and "override_dbfs" not in e]
+    if not computed and needs_borrow and not any("override_dbfs" in e for e in out.values()):
         raise CeilingError("no speaker with a parsable power/impedance: no ceilings")
-    lowest = min(computed)
+    lowest = min(computed) if computed else None
+    # The data-derived ceilings, taken before any override replaces one: a
+    # slot without a speaker borrows from these, never from an override.
+    data_mult = {n: (e["mult"], e["kind"]) for n, e in out.items() if "mult" in e}
     for name, _, kind, _ in SLOTS:
         e = out[name]
+        own_clip = v_amp / _lin(role_k_isp_db(kind)) / full_scale_v
+        if "override_dbfs" in e:
+            # D-123: a user override replaces the computed ceiling, always
+            # clamped to the slot's amp-chain cap.
+            e["computed_limit"] = e.get("limit")
+            req = _lin(e["override_dbfs"])
+            e["override_clamped"] = req > own_clip
+            e["mult"], e["limit"] = min(req, own_clip), LIMIT_OVERRIDE
+            continue
         if "mult" in e:
             continue
         if e["speaker"] is None:
-            same = [x["mult"] for x in out.values() if x["kind"] == kind and "mult" in x]
-            e["mult"], e["limit"] = (min(same), "same-kind") if same else (lowest, "lowest")
+            same = [m for m, k in data_mult.values() if k == kind]
+            if same:
+                e["mult"], e["limit"] = min(same), "same-kind"
+            elif lowest is not None:
+                e["mult"], e["limit"] = lowest, "lowest"
+            else:
+                floor = shipped_identity_floor(kind, amp, dac, k_cal_db)
+                if floor is None:
+                    raise CeilingError("no speaker with a parsable power/impedance: no ceilings")
+                e["mult"], e["limit"] = floor, LIMIT_FAILSAFE
         else:
             # AE 3e23df06: no power data -> never the amp's limit; at most the
             # most fragile SHIPPED speaker on this amp chain.
             floor = shipped_identity_floor(kind, amp, dac, k_cal_db)
-            e["mult"], e["limit"] = (lowest if floor is None else min(lowest, floor)), "fail-safe"
+            cands = [x for x in (lowest, floor) if x is not None]
+            if not cands:
+                raise CeilingError("no speaker with a parsable power/impedance: no ceilings")
+            e["mult"], e["limit"] = min(cands), LIMIT_FAILSAFE
         # F-348 (AE 39e268c3, mains too): a borrowed ceiling never exceeds the
         # slot's own role amp term (e.g. mains without power data must not get
         # a sub's ceiling, which uses a smaller K_isp): th <= cap by construction.
-        own_clip = v_amp / _lin(role_k_isp_db(kind)) / full_scale_v
         if e["mult"] > own_clip:
             e["mult"] = own_clip
     for e in out.values():
@@ -300,7 +352,8 @@ def record(result: dict, profile_name: str) -> dict:
                       for inst, (plugin, _, _) in INSTANCES.items()},
         "backstop": {f"clamp_{n}": float(_fmt(v)) for n, v in backstop(result).items()},
         "fir_sha256": {n: e["fir_sha256"] for n, e in result["slots"].items()},
-        "slots": {n: {k: e[k] for k in ("node", "speaker", "dbfs", "limit", "k_isp_db", "f_max_hz")}
+        "slots": {n: {**{k: e[k] for k in ("node", "speaker", "dbfs", "limit", "k_isp_db", "f_max_hz")},
+                      **{k: e[k] for k in ("override_dbfs", "override_clamped") if k in e}}
                   for n, e in result["slots"].items()},
     }
 

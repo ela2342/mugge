@@ -268,3 +268,74 @@ def test_no_power_data_floors_at_the_most_fragile_shipped_identity(inputs):
     assert lc.shipped_identity_floor("lowpass", amp, dac) == pytest.approx(lc._lin(-33.85), rel=1e-3)
     # The other slots keep their own ceilings.
     assert r["slots"]["combined_left_hp.wav"]["limit"] == "heat"
+
+
+# ---------------------------------------------------------------------------
+# D-123 (owner): a per-slot ceiling override, always clamped to the amp cap
+# ---------------------------------------------------------------------------
+
+def _with_override(inputs, channel, dbfs):
+    p, i, amp, dac = inputs
+    p = copy.deepcopy(p)
+    for spk in p["speakers"].values():
+        if spk.get("channel") == channel:
+            spk[lc.OVERRIDE_KEY] = dbfs
+    return p, i, amp, dac
+
+
+def test_override_below_the_cap_is_used(inputs):
+    p, i, amp, dac = _with_override(inputs, 0, -20.0)
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    e = r["slots"]["combined_left_hp.wav"]
+    assert e["limit"] == lc.LIMIT_OVERRIDE and e["dbfs"] == -20.0
+    assert e["override_dbfs"] == -20.0 and e["override_clamped"] is False
+    assert e["computed_limit"] == "heat"            # what it replaced
+    # The stereo mains share one limiter: min(L, R) = the unchanged right.
+    assert r["mains_th"] == r["slots"]["combined_right_hp.wav"]["mult"]
+
+
+def test_override_above_the_cap_is_clamped_to_it(inputs):
+    p, i, amp, dac = _with_override(inputs, 2, 0.0)
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    e = r["slots"]["combined_sub1_lp.wav"]
+    assert e["limit"] == lc.LIMIT_OVERRIDE and e["override_clamped"] is True
+    assert e["mult"] == pytest.approx(e["amp_clip_cap"], rel=1e-12)
+    for x in r["slots"].values():                    # never above any cap
+        assert x["mult"] <= x["amp_clip_cap"] * (1 + 1e-12)
+
+
+def test_override_replaces_the_fail_safe_floor(inputs):
+    """A speaker without power data gets the user's ceiling, not the floor."""
+    p, i, amp, dac = _with_override(inputs, 0, -25.0)
+    i = copy.deepcopy(i)
+    left_id = next(s["identity"] for s in p["speakers"].values() if s.get("channel") == 0)
+    i[left_id] = {**i[left_id], "max_power_watts": None}
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    e = r["slots"]["combined_left_hp.wav"]
+    assert e["limit"] == lc.LIMIT_OVERRIDE and e["dbfs"] == -25.0
+    assert not any("sat_left" in f for f in r["findings"])
+
+
+def test_empty_slot_borrows_data_ceilings_not_overrides(inputs):
+    p, i, amp, dac = _with_override(inputs, 2, -20.0)
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    assert r["slots"]["combined_sub1_lp.wav"]["limit"] == lc.LIMIT_OVERRIDE
+    e2 = r["slots"]["combined_sub2_lp.wav"]
+    assert e2["speaker"] is None and e2["limit"] == "same-kind"
+    assert e2["dbfs"] == pytest.approx(-14.87, abs=0.01)   # sub1's data ceiling
+
+
+@pytest.mark.parametrize("bad", [3.0, "loud", float("nan"), float("inf")])
+def test_unusable_override_is_refused(inputs, bad):
+    p, i, amp, dac = _with_override(inputs, 0, bad)
+    with pytest.raises(ValueError):
+        lc.compute_ceilings(p, i, amp, dac, None)
+
+
+def test_record_carries_the_override(inputs):
+    p, i, amp, dac = _with_override(inputs, 1, -22.0)
+    rec = lc.record(lc.compute_ceilings(p, i, amp, dac, None), "x")
+    s = rec["slots"]["combined_right_hp.wav"]
+    assert s["limit"] == lc.LIMIT_OVERRIDE
+    assert s["override_dbfs"] == -22.0 and s["override_clamped"] is False
+    assert "override_dbfs" not in rec["slots"]["combined_left_hp.wav"]
