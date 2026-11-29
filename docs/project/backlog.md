@@ -42,6 +42,12 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- PI STATE 2026-11-29 (v385; supersedes the v384 Pi-state line below):
+  the Pi DEFAULT is 1b (lxfvf6k4: Mixxx 2.5 via pw-jack, q256, 443,
+  the F-549 dropout fix); DEFAULT-1B PASS (worker-5, SHA256SUMS
+  4e389945). main (jygp2316) and #88 stay on the Pi. The patched
+  native Mixxx (F-595 / F-584) is a test generation only; the owner
+  decides the default.
 - PI STATE 2026-11-29 (v384; supersedes the v383 Pi-state line below):
   ROLLED BACK to #88 (9v245cbq) after F-595 (native Mixxx startup
   deadlock, cause confirmed, gig-blocking). Rollback PASSED: Mixxx
@@ -3906,6 +3912,60 @@ priority!"
     (F-587, filters, limiter); F-593 cables; F-594; F-582; the AC13
     restatement at q256 (PO). The amps-on state (header) applies.
     Others as in v383.
+  - v384 PUSHED (CM): 711a7d366d1974ffc61ade73b4b7df48847cec08. v385
+    bases on it and consumes PM addendum 194
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v385-add194-20261129.txt,
+    sha256
+    38351aaeea7db48de9a91301072712a737a59d18909563084c4aa2e9eb56d86a).
+    Built at MILESTONE: the 1b default boot (a Pi result).
+  - F-595 / F-584 PATCH SET APPROVED (worker-6, ws/A-mixxx-f595-patch
+    26f53b02 = 597d8407 + the libsecret change): Architect 459ba8b5,
+    AE co-released; ARM build run 46207654041. Pi acceptance
+    (Architect + AE + QE): 5 cold boots, each with the UI loaded,
+    Mixxx ERR delta 0 over 60 s, GM native dj links, no Mixxx ->
+    USBStreamer, Mixxx not a driver / autoconnect false, 16/16 = 0,
+    gate closed, native PW WITHOUT --developer (args + log); then the
+    F-587 PW-restart acceptance. Not the default without the OWNER.
+  - QE: W-1 (the F-548 fix on deployed main) CLOSED on main boot
+    d5454387 (SUMS de0e2f37). US-183 AC6 is NOT closed alone
+    (supersedes v383's "AC6 MET"): AC7 needs AC1-AC7 on ONE default
+    boot, so AC6 is re-read on the boot that passes the rest. W-2 (the
+    CPU sample) stays OPEN.
+  - ARCHITECT on 1b: the owner's 20:25Z hang on 1b was a USB-level
+    USBStreamer reset that no software fixes (F-587 would not recover
+    it either; only a replug / rebind). CORRECTION: weight F-593
+    (cabling / ESD / grounding at the Pi) OVER F-575 (the 3 A PSU).
+    The 20:38Z no-audio was operator-side. 1b stays the right default
+    over #88; its "dropout fix" = F-549 (GM SCHED_OTHER + ResetOnFork
+    + no periodic pw-dump), plus D-087 IRQ mode, q256 (D-108) and the
+    F-548 web-UI fix.
+  - PI RESULT: DEFAULT-1B PASS (worker-5; SHA256SUMS 4e389945). OPEN
+    OBSERVATION (readings only, no cause; team-lead): the capture
+    bridge's (pcm-bridge-capture) error count rose to 244 during the
+    1b boot, then stayed flat; on #88 the same counter read 2. Not
+    filed: the counter was F-577 (CLOSED in v369 as a start-up burst;
+    the capture-node IRQ consistency kept as a low-priority note under
+    D-087); the F-549 rule "if pcm-bridge-capture alone still rises,
+    it becomes its own item" applies if it climbs after boot.
+  - OWNER MORNING SUMMARY FINAL (team-lead; one screen, decisions on
+    top): live/project-manager/owner-morning-summary-20261129-final.md
+    (sha256
+    100a555d23c6c41e9ee97c7d726453a01ba6137b8439e8a642b1fe4abdd97839).
+    Owner decisions in it: (1) which Mixxx (native patched once
+    tested, or stay on 2.5); (2) the limiter lights (chips only, or
+    chips + Dashboard bars; UX r2 b8717e63); (3) the setup model
+    (Architect b671a1f4: four parts, or A / B; incl. "activate
+    profile"); (4) hardware (cables, 5 A PSU, one strip (Architect) vs
+    separate outlets for the amps (AE)); (5) the Mac disk (VM image,
+    ~/.cache); (6) the smaller ones (F-572 + profile-editing rules,
+    the USB-recovery message, F-573, F-037 passkey, the per-coil idea,
+    the lab-notes rename default).
+  - OPEN TRACKING (v385; supersedes v384's line): the owner's morning
+    decisions (1)-(6); the patched-Mixxx test generation (5 cold boots
+    + F-587); the next WS-A PR (F-587, filters, limiter); US-183 AC6 /
+    AC7 re-read; W-2; F-593 cables; F-594; F-582; the AC13 restatement
+    at q256 (PO). The amps-on state (header) applies. Others as in
+    v384.
 
 ## Reserved IDs
 
