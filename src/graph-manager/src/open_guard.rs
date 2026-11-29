@@ -452,7 +452,7 @@ mod tests {
         let g = seed_gen();
         let th = |i: &str| db(g.record.instances[i]["th"]);
         assert!((th("limiter_mains") + 33.85).abs() < 0.01);
-        assert!((th("limiter_sub1") + 14.82).abs() < 0.01);
+        assert!((th("limiter_sub1") + 14.873).abs() < 0.005);   // role K_isp (AE 39e268c3)
         assert!((db(g.record.backstop["clamp_sub2_lp"]) - th("limiter_sub2") - 0.5).abs() < 1e-9);
     }
 

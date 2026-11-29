@@ -426,7 +426,7 @@ mod tests {
         assert_eq!(v["checked"], false);
         assert_eq!(v["failsafe"], false);
         assert_eq!(v["channels"]["left_hp"]["dbfs"], -33.85);
-        assert_eq!(v["channels"]["sub1_lp"]["dbfs"], -14.82);
+        assert_eq!(v["channels"]["sub1_lp"]["dbfs"], -14.87);
         assert_eq!(v["channels"]["sub2_lp"]["limit"], "same-kind");
         assert_eq!(v["channels"]["right_hp"]["backstop"], 0.0215061);
         let v = status_json(&rec, &Some(Err("limiter missing: limiter_sub1 (x)".into())));

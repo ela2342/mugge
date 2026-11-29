@@ -12,8 +12,10 @@ expectations and GM's gate guard all use its output (r2 section 4).
 - V_amp_max = sqrt(max_output_power_watts x nominal_impedance_ohm) of the amp;
   G_amp = its voltage_gain (knobs fully up, A35); V_dac_fs = the DAC's
   output_level_0dbfs_vrms.
-- K_isp: the intersample term of the channel, 1/cos(pi x f_max / fs), capped at
-  +3 dB, where f_max = the highest frequency the channel's FIR passes above
+- K_isp: the intersample term, 1/cos(pi x f_max / fs), capped at +3 dB. Since
+  F-348 (AE 39e268c3) the amp term uses the ROLE's worst case (mains: the cap;
+  subs: f_max = SUB_ROLE_F_MAX_HZ), not the FIR's own f_max. The FIR's f_max
+  (recorded per slot for GM's f_max rule) is the highest frequency it passes above
   -60 dB. Without a FIR the cap applies (Q1: only when the boot venue names no
   committed set). It applies to the amp-clip limit only, not to the heat limit.
 - K_cal: a separate named margin for the unmeasured amp gain, 1.0 dB (A35).
@@ -39,11 +41,16 @@ SLOTS = (
 RATE = 48000
 NFFT = 65536
 K_ISP_CAP_DB = 3.0
-# F-348 (AE K_isp rule): the sub role's maximum f_max for amp_clip_cap. 1122.1 Hz
-# = the shipped sub1 FIR's f_max, so the shipped subs (amp-clip limited at
-# exactly this f_max) stay within the cap; a higher value would refuse them
-# (worker-10 fact to the AE, 2026-11-29). PENDING the AE's final number.
-SUB_ROLE_F_MAX_HZ = 1122.1
+# F-348 (AE 2e316366 + addendum 39e268c3): the sub role's maximum f_max. The
+# amp term of EVERY ceiling uses the ROLE's worst-case K_isp (mains: the 3 dB
+# cap; subs: K_isp at this f_max), the same as amp_clip_cap, never the FIR's
+# own f_max; the publish validator refuses a sub-slot FIR above it.
+SUB_ROLE_F_MAX_HZ = 2000.0
+
+
+def role_k_isp_db(kind: str) -> float:
+    """The role's worst-case K_isp (dB): highpass = mains, lowpass = subs."""
+    return K_ISP_CAP_DB if kind == "highpass" else k_isp_db(SUB_ROLE_F_MAX_HZ)
 K_CAL_DB = 1.0
 F_MAX_FLOOR_DB = -60.0
 Z_MIN_FACTOR = 0.8
@@ -112,7 +119,7 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
         f_max = fir_f_max(fir) if fir else None
         entry["fir_sha256"] = _sha256(fir) if fir else None
         entry["f_max_hz"] = None if f_max is None else round(f_max, 1)
-        entry["k_isp_db"] = round(k_isp_db(f_max if fir else None), 3)
+        entry["k_isp_db"] = round(role_k_isp_db(kind), 3)
         if ch in by_ch:
             key, spk = by_ch[ch]
             entry["speaker"] = key
@@ -126,7 +133,7 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
                 findings.append(f"{key}: unparsable power/impedance ({exc}); lowest ceiling used")
             else:
                 heat = math.sqrt(p * z)
-                clip = v_amp / _lin(entry["k_isp_db"])
+                clip = v_amp / _lin(role_k_isp_db(kind))   # = amp_clip_cap x full scale
                 entry["limit"] = "heat" if heat <= clip else "amp"
                 entry["mult"] = min(heat, clip) / full_scale_v
         out[name] = entry
@@ -151,7 +158,7 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
     # any speaker: V_amp_max / K_isp(role) / (V_dac x G_amp x K_cal). K_isp
     # is the ROLE's worst case fixed here, never the generation's f_max (AE).
     for name, _, kind, _ in SLOTS:
-        k = K_ISP_CAP_DB if kind == "highpass" else k_isp_db(SUB_ROLE_F_MAX_HZ)
+        k = role_k_isp_db(kind)
         out[name]["amp_clip_cap"] = v_amp / _lin(k) / full_scale_v
         out[name]["amp_clip_k_isp_db"] = round(k, 3)
     return {"slots": out, "mains_th": mains_th, "k_cal_db": k_cal_db,

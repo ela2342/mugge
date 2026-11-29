@@ -88,6 +88,23 @@ class TestValidator:
         assert not ok
         assert name in cs.refusal_text(findings)
 
+    def test_sub_filter_above_the_role_f_max_fails_s5(self, slots, tmp_path):
+        """F-348 (AE 2e316366): a sub FIR passing anything above 2 kHz (> -60
+        dB) is refused, even when S1-S3 pass; the reviewed sub passes."""
+        data, _ = sf.read(str(REVIEWED / "combined_sub1_lp.wav"), dtype="float64")
+        leak = data.copy()
+        leak[1] += 10 ** (-50 / 20)     # a flat -50 dB floor up to 24 kHz
+        p = tmp_path / "leaky_sub.wav"
+        write_wav(p, leak.astype("float32"))
+        files = reviewed_files()
+        files["combined_sub1_lp.wav"] = str(p)
+        ok, findings = cs.validate_set(files, slots)
+        s5 = [f for f in findings if f["check"] == "S5"]
+        assert not ok and s5 and not s5[0]["pass"], findings
+        assert all(f["pass"] for f in findings if f["check"] in ("S1", "S2", "S3"))
+        ok, findings = cs.validate_set(reviewed_files(), slots)
+        assert [f["pass"] for f in findings if f["check"] == "S5"] == [True]
+
     def test_hp_file_on_sub_slot_fails(self, slots):
         files = reviewed_files()
         files["combined_sub1_lp.wav"] = str(REVIEWED / "combined_left_hp.wav")
@@ -442,6 +459,16 @@ class TestRecordsF348:
         else:
             with pytest.raises(cs.StoreError):
                 cs.delays_from_profile(prof)
+
+    @pytest.mark.parametrize("source", ["amp_chain", "shipped_speakers"])
+    def test_shipped_record_passes_its_own_cap(self, source):
+        """AE 39e268c3: the shipped speakers' th <= the selected cap under
+        BOTH cap sources (the same role K_isp in both terms)."""
+        import json
+        rec = json.loads((REPO / "configs/pipewire/limiter-record.json").read_text())
+        key = {"amp_chain": "amp_clip_cap", "shipped_speakers": "shipped_ceiling"}[source]
+        for node, c in rec["caps"].items():
+            assert c["shipped_ceiling"] <= c[key], (source, node, c)
 
     def test_generation_with_one_record_file_is_damaged(self, store):
         gen = cs.publish(full_set(), {}, records={"limiter.json": b"{}", "delays.json": b"{}"})

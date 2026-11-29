@@ -18,14 +18,14 @@
    "shipped_ceiling": 0.0203031
   },
   "sub1_lp": {
-   "amp_clip_cap": 0.181511,
-   "amp_clip_k_isp_db": 0.023,
-   "shipped_ceiling": 0.18152
+   "amp_clip_cap": 0.180444,
+   "amp_clip_k_isp_db": 0.075,
+   "shipped_ceiling": 0.180444
   },
   "sub2_lp": {
-   "amp_clip_cap": 0.181511,
-   "amp_clip_k_isp_db": 0.023,
-   "shipped_ceiling": 0.18152
+   "amp_clip_cap": 0.180444,
+   "amp_clip_k_isp_db": 0.075,
+   "shipped_ceiling": 0.180444
   }
  },
  "fir_sha256": {
@@ -116,17 +116,17 @@
    "speaker": "sat_right"
   },
   "combined_sub1_lp.wav": {
-   "dbfs": -14.82,
+   "dbfs": -14.87,
    "f_max_hz": 1122.1,
-   "k_isp_db": 0.023,
+   "k_isp_db": 0.075,
    "limit": "amp",
    "node": "sub1_lp",
    "speaker": "sub1"
   },
   "combined_sub2_lp.wav": {
-   "dbfs": -14.82,
+   "dbfs": -14.87,
    "f_max_hz": null,
-   "k_isp_db": 3.0,
+   "k_isp_db": 0.075,
    "limit": "same-kind",
    "node": "sub2_lp",
    "speaker": null

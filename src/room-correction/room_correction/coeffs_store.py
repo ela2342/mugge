@@ -207,6 +207,13 @@ def validate_file(path: str, name: str, slot: dict) -> list[dict]:
         out += [_bound(name, "S1", f, db, f >= fx, -3.0),
                 _bound(name, "S2", f, db, f >= 2 * fx, -18.0),
                 _bound(name, "S3", f, db, f >= 8 * fx, -40.0)]
+        # F-348 (AE 2e316366): the sub role's maximum f_max is a real limit,
+        # since the amp cap's K_isp is computed at it (all-zero passes above).
+        from limiter_ceilings import SUB_ROLE_F_MAX_HZ, fir_f_max
+        fm = fir_f_max(path)
+        out.append(_finding(name, "S5", fm is None or fm <= SUB_ROLE_F_MAX_HZ,
+                            freq_hz=fm, detail=f"a sub filter must pass nothing above "
+                            f"{SUB_ROLE_F_MAX_HZ:g} Hz (-60 dB); f_max {fm and round(fm, 1)} Hz"))
         if slot.get("f_hpf"):
             out += _protection_hpf(name, "S4", f, db, slot["f_hpf"])
     return out
