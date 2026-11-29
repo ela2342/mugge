@@ -33,9 +33,9 @@ logging itself.
 **No amps, headphones or IEM, and no signal-gen measurement use,** until
 every Pi 5 row of the AMPS-ON PRECONDITION LIST (Pi 5) below holds. The
 PM keeps the list in the backlog, using the same item numbers; if the
-backlog adds an item, this table must be updated too. The list has 19
-rows: 1-14 and 19-23 (rows 15-18 are reserved for the US-174d PR, not
-merged yet). On the Pi 5, rows 1-3, 5-14 and 19-23 must ALL hold; row 4
+backlog adds an item, this table must be updated too. The list has 20
+rows: 1-14 and 19-24 (rows 15-18 are reserved for the US-174d PR, not
+merged yet). On the Pi 5, rows 1-3, 5-14 and 19-24 must ALL hold; row 4
 applies to the Pi 4 only. For a defect row, "holds" means the defect is
 closed and its fix verified on the Pi 5, unless the row itself names an
 alternative (rows 14 and 21).
@@ -61,6 +61,7 @@ alternative (rows 14 and 21).
 | 21 | F-348 | No generated filter-chain conf can bring the gains up behind a closed gate. A generated conf writes the venue gains as its Mult defaults, and they take effect at the next PipeWire restart (F-348). Holds when F-348 is closed (including F-348b, US-159 G13 in full: GraphManager's gate close, standby close, watchdog mute and gain-integrity check cover every gain_* on the convolver, not only its fixed 8 names; merged and verified on the Pi 5), or when the F-348 rule below is followed. Row 14's interim alternative does not cover F-348 |
 | 22 | F-540 | The speaker FIR filters that will run (`combined_*.wav`) have been reviewed by the AE for CONTENT before any amps-on session: on every speaker channel the D-031 driver-protection highpass is present at or above the protection frequency of that driver's profile (Section 2); the filter gain is <= -0.5 dB at every frequency, cut only (D-009, Section 4); and each filter matches the venue and speaker profile it was generated for and the channel it is loaded on (left, right, sub1, sub2), and every speaker identity used by the active profile is either shipped (byte-identical, by sha256, to the shipped file in the Nix store; a same-name user copy in /var/lib/mugge is not shipped) or AE-reviewed against its datasheet (AE file + sha). The pre-amps-on read lists every identity the active profile resolves, with its path and sha256. The US-173 B5b deploy checks (and row 17, reserved) prove only WHICH filters PipeWire runs; this row proves what they contain. AE acceptance required |
 | 23 | F-567 | The web UI shows the APPLIED gains, read back from the live gain_* Mult on the convolver (not the intended venue value). On the deployed build, after a venue load and Open Gate, every channel's gain display shows its live value within 1 s on every connected browser, without a reload: the dB value, "muted (venue)" for a channel whose live Mult is exactly 0 with the gate open, "OFF" while the gate is closed, or "unknown" if the read fails (never the last good value). A display of "-inf" for a non-zero live Mult, a stale value, or any displayed value LOWER than the live Mult (the dangerous direction: it under-reports the level) = FAIL. AE + UX acceptance required |
+| 24 | F-604 | The on-Pi limiter-guard refusal test passed on the #93 build: with the amps OFF, the filter set PipeWire is running is made to differ from the published one (`/var/lib/mugge/coeffs/current` re-pointed to another generation, with no PipeWire restart). Open Gate is then refused with the guard's reason, the gate reads closed and all 16 gain values read 0. `current` is then pointed back. It runs once, at the owner's first session on that build, with the owner present and OK, before that session's first real Open Gate with the amps on. If it fails (the gate opens), close the gate at once; no amps-on on that build. |
 
 Until the list is closed, these rules apply on the Pi 5:
 
@@ -199,7 +200,7 @@ Until the list is closed, these rules apply on the Pi 5:
   headphones/IEMs not worn; report. (Section 5 check 10 is added by PR #45,
   paused; until then this paragraph is the rule.)
 - **Gate:** the GraphManager gate boots closed. Do not open it while any
-  Pi 5 row (1-3, 5-14, 19-23) of the list above is open.
+  Pi 5 row (1-3, 5-14, 19-24) of the list above is open.
 - **F-465 rule (no venue armed):** the GraphManager service has no venues
   directory, so it cannot arm a venue. Without a venue the gate cannot
   open and the gains stay 0: the gap blocks audio, it does not make
