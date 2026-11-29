@@ -148,3 +148,30 @@ class TestSilentSystemSocket:
         _pause(pg, False)
         expect(pg.locator("#reconnect-overlay")).not_to_have_class(
             _VISIBLE_RE, timeout=UI_TIMEOUT_MS)
+
+
+class TestMuteAboveOverlay:
+    """UX + AE 03c9d09c: with the overlay up, MUTE alone stays clickable."""
+
+    def test_mute_clickable_and_sends_the_mute(self, pg):
+        _pause(pg, True)
+        overlay, panic = pg.locator("#reconnect-overlay"), _displays(pg)[1]
+        expect(overlay).to_have_class(_VISIBLE_RE, timeout=5_000 + JITTER_MS)
+        expect(panic).to_have_text("MUTE", timeout=500)
+        # A real click (Playwright fails it if anything covers the button).
+        with pg.expect_request(lambda r: r.url.endswith("/api/v1/audio/mute")
+                               and r.method == "POST"):
+            panic.click(timeout=2_000)
+
+    def test_everything_else_stays_under_the_overlay(self, pg):
+        _pause(pg, True)
+        expect(pg.locator("#reconnect-overlay")).to_have_class(
+            _VISIBLE_RE, timeout=5_000 + JITTER_MS)
+        top = pg.evaluate("""() => ['.nav-tab[data-view="config"]', '#sb-mode',
+                                    '#sb-lim-L', '#sb-clip'].map(sel => {
+            const r = document.querySelector(sel).getBoundingClientRect();
+            const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return [sel, el && el.closest('#reconnect-overlay') !== null];
+        })""")
+        assert all(covered for _, covered in top), top
+
