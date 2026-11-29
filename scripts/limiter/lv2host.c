@@ -10,7 +10,10 @@
  *
  * Audio input ports take the file's channels in port order (the channel
  * count must match), audio outputs go to the output file (float). Control
- * inputs get their default or the -c value; control outputs and atom ports
+ * inputs get their default or the -c value (a -c naming no control input is
+ * an error: a misspelled pinned setting must never run on defaults; exit 1
+ * when the file's channels differ from the audio inputs or there is no audio
+ * output); control outputs and atom ports
  * get scratch buffers (atom ports are connectionOptional in LSP, an empty
  * sequence is given anyway).
  */
@@ -49,6 +52,7 @@ int main(int argc, char **argv) {
     const char *in_path = NULL, *out_path = NULL, *uri = NULL;
     const char *csym[64];
     float cval[64];
+    int cused[64] = {0};
     int nc = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-i") && i + 1 < argc) in_path = argv[++i];
@@ -87,6 +91,7 @@ int main(int argc, char **argv) {
         }
     }
     if (n_ain != in_info.channels) die("input channels != plugin audio inputs");
+    if (n_aout < 1) die("plugin has no audio output");
 
     LV2_URID_Map map = {NULL, map_uri};
     LV2_Feature map_feature = {LV2_URID__map, &map};
@@ -105,8 +110,9 @@ int main(int argc, char **argv) {
             else lilv_instance_connect_port(inst, p, aout[ao++]);
         } else if (lilv_port_is_a(plugin, port, control)) {
             ctl[p] = isnan(defaults[p]) ? 0.0f : defaults[p];
-            for (int c = 0; c < nc; c++)
-                if (!strcmp(csym[c], sym)) ctl[p] = cval[c];
+            if (lilv_port_is_a(plugin, port, input))
+                for (int c = 0; c < nc; c++)
+                    if (!strcmp(csym[c], sym)) { ctl[p] = cval[c]; cused[c] = 1; }
             lilv_instance_connect_port(inst, p, &ctl[p]);
         } else if (lilv_port_is_a(plugin, port, atom_port)) {
             LV2_Atom_Sequence *seq = calloc(1, ATOM_CAP);
@@ -118,6 +124,13 @@ int main(int argc, char **argv) {
             lilv_instance_connect_port(inst, p, NULL);
         }
     }
+
+    /* AE + QE: a -c that names no control input must not run on defaults. */
+    for (int c = 0; c < nc; c++)
+        if (!cused[c]) {
+            fprintf(stderr, "lv2host: unknown control symbol: %s\n", csym[c]);
+            return 1;
+        }
 
     SF_INFO out_info = in_info;
     out_info.channels = n_aout;

@@ -92,6 +92,19 @@ def main(record_path, venue_path, work):
         print(f"{'PASS' if ok else 'FAIL'} {inst} venue {db(g):.1f} dB: out {db(peak):.2f} dBFS (GR 0)")
         if not ok:
             failures.append(f"{inst} venue")
+    # Negative (AE + QE): a misspelled pinned setting must make the host fail,
+    # never run on the plugin's default.
+    r = dict(rec["instances"]["limiter_sub1"])
+    plugin = r.pop("plugin")
+    r["thh"] = r.pop("th")
+    try:
+        run("limiter_sub1", r, plugin, tone(50.0, 0.5), 1, work, "neg")
+        ok = False
+    except subprocess.CalledProcessError:
+        ok = True
+    print(f"{'PASS' if ok else 'FAIL'} a misspelled control symbol (thh) is refused")
+    if not ok:
+        failures.append("unknown symbol accepted")
     if failures:
         print("FAILED:", ", ".join(failures))
         return 1
