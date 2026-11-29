@@ -310,7 +310,9 @@ reports only the static filter-generation checks from 4e.
     play again, click MUTED (or go to the Config tab), then use **OPEN GATE**
     in the Audio Gate section and confirm. This is not a one-click unmute: plan
     a few seconds for the confirmation. When the gate opens, the outputs step
-    straight back to the venue gain, with no fade-in (F-315).
+    straight back to the venue gain, with no fade-in (F-315). The Audio Gate
+    indicator in the Config tab shows the same gate state as the banner,
+    including MUTING and a red UNKNOWN.
 
     If the mute fails, the button stays on MUTE and a red 'MUTE FAILED'
     banner appears. Press MUTE again. If it fails again, turn the amps and

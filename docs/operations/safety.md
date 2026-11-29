@@ -81,6 +81,21 @@ Until the list is closed, these rules apply on the Pi 5:
   bridge by hand. A bridge that loses its PipeWire connection while
   PipeWire keeps running is NOT recovered automatically (F-592); the
   meters then show nothing, and that is not proof of silence.
+- **Known risk (F-320 E, open owner decision):** if GraphManager restarts
+  while the gate is open (after a crash it restarts itself within about 3
+  s, or after a manual restart of its unit), PipeWire keeps the venue
+  gains, so the speakers keep playing, but GraphManager and every display
+  (the gate banner, MUTE, the Config tab) show the gate CLOSED. In that
+  state MUTE shows MUTED and only switches to the Config tab, and Close
+  Gate is greyed out, so no single web-UI button silences the speakers.
+  Open Gate followed by Close Gate does (Open Gate writes the same venue
+  levels again, no increase). Mixxx's volume and the amps still work. A
+  PipeWire restart does not cause this: PipeWire starts every gain at 0.
+  The F2 checks after a restart (gate reads closed, gains 0) read
+  GraphManager's state and PipeWire's gains; the gains read 0 only if the
+  gate really closed. After a GraphManager-only restart the gate may read
+  closed while the gains are not 0. (AE; this note comes out once the
+  F-320 E fix is on the Pi's default boot.)
 - **Unannounced PipeWire kill:** `RLIMIT_RTTIME` is 200 ms soft and hard
   (F-358), so a runaway RT loop gets PipeWire SIGKILLed with no SIGXCPU
   warning first. An unannounced PipeWire SIGKILL or restart is a
@@ -668,6 +683,11 @@ writes nothing.
   MUTING ("outputs may still be live"). The button never reads MUTED during a
   sweep. A second MUTE joins the running sweep (one zero-writer at a time),
   and a browser that gives up does not stop it.
+- **The Config tab's Audio Gate indicator** follows the same gate state as
+  the banner and the MUTE button: OPEN, CLOSED, UNKNOWN (in red) or MUTING.
+  While it reads UNKNOWN or MUTING, its Open/Close buttons keep their last
+  state. Before #93 it changed only after this browser's own Open, Close or
+  venue select.
 - **If the mute cannot be confirmed** (gate close failed, or any `gain_*`
   not read back as 0) the request returns 502 (`close_gate_failed` or
   `mute_unverified`), the red MUTE FAILED banner appears, and the button stays
