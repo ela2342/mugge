@@ -238,6 +238,25 @@ html, body {
     color: #7a8494;
 }
 
+/* UX r2 b8717e63: per-speaker limiter chips (L R S1 S2). Colour is never
+   the only signal: every warning carries a symbol or a number. No blink. */
+.sb-limiters {
+    gap: 3px;
+}
+.sb-lim-chip {
+    font: inherit;
+    font-size: 10px;
+    line-height: 1;
+    padding: 2px 4px;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    background: transparent;
+    cursor: default;
+}
+.sb-lim-chip.lim-peak {
+    cursor: pointer;
+}
+
 .sb-value {
     color: var(--text);
 }

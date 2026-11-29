@@ -255,6 +255,9 @@ fn run_pipewire(
     // read back all 8 gains (the gate-zero timer below).
     let gate_zero: Rc<RefCell<gate_zero::GateZero>> =
         Rc::new(RefCell::new(gate_zero::GateZero::new()));
+    // UX r2 b8717e63 indicators: the last limiter guard result (the 30-s
+    // check and every open_gate); None until the first check.
+    let limiter_check: Rc<RefCell<Option<Result<(), String>>>> = Rc::new(RefCell::new(None));
 
     // US-140: Settlement epoch counters (deterministic reconciler settlement).
     // Both live on the PW main loop thread — Cell<u64> is sufficient (no sync needed).
@@ -357,6 +360,7 @@ fn run_pipewire(
         let limiter_record = limiter_record.clone();
         let coeffs = coeffs.clone();
         let gate_zero = gate_zero.clone();
+        let limiter_check = limiter_check.clone();
         move |_expirations| {
             // Drain all pending commands.
             while let Ok(cmd) = cmd_rx.try_recv() {
@@ -390,6 +394,7 @@ fn run_pipewire(
                     &limiter_record,
                     &coeffs,
                     &gate_zero,
+                    &limiter_check,
                 );
             }
         }
@@ -444,6 +449,9 @@ fn run_pipewire(
         let graph = graph.clone();
         let gate_open = gate_open.clone();
         let gate_zero = gate_zero.clone();
+        let limiter_record = limiter_record.clone();
+        let coeffs = coeffs.clone();
+        let limiter_check = limiter_check.clone();
         move |_expirations| {
             run_gain_integrity_check(
                 &gain_integrity_state,
@@ -453,6 +461,7 @@ fn run_pipewire(
                 &graph,
                 &gate_open,
                 &gate_zero,
+                (&limiter_record, &coeffs, &limiter_check),
             );
         }
     });
@@ -586,6 +595,7 @@ fn dispatch_rpc_command(
     limiter_record: &Option<Result<limiter_guard::LimiterRecord, String>>,
     coeffs: &Option<(std::path::PathBuf, std::path::PathBuf)>,
     gate_zero: &std::rc::Rc<std::cell::RefCell<gate_zero::GateZero>>,
+    limiter_check: &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
 ) {
     use rpc::{DeviceStatus, GraphEvent, LinkSnapshot, RpcResult};
 
@@ -679,6 +689,7 @@ fn dispatch_rpc_command(
             // US-123 AC #7: populate boot state fields.
             snap.gate_open = is_gate_open;
             snap.gate_state = gate_state_str(&gate_zero.borrow(), is_gate_open).to_string();
+            snap.limiter = limiter_guard::status_json(limiter_record, &limiter_check.borrow());
             snap.venue_loaded = venue.is_some();
             snap.persisted_venue = venue;
             snap.quantum = if gi_cache.force_quantum > 0 {
@@ -838,19 +849,10 @@ fn dispatch_rpc_command(
 
             // Limiter r4 §4: every recorded limiter present, with the
             // recorded settings, before any Mult write (fail closed).
-            if let Some(rec) = limiter_record {
-                let verdict = rec
-                    .as_ref()
-                    .map_err(|e| format!("limiter record unreadable: {}", e))
-                    .and_then(|r| {
-                        run_pw_dump(PW_DUMP_TIMEOUT_OPEN_GATE)
-                            .and_then(|j| limiter_guard::parse_pw_dump_params(&j))
-                            .and_then(|p| limiter_guard::check(r, &p))
-                            .and_then(|_| match coeffs {
-                                Some((dir, marker)) => limiter_guard::check_filters(r, dir, marker),
-                                None => Ok(()),
-                            })
-                    });
+            if limiter_record.is_some() {
+                let verdict = run_pw_dump(PW_DUMP_TIMEOUT_OPEN_GATE)
+                    .and_then(|j| limiter_verdict(limiter_record, coeffs, &j));
+                *limiter_check.borrow_mut() = Some(verdict.clone());
                 if let Err(e) = verdict {
                     log::warn!("open_gate refused: {}", e);
                     let _ = reply.send(RpcResult::Error(e));
@@ -1055,6 +1057,26 @@ const PW_DUMP_TIMEOUT_OPEN_GATE: std::time::Duration = std::time::Duration::from
 #[cfg(feature = "pipewire-backend")]
 const PW_DUMP_TIMEOUT_GAIN_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// The limiter guard on one pw-dump (limiter r4 §4 + F-581 G1/G2): Ok when
+/// GM has no record (no guard configured). The first problem otherwise.
+#[cfg(feature = "pipewire-backend")]
+fn limiter_verdict(
+    limiter_record: &Option<Result<limiter_guard::LimiterRecord, String>>,
+    coeffs: &Option<(std::path::PathBuf, std::path::PathBuf)>,
+    pw_dump_json: &str,
+) -> Result<(), String> {
+    let rec = match limiter_record {
+        None => return Ok(()),
+        Some(r) => r.as_ref().map_err(|e| format!("limiter record unreadable: {}", e))?,
+    };
+    let params = limiter_guard::parse_pw_dump_params(pw_dump_json)?;
+    limiter_guard::check(rec, &params)?;
+    match coeffs {
+        Some((dir, marker)) => limiter_guard::check_filters(rec, dir, marker),
+        None => Ok(()),
+    }
+}
+
 /// F-320 E: the gate-zero tick period. The write and its read-back are one
 /// tick apart, so the gate reads "closed" about 2 ticks after the convolver
 /// appears.
@@ -1159,6 +1181,11 @@ fn run_gain_integrity_check(
     graph: &std::rc::Rc<std::cell::RefCell<graph::GraphState>>,
     gate_open: &std::rc::Rc<std::cell::RefCell<bool>>,
     gate_zero: &std::rc::Rc<std::cell::RefCell<gate_zero::GateZero>>,
+    limiter: (
+        &Option<Result<limiter_guard::LimiterRecord, String>>,
+        &Option<(std::path::PathBuf, std::path::PathBuf)>,
+        &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
+    ),
 ) {
     // F-320 E c2: the gate state when the read starts.
     let closed_at_read_start = !*gate_open.borrow();
@@ -1167,10 +1194,19 @@ fn run_gain_integrity_check(
         Err(e) => {
             log::warn!("Gain integrity: {}", e);
             gain_integrity_state.borrow_mut().record_failure(e);
+            // No read: the limiter state is unknown, not the last result.
+            *limiter.2.borrow_mut() = None;
             return;
         }
     };
     let json_str = json.as_str();
+
+    // UX r2 b8717e63 indicators: the limiter guard on the same read, so the
+    // web UI shows a missing or mismatched limiter without an Open attempt.
+    let (limiter_record, coeffs, limiter_check) = limiter;
+    if limiter_record.is_some() {
+        *limiter_check.borrow_mut() = Some(limiter_verdict(limiter_record, coeffs, json_str));
+    }
 
     // F-320 E c2: a closed gate (closed at read start and still closed)
     // with Mult != 0 or Add != 0 on any gain: write 0 on all 8, the gate

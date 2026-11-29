@@ -141,6 +141,21 @@ class FilterChainCollector:
             return "unknown"
         return "open" if self._state.get("gate_open") is True else "closed"
 
+    def limiter_state(self) -> dict | None:
+        """GM's ``limiter`` status from a FRESH get_state, else None.
+
+        None (unknown) when there is no state, the collector is
+        disconnected, or the state is older than ``GATE_STATE_MAX_AGE_S``,
+        as for the gate (UX r2 b8717e63 state 7).
+        """
+        if (self._state is None or self._state_time is None
+                or not self._connected):
+            return None
+        if time.monotonic() - self._state_time > GATE_STATE_MAX_AGE_S:
+            return None
+        lim = self._state.get("limiter")
+        return lim if isinstance(lim, dict) else None
+
     def notify_mode_change(self, mode: str) -> None:
         """Update cached GM state mode after a confirmed mode change.
 

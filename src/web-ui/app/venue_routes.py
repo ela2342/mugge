@@ -227,6 +227,17 @@ async def gate_open():
                      "detail": f"GraphManager not reachable: {exc}"},
         )
     except Exception as exc:
+        # UX r2 b8717e63 states 2/3: a limiter refusal in the UX words.
+        from . import limiter_indicators
+        reason = str(exc).split("failed: ", 1)[-1]
+        limiter = limiter_indicators.refusal_message(reason)
+        if limiter is not None:
+            log.warning("Open Gate refused by the limiter guard: %s", reason)
+            return JSONResponse(
+                status_code=409,
+                content={"ok": False, "error": limiter[0], "detail": limiter[1],
+                         "reason": reason},
+            )
         return JSONResponse(
             status_code=400,
             content={"error": "open_gate_failed", "detail": str(exc)},

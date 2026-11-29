@@ -39,6 +39,19 @@ pub struct LimiterRecord {
     /// Speaker slot file -> the f_max (Hz) its th was computed from; None =
     /// the slot carried an all-zero FIR (nothing passes).
     pub f_max_hz: BTreeMap<String, Option<f64>>,
+    /// Speaker slot file -> its node, ceiling and limit source (UX r2
+    /// b8717e63 indicators: per-channel ceilings, "fail-safe" = 5b).
+    pub slots: BTreeMap<String, SlotInfo>,
+}
+
+/// One speaker slot of the record (`slots.<file>`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SlotInfo {
+    pub node: String,
+    pub dbfs: Option<f64>,
+    pub limit: String,
+    /// The backstop clamp level `clamp_<node>` (linear; limiter th + 0.5 dB).
+    pub backstop: Option<f64>,
 }
 
 /// The speaker slot files of a coefficient generation (F-581).
@@ -83,12 +96,25 @@ impl LimiterRecord {
             instances.insert(name.clone(), m);
         }
         let mut f_max_hz = BTreeMap::new();
+        let mut slot_info = BTreeMap::new();
         if let Some(slots) = v.get("slots").and_then(|s| s.as_object()) {
             for (name, e) in slots {
                 f_max_hz.insert(name.clone(), e.get("f_max_hz").and_then(|f| f.as_f64()));
+                let text = |k: &str| e.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+                slot_info.insert(name.clone(), SlotInfo {
+                    node: text("node"),
+                    dbfs: e.get("dbfs").and_then(|x| x.as_f64()),
+                    limit: text("limit"),
+                    backstop: None,
+                });
             }
         }
-        Ok(LimiterRecord { profile, instances, f_max_hz })
+        if let Some(b) = v.get("backstop").and_then(|b| b.as_object()) {
+            for s in slot_info.values_mut() {
+                s.backstop = b.get(&format!("clamp_{}", s.node)).and_then(|x| x.as_f64());
+            }
+        }
+        Ok(LimiterRecord { profile, instances, f_max_hz, slots: slot_info })
     }
 
     pub fn load(path: &str) -> Result<Self, String> {
@@ -134,6 +160,36 @@ pub fn check(record: &LimiterRecord, params: &[(String, f64)]) -> Result<(), Str
         }
     }
     Ok(())
+}
+
+/// The limiter status for get_state (UX r2 b8717e63 indicators): the record
+/// facts plus the last guard result. `last` = None: not checked yet.
+pub fn status_json(
+    record: &Option<Result<LimiterRecord, String>>,
+    last: &Option<Result<(), String>>,
+) -> serde_json::Value {
+    use serde_json::json;
+    let rec = match record {
+        None => return json!({"record": "none"}),
+        Some(Err(e)) => return json!({"record": "unreadable", "reason": e}),
+        Some(Ok(r)) => r,
+    };
+    let channels: BTreeMap<&str, &SlotInfo> =
+        rec.slots.values().map(|s| (s.node.as_str(), s)).collect();
+    let (checked, ok, reason) = match last {
+        None => (false, serde_json::Value::Null, serde_json::Value::Null),
+        Some(Ok(())) => (true, json!(true), serde_json::Value::Null),
+        Some(Err(e)) => (true, json!(false), json!(e)),
+    };
+    json!({
+        "record": "ok",
+        "profile": rec.profile,
+        "checked": checked,
+        "ok": ok,
+        "reason": reason,
+        "failsafe": rec.slots.values().any(|s| s.limit == "fail-safe"),
+        "channels": channels,
+    })
 }
 
 fn generation_name(s: &str) -> Option<String> {
@@ -317,6 +373,29 @@ mod tests {
         assert!(e.starts_with("limiter mismatch: limiter_mains th"), "{}", e);
         let v = with(good(), "limiter_mains:th", 1.0); // LSP default
         assert!(check(&r, &v).is_err());
+    }
+
+    #[test]
+    fn status_json_carries_record_facts_and_the_last_check() {
+        let shipped = include_str!("../../../configs/pipewire/limiter-record.json");
+        let rec = Some(LimiterRecord::parse(shipped));
+        let v = status_json(&rec, &None);
+        assert_eq!(v["record"], "ok");
+        assert_eq!(v["checked"], false);
+        assert_eq!(v["failsafe"], false);
+        assert_eq!(v["channels"]["left_hp"]["dbfs"], -33.85);
+        assert_eq!(v["channels"]["sub1_lp"]["dbfs"], -14.82);
+        assert_eq!(v["channels"]["sub2_lp"]["limit"], "same-kind");
+        assert_eq!(v["channels"]["right_hp"]["backstop"], 0.0215061);
+        let v = status_json(&rec, &Some(Err("limiter missing: limiter_sub1 (x)".into())));
+        assert_eq!((v["checked"].clone(), v["ok"].clone()), (serde_json::json!(true), serde_json::json!(false)));
+        assert_eq!(v["reason"], "limiter missing: limiter_sub1 (x)");
+        assert_eq!(status_json(&rec, &Some(Ok(())))["ok"], true);
+        assert_eq!(status_json(&None, &None)["record"], "none");
+        assert_eq!(status_json(&Some(Err("bad".into())), &None)["record"], "unreadable");
+        let fs = shipped.replacen("\"limit\": \"amp\"", "\"limit\": \"fail-safe\"", 1);
+        assert!(fs != shipped);
+        assert_eq!(status_json(&Some(LimiterRecord::parse(&fs)), &None)["failsafe"], true);
     }
 
     /// F-607: the SHIPPED record pins enabled, extsc, scp (all 3 instances)

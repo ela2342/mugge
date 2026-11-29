@@ -252,6 +252,12 @@
                     updateGateUI();
                     setStatus("gate-status", "Gate opened", "c-safe");
                     gainsChanged();
+                } else if (data.error === "limiter_missing" ||
+                           data.error === "limiter_mismatch") {
+                    // UX r2 b8717e63 states 2/3: the server's words, which
+                    // name the speaker; the status-bar chips turn red.
+                    setStatus("gate-status", data.detail, "c-danger");
+                    if (openBtn) openBtn.disabled = false;
                 } else if (OPEN_REFUSED[data.error]) {
                     // F-439 W8 (UX 428b03d6, fff8391d): keyed on the exact
                     // code; the button stays usable, no auto-retry.

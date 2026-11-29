@@ -96,6 +96,9 @@ pub struct StateResponse {
     pub venue_loaded: bool,
     pub persisted_venue: Option<String>,
     pub quantum: u32,
+    /// UX r2 b8717e63 limiter indicators: the record facts and the last
+    /// guard check (limiter_guard::status_json); null without a PW thread.
+    pub limiter: serde_json::Value,
 }
 
 /// Device query response.
@@ -157,6 +160,9 @@ pub struct StateSnapshot {
     pub venue_loaded: bool,
     pub persisted_venue: Option<String>,
     pub quantum: u32,
+    /// UX r2 b8717e63 limiter indicators: the record facts and the last
+    /// guard check (limiter_guard::status_json); null without a PW thread.
+    pub limiter: serde_json::Value,
 }
 
 impl StateSnapshot {
@@ -177,6 +183,7 @@ impl StateSnapshot {
             venue_loaded: false,
             persisted_venue: None,
             quantum: 0,
+            limiter: serde_json::Value::Null,
         }
     }
 }
@@ -677,6 +684,7 @@ fn handle_get_state(
             venue_loaded: snap.venue_loaded,
             persisted_venue: snap.persisted_venue,
             quantum: snap.quantum,
+            limiter: snap.limiter,
         };
         return HandleResult::ResponseJson(
             serde_json::to_string(&resp).unwrap_or_default(),
@@ -698,6 +706,7 @@ fn handle_get_state(
                 venue_loaded: snap.venue_loaded,
                 persisted_venue: snap.persisted_venue,
                 quantum: snap.quantum,
+                limiter: snap.limiter,
             };
             HandleResult::ResponseJson(
                 serde_json::to_string(&resp).unwrap_or_default(),
@@ -722,6 +731,7 @@ fn handle_get_state(
                 venue_loaded: snap.venue_loaded,
                 persisted_venue: snap.persisted_venue,
                 quantum: snap.quantum,
+                limiter: snap.limiter,
             };
             HandleResult::ResponseJson(
                 serde_json::to_string(&resp).unwrap_or_default(),

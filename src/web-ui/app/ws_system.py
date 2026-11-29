@@ -57,6 +57,9 @@ async def ws_system(
                 data["gate"]["mute_in_progress"] = gain_guard.mute_in_progress()
                 data["is_muted"] = data["gate"]["state"] == "closed"
                 data["thermal_limiter"] = _thermal_limiter_section(ws.app)
+                # The mock has no GM limiter status: the chips read unknown,
+                # unless the mock data sets them.
+                data.setdefault("limiter", _limiter_section(ws.app, None))
                 await ws.send_text(json.dumps(data))
                 await asyncio.sleep(1.0)
         except WebSocketDisconnect:
@@ -94,6 +97,14 @@ def _thermal_limiter_section(app) -> dict:
     limiter = getattr(app.state, "thermal_limiter", None)
     faults = limiter.faults() if limiter else []
     return {"degraded": bool(faults), "faults": faults}
+
+
+def _limiter_section(app, cdsp_col) -> dict:
+    """Per-speaker limiter chips (UX r2 b8717e63; app/limiter_indicators.py)."""
+    from . import limiter_indicators
+    return limiter_indicators.chips(
+        cdsp_col.limiter_state() if cdsp_col else None,
+        getattr(app.state, "backstop_detector", None))
 
 
 def _gate_section(cdsp_col) -> dict:
@@ -226,4 +237,5 @@ def _build_system_snapshot(app) -> dict:
         }),
         "gate": _gate_section(cdsp_col),
         "thermal_limiter": _thermal_limiter_section(app),
+        "limiter": _limiter_section(app, cdsp_col),
     }
