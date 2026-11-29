@@ -27,6 +27,16 @@
         "live. Press MUTE, then try again. If MUTE fails, turn the amps and " +
         "IEM/headphone feeds off.";
 
+    // D-123 (owner): speakers without power data and user ceiling overrides.
+    // The warning text itself comes from the server (app/limiter_notices.py).
+    // PLACEHOLDER until the AE's one-line risk fact (D-100): a fact, no rule.
+    var OVERRIDE_RISK_TEXT = "Risk (AE): a ceiling above what the speaker can take " +
+        "can damage it; the amp-chain cap only protects the amplifier.";
+    var OVERRIDE_LABEL = "Limiter ceiling override (dBFS)";
+    var OVERRIDE_TIP = "Empty = computed from the speaker's power data. A value " +
+        "here replaces it for this speaker; it is always clamped to the " +
+        "amp-chain cap and marked 'user override'.";
+
     // Valid values for form selects (must match backend validation).
     var VALID_TYPES = ["bandpass", "horn", "open-baffle", "ported", "sealed", "transmission-line"];
     var VALID_ROLES = ["fullrange", "satellite", "subwoofer"];
@@ -102,7 +112,7 @@
         impedance: "Nominal impedance. Used for power and thermal calculations.",
         max_boost: "Maximum safe boost for this driver. D-009 safety: correction filters are cut-only, so this limits target curve boost. Default 0 (no boost allowed).",
         hpf: "Minimum safe frequency. A highpass protection filter is applied below this. For ported: use port tuning frequency. For sealed: use Fs.",
-        max_power: "Continuous power handling (RMS watts). Used for thermal ceiling calculation.",
+        max_power: "Continuous power, AES rating (W). The limiter ceiling is computed from it and the impedance; without it the limiter holds the safe floor.",
         port_tuning: "Port resonance frequency (ported enclosures only). Below this frequency, cone excursion increases rapidly.",
         filter_taps: "FIR filter length in samples. 16384 taps = 341ms at 48kHz, giving 2.9Hz frequency resolution. Lower values (8192) save CPU but reduce low-frequency correction quality.",
         target_curve: "Target frequency response for room correction. ISO 226 loudness compensation can be added via the SPL target setting."
@@ -250,16 +260,76 @@
         if (data.manufacturer) html += kvRow("Manufacturer", data.manufacturer);
         if (data.model) html += kvRow("Model", data.model);
         if (data.sensitivity_db_spl != null) html += kvRow("Sensitivity", data.sensitivity_db_spl + " dB SPL", TIPS.sensitivity);
-        if (data.max_power_watts != null) html += kvRow("Max Power", data.max_power_watts + " W", TIPS.max_power);
+        if (data.max_power_watts != null) {
+            html += kvRow("Continuous power (AES)", data.max_power_watts + " W", TIPS.max_power);
+        }
+        if (data.min_impedance_ohm != null) html += kvRow("Min. impedance", data.min_impedance_ohm + " Ohm");
         if (data.port_tuning_hz != null) html += kvRow("Port Tuning", data.port_tuning_hz + " Hz", TIPS.port_tuning);
         html += '</div>';
+        if (data.max_power_watts == null) {
+            // D-123: a fat warning on the identity itself.
+            html = '<div class="lim-notice-banner" data-testid="identity-nodata-banner">' +
+                'No power data for ' + escapeHtml(data.name || "this speaker") +
+                ': in any profile, its limiter is held at the safe floor and the PA ' +
+                'will be quieter than it can be. Enter its continuous power (AES) ' +
+                'and impedance with EDIT.</div>' + html;
+        }
         body.innerHTML = html;
+    }
+
+    // D-123: the limiter preview of a profile (Speakers tab banner + per
+    // speaker ceiling), from GET /profiles/{name}/limiter-preview.
+    function renderNotices(notices, testid) {
+        var html = "";
+        for (var i = 0; i < (notices || []).length; i++) {
+            var n = notices[i];
+            var cls = n.kind === "no_power_data" ? "lim-notice-banner" : "lim-notice-banner lim-notice-override";
+            html += '<div class="' + cls + '" data-testid="' + testid + '" data-kind="' +
+                escapeHtml(n.kind) + '">' + escapeHtml(n.text) + '</div>';
+        }
+        return html;
+    }
+
+    function loadLimiterPreview(name) {
+        var holder = $("spk-limiter-preview");
+        if (!holder) return;
+        fetch(API + "/profiles/" + encodeURIComponent(name) + "/limiter-preview")
+            .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); })
+            .then(function (resp) {
+                if (!currentDetail || currentDetail.name !== name) return;
+                if (resp.status !== 200) {
+                    holder.innerHTML = '<div class="lim-notice-banner" data-testid="profile-limiter-error">' +
+                        'Limiter ceilings cannot be computed: ' +
+                        escapeHtml(resp.body.detail || resp.body.error || "error") + '</div>';
+                    return;
+                }
+                var html = renderNotices(resp.body.notices, "profile-limiter-notice");
+                html += '<div class="spk-detail-sub-title">Limiter ceilings</div><div class="cfg-kv-grid">';
+                var slots = resp.body.slots || {};
+                var order = ["combined_left_hp.wav", "combined_right_hp.wav",
+                             "combined_sub1_lp.wav", "combined_sub2_lp.wav"];
+                var label = { "combined_left_hp.wav": "Left", "combined_right_hp.wav": "Right",
+                              "combined_sub1_lp.wav": "Sub 1", "combined_sub2_lp.wav": "Sub 2" };
+                for (var i = 0; i < order.length; i++) {
+                    var e = slots[order[i]];
+                    if (!e) continue;
+                    var v = (e.dbfs != null ? e.dbfs.toFixed(2) + " dBFS" : "--") + " (" + (e.limit || "?") + ")";
+                    if (e.limit === "user-override") v += " \u270e user override";
+                    if (e.override_clamped) v += ", clamped to the amp-chain cap";
+                    v += " / cap " + (e.amp_clip_cap_dbfs != null ? e.amp_clip_cap_dbfs.toFixed(2) : "--");
+                    html += kvRow(label[order[i]] + (e.speaker ? " (" + e.speaker + ")" : ""), v);
+                }
+                html += '</div>';
+                holder.innerHTML = html;
+            })
+            .catch(function () {});
     }
 
     function renderProfileDetail(data) {
         var body = $("spk-detail-body");
         if (!body) return;
-        var html = '<div class="cfg-kv-grid">';
+        var html = '<div id="spk-limiter-preview" data-testid="profile-limiter-preview"></div>';
+        html += '<div class="cfg-kv-grid">';
         html += kvRow("Name", data.name);
         html += kvRow("Topology", data.topology);
         if (data.description) html += kvRow("Description", data.description);
@@ -290,6 +360,9 @@
                     " / " + escapeHtml(s.role || "--");
                 if (s.delay_ms) html += " / " + s.delay_ms + "ms";
                 if (s.polarity === "inverted") html += " / INV";
+                if (s.limiter_ceiling_override_dbfs != null) {
+                    html += " / limiter " + s.limiter_ceiling_override_dbfs + " dBFS \u270e user override";
+                }
                 html += '</span>';
                 html += '</div>';
             }
@@ -360,6 +433,7 @@
                 renderIdentityDetail(data);
             } else {
                 renderProfileDetail(data);
+                loadLimiterPreview(name);
             }
             var activateBtn = $("spk-activate-btn");
             if (activateBtn) activateBtn.classList.toggle("hidden", kind !== "profiles");
@@ -408,9 +482,12 @@
         html += formInput("spk-f-hpf", "Mandatory HPF (Hz)", "number",
             d.mandatory_hpf_hz != null ? d.mandatory_hpf_hz : 20,
             "Minimum safe frequency. A highpass protection filter is applied below this. For ported: use port tuning frequency. For sealed: use Fs. Critical for driver safety.");
-        html += formInput("spk-f-max-power", "Max Power (W)", "number",
+        html += formInput("spk-f-max-power", "Continuous power, AES (W)", "number",
             d.max_power_watts != null ? d.max_power_watts : "",
-            "Continuous power handling (RMS watts). Used for thermal ceiling calculation. Optional \u2014 thermal protection uses conservative defaults if unknown.");
+            "The driver's AES continuous power rating, from its datasheet. The limiter ceiling is computed from it and the impedance. Empty = no data: the limiter holds the safe floor and the PA plays quieter.");
+        html += formInput("spk-f-min-impedance", "Minimum impedance (Ohm)", "number",
+            d.min_impedance_ohm != null ? d.min_impedance_ohm : "",
+            "The datasheet's minimum impedance, if given. Empty = 0.8 x the nominal impedance.");
         html += formInput("spk-f-port-tuning", "Port Tuning (Hz)", "number",
             d.port_tuning_hz != null ? d.port_tuning_hz : "",
             "Port resonance frequency (ported enclosures only). Below this frequency, cone excursion increases rapidly. Sets mandatory HPF if not overridden. Leave blank for sealed enclosures.");
@@ -437,7 +514,19 @@
                 if (mfr) payload.manufacturer = mfr;
                 if (model) payload.model = model;
                 var maxPow = $("spk-f-max-power").value.trim();
-                if (maxPow) payload.max_power_watts = parseFloat(maxPow);
+                payload.max_power_watts = maxPow ? parseFloat(maxPow) : null;
+                var minZ = $("spk-f-min-impedance").value.trim();
+                if (minZ) payload.min_impedance_ohm = parseFloat(minZ);
+                // D-123: keep the identity's other fields (e.g. compensation_eq,
+                // power_limit_note) when only the form's fields change.
+                if (!isCreate) {
+                    var formKeys = ["name", "type", "sensitivity_db_spl", "impedance_ohm",
+                        "max_boost_db", "mandatory_hpf_hz", "manufacturer", "model",
+                        "max_power_watts", "min_impedance_ohm", "port_tuning_hz"];
+                    for (var key in d) {
+                        if (formKeys.indexOf(key) < 0 && !(key in payload)) payload[key] = d[key];
+                    }
+                }
                 var portTune = $("spk-f-port-tuning").value.trim();
                 if (portTune) payload.port_tuning_hz = parseFloat(portTune);
 
@@ -495,6 +584,11 @@
 
         // Speakers section
         html += '<div class="spk-form-sub-title">Speakers</div>';
+        // D-123: the per-speaker ceiling override (last field of each row) and
+        // the AE's one-line risk fact next to it (D-100: a fact, no rule).
+        html += '<div class="spk-override-note" data-testid="spk-override-risk">' +
+            escapeHtml(OVERRIDE_LABEL + " (last field, empty = auto): " + OVERRIDE_TIP) +
+            '<br><strong>' + escapeHtml(OVERRIDE_RISK_TEXT) + '</strong></div>';
         html += '<div id="spk-f-speakers-container"></div>';
         html += '<button class="spk-add-speaker-btn" id="spk-f-add-speaker" type="button">+ ADD SPEAKER</button>';
 
@@ -720,6 +814,10 @@
             buildSelectHtml("spk-f-spk-polarity", VALID_POLARITIES, spk.polarity || "normal") +
             '<input class="spk-f-spk-delay" type="number" min="0" max="100" step="0.01" value="' +
                 (spk.delay_ms || 0) + '" title="Delay (ms)" placeholder="ms">' +
+            '<input class="spk-f-spk-ceiling" type="number" max="0" step="0.1" value="' +
+                (spk.limiter_ceiling_override_dbfs != null ? spk.limiter_ceiling_override_dbfs : "") +
+                '" title="' + escapeHtml(OVERRIDE_LABEL + ": " + OVERRIDE_TIP) +
+                '" placeholder="auto dBFS" data-testid="spk-override-input">' +
             '<button class="spk-remove-speaker-btn" type="button" title="Remove">X</button>';
 
         // Wire remove button and channel change.
@@ -751,6 +849,8 @@
             };
             var delay = parseFloat(r.querySelector(".spk-f-spk-delay").value);
             if (delay > 0) spk.delay_ms = delay;
+            var ceil = r.querySelector(".spk-f-spk-ceiling").value.trim();
+            if (ceil !== "") spk.limiter_ceiling_override_dbfs = parseFloat(ceil);
             result[key] = spk;
         }
         return result;
@@ -1066,6 +1166,12 @@
                             setDetailStatus("Stored " + (resp.body.display_name || name) + " as " +
                                 resp.body.generation + ". It takes effect after the audio engine " +
                                 "restart (see Filters below). The gate is closed.", "c-warning");
+                            // D-123: the fat warning in the Activate result.
+                            var st = $("spk-detail-status");
+                            if (st && resp.body.limiter_notices && resp.body.limiter_notices.length) {
+                                st.insertAdjacentHTML("beforeend",
+                                    renderNotices(resp.body.limiter_notices, "activate-limiter-notice"));
+                            }
                             document.dispatchEvent(new CustomEvent("pi-audio-gains-changed"));
                             document.dispatchEvent(new CustomEvent("pi-audio-filters-changed",
                                 { detail: { generation: resp.body.generation } }));

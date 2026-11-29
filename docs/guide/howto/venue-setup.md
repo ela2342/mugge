@@ -232,8 +232,8 @@ room, computes correction filters, and deploys them -- all from the web UI.
 ### 4f. Deploy
 
 Currently skipped (F-348; see the interim note at the start of Phase 4).
-The wizard shows "Measure only: install disabled until F-348 fix and
-US-174d" and installs nothing.
+The wizard shows "Measure only: install disabled until US-174d" and
+installs nothing.
 
 22. When filter generation completes, the wizard enters the deploy phase.
     It closes the audio gate, validates the run, and publishes the WAV

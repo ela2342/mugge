@@ -880,7 +880,7 @@ class TestMeasureOnlyRun:
         skipped = [m for m in sent if m.get("type") == "deploy_progress"]
         assert skipped == [{"type": "deploy_progress", "phase": "skipped",
                             "message": _MEASURE_ONLY_MSG}]
-        assert "F-348" in _MEASURE_ONLY_MSG
+        assert "US-174d" in _MEASURE_ONLY_MSG and "F-348" not in _MEASURE_ONLY_MSG
 
     @pytest.mark.parametrize("mock", [False, True], ids=["real", "mock"])
     def test_normal_end(self, env, mock):

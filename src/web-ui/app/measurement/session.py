@@ -55,7 +55,8 @@ _DEFAULT_PROFILE_NAME = "2way-80hz-sealed"
 # F-348 (PO c06db0a8 item 2): a session run is measure only. It stops after
 # filter generation into the output dir; deploy and verify are skipped with
 # this message. There is no opt-in; re-enabling is US-174d's deploy gate.
-_MEASURE_ONLY_MSG = "Measure only: install disabled until F-348 fix and US-174d"
+# TW (#99): F-348 is fixed; the install waits for US-174d only.
+_MEASURE_ONLY_MSG = "Measure only: install disabled until US-174d"
 
 # F-348/B1 (Architect a49947b8): the client output_dir is ignored for all
 # writes. Each session writes into a fresh run dir under a service-owned
