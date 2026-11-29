@@ -457,7 +457,7 @@ let
     { name = "pinned per r2: ovs 0, lk = at = 2 ms, rt 20 ms, mode 1 (Herm Wide), boost/alr off (limiter r4)"; ok =
         lib.all (inst: let r = limRecord.instances.${inst}; in
             r.ovs == 0 && r.lk == 2.0 && r.at == 2.0 && r.rt == 20.0 && r.mode == 1 && r.boost == 0 && r.alr == 0
-            && r.g_in == 1.0 && r.g_out == 1.0 && r.knee == 1.0 && r.dith == 0 && r.th > 0.003981 && r.th < 1.0)
+            && r.g_in == 1.0 && r.g_out == 1.0 && r.knee == 1.0 && r.dith == 0 && r.th >= 0.003981 && r.th < 1.0)
           (builtins.attrNames limRecord.instances); }
     { name = "every speaker channel conv -> delay -> gain -> limiter -> backstop clamp -> out (limiter r4, F-348 C5)"; ok =
         lib.all (ch: let p = limChains.${ch}; in

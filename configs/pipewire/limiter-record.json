@@ -2,8 +2,8 @@
  "backstop": {
   "clamp_left_hp": 0.0215061,
   "clamp_right_hp": 0.0215061,
-  "clamp_sub1_lp": 0.0215061,
-  "clamp_sub2_lp": 0.0215061
+  "clamp_sub1_lp": 0.191136,
+  "clamp_sub2_lp": 0.0
  },
  "cap_source": "amp_chain",
  "caps": {
@@ -25,7 +25,7 @@
   "sub2_lp": {
    "amp_clip_cap": 0.180444,
    "amp_clip_k_isp_db": 0.075,
-   "shipped_ceiling": 0.180444
+   "shipped_ceiling": 0.003981
   }
  },
  "delays": {
@@ -101,7 +101,7 @@
    "plugin": "http://lsp-plug.in/plugins/lv2/limiter_mono",
    "rt": 20.0,
    "scp": 1.0,
-   "th": 0.0203031
+   "th": 0.180444
   },
   "limiter_sub2": {
    "alr": 0,
@@ -119,7 +119,7 @@
    "plugin": "http://lsp-plug.in/plugins/lv2/limiter_mono",
    "rt": 20.0,
    "scp": 1.0,
-   "th": 0.0203031
+   "th": 0.003981
   }
  },
  "k_cal_db": 1.0,
@@ -150,10 +150,10 @@
    "speaker": "sub1"
   },
   "combined_sub2_lp.wav": {
-   "dbfs": -14.87,
+   "dbfs": -48.0,
    "f_max_hz": null,
    "k_isp_db": 0.075,
-   "limit": "same-kind",
+   "limit": "no-speaker",
    "node": "sub2_lp",
    "speaker": null
   }

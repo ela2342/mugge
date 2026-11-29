@@ -93,7 +93,11 @@ class TestExtractTopology:
         assert {n["name"] for n in clamps} == {
             "clamp_left_hp", "clamp_right_hp", "clamp_sub1_lp", "clamp_sub2_lp"}
         for n in clamps:
-            assert 0.0 < n["control"]["Max"] < 1.0
+            # Owner rule #99: sub 2 has no speaker in the boot profile: silent (0).
+            if n["name"] == "clamp_sub2_lp":
+                assert n["control"]["Max"] == 0.0
+            else:
+                assert 0.0 < n["control"]["Max"] < 1.0
             assert n["control"]["Min"] == -n["control"]["Max"]
 
     def test_limiter_nodes(self, topology):

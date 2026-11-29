@@ -125,31 +125,11 @@ pub fn parse_delays(text: &str) -> Result<BTreeMap<String, f64>, String> {
     Ok(out)
 }
 
-/// The shipped speakers' own record for the unmodified seed set: th per
-/// instance = the shipped ceiling (mains: the lower of L/R), clamp = th +
-/// 0.5 dB, the shipped FIR facts.
+/// The record of the unmodified seed set: the shipped record itself (owner
+/// rule #99: every limiter boots at its own speaker + amp value, a silent
+/// slot's clamp at 0).
 fn seed_record(shipped: &LimiterRecord) -> Result<LimiterRecord, String> {
-    let mut rec = shipped.clone();
-    let mut th: BTreeMap<&str, f64> = BTreeMap::new();
-    for (node, inst) in NODES {
-        let c = shipped
-            .caps
-            .get(node)
-            .ok_or_else(|| format!("the shipped limiter record has no caps for {}", node))?;
-        let e = th.entry(inst).or_insert(f64::INFINITY);
-        *e = e.min(c.shipped_ceiling);
-    }
-    for (inst, t) in &th {
-        rec.instances
-            .get_mut(*inst)
-            .ok_or_else(|| format!("the shipped limiter record has no {}", inst))?
-            .insert("th".to_string(), *t);
-    }
-    rec.backstop = NODES
-        .iter()
-        .map(|(node, inst)| (format!("clamp_{}", node), th[inst] * lin(CLAMP_ABOVE_TH_DB)))
-        .collect();
-    Ok(rec)
+    Ok(shipped.clone())
 }
 
 /// The loaded generation and its records, after G1 (loaded == current, the
@@ -376,8 +356,23 @@ pub fn plan_writes(shipped: &LimiterRecord, gen: &Generation, params: &BTreeMap<
             .backstop
             .get(&format!("clamp_{}", node))
             .ok_or_else(|| format!("{}: the limiter record has no clamp_{}", gen.name, node))?;
-        if !(th > 0.0) || !(clamp > 0.0) {
-            return Err(format!("{}: {} th {} / clamp {} not positive", gen.name, node, th, clamp));
+        if !(th > 0.0) || clamp < 0.0 || !clamp.is_finite() {
+            return Err(format!("{}: {} th {} / clamp {} not valid", gen.name, node, th, clamp));
+        }
+        if clamp == 0.0 {
+            // Owner rule (#99): a SILENT slot (no speaker / no power data):
+            // the clamp passes nothing, whatever the limiter's th.
+            if !done_inst.contains(&inst) {
+                writes.push(Write { key: format!("{}:th", inst), value: th, kind: WriteKind::Level });
+                done_inst.push(inst);
+            }
+            writes.push(Write { key: format!("clamp_{}:Min", node), value: 0.0, kind: WriteKind::Level });
+            writes.push(Write { key: format!("clamp_{}:Max", node), value: 0.0, kind: WriteKind::Level });
+            let key = format!("delay_{}:Delay (s)", node);
+            if params.contains_key(&key) {
+                writes.push(Write { key, value: gen.delays.get(node).copied().unwrap_or(0.0), kind: WriteKind::Delay });
+            }
+            continue;
         }
         let cap = cap_for(shipped, node)?;
         if th > cap * tol {
@@ -419,6 +414,7 @@ pub fn check_readback(writes: &[Write], params: &BTreeMap<String, f64>) -> Resul
             .get(&w.key)
             .ok_or_else(|| format!("read-back: {} not readable", w.key))?;
         let ok = match w.kind {
+            WriteKind::Level if w.value == 0.0 => got == 0.0,   // a silent clamp: exactly 0
             WriteKind::Level => {
                 got.signum() == w.value.signum() && (db(got.abs()) - db(w.value.abs())).abs() <= TH_TOLERANCE_DB
             }
@@ -537,7 +533,8 @@ mod tests {
         let e = check_drift(&boot, &q).unwrap_err();
         assert!(e.starts_with("limiter mismatch: limiter_sub1 drifted"), "{}", e);
         // After an open: the plan's writes are what GM last wrote.
-        let w = plan_writes(&s, &seed_gen(), &p).unwrap();
+        // A generation with other sub limits (the seed now equals the boot).
+        let w = plan_writes(&s, &gen_with_sub(-20.0), &p).unwrap();
         let after: BTreeMap<String, f64> = w.iter().map(|w| (w.key.clone(), w.value)).collect();
         let mut r = p.clone();
         r.extend(after);
@@ -555,7 +552,7 @@ mod tests {
             p.insert(format!("{}:Max", clamp), *v);
         }
         let boot = boot_writes(&s, &p);
-        let plan = plan_writes(&s, &seed_gen(), &p).unwrap();
+        let plan = plan_writes(&s, &gen_with_sub(-20.0), &p).unwrap();
         let mut live = p.clone();
         live.extend(plan.iter().map(|w| (w.key.clone(), w.value)));
         assert!(check_drift(&boot, &live).is_err(), "against the boot values alone: a false red");
@@ -564,6 +561,18 @@ mod tests {
         let mut odd = live.clone();
         odd.insert("limiter_sub2:th".into(), 0.9);
         assert!(check_drift_any(&[&boot, &plan], &odd).unwrap_err().starts_with("limiter mismatch: limiter_sub2"));
+    }
+
+    #[test]
+    fn silent_slot_writes_clamp_0_and_reads_it_back_exactly() {
+        let w = plan_writes(&shipped(), &seed_gen(), &running(true)).unwrap();
+        let min = w.iter().find(|w| w.key == "clamp_sub2_lp:Min").unwrap();
+        let max = w.iter().find(|w| w.key == "clamp_sub2_lp:Max").unwrap();
+        assert_eq!((min.value, max.value), (0.0, 0.0));
+        let mut p: BTreeMap<String, f64> = w.iter().map(|w| (w.key.clone(), w.value)).collect();
+        assert_eq!(check_readback(&w, &p), Ok(()));
+        p.insert("clamp_sub2_lp:Max".into(), 0.001);
+        assert!(check_readback(&w, &p).unwrap_err().starts_with("read-back: clamp_sub2_lp:Max"));
     }
 
     #[test]
@@ -577,9 +586,12 @@ mod tests {
     fn seed_record_is_the_shipped_speakers() {
         let g = seed_gen();
         let th = |i: &str| db(g.record.instances[i]["th"]);
+        // Owner rule #99: each slot its own speaker + amp value; sub 2 has no
+        // speaker in the boot profile, so it is SILENT (clamp 0).
+        assert_eq!(g.record.backstop["clamp_sub2_lp"], 0.0);
         assert!((th("limiter_mains") + 33.85).abs() < 0.01);
         assert!((th("limiter_sub1") + 14.873).abs() < 0.005);   // role K_isp (AE 39e268c3)
-        assert!((db(g.record.backstop["clamp_sub2_lp"]) - th("limiter_sub2") - 0.5).abs() < 1e-9);
+        assert!((db(g.record.backstop["clamp_sub1_lp"]) - th("limiter_sub1") - 0.5).abs() < 0.01);
     }
 
     #[test]
