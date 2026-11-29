@@ -303,6 +303,34 @@ reports only the static filter-generation checks from 4e.
     throughout the performance -- level meters with peak hold, spectrum
     analysis, system health (CPU, temperature, xrun count).
 
+    **Limiter chips.** Four small chips in the status bar, next to the clip
+    counter, on every tab: L (Left), R (Right), S1 (Sub 1), S2 (Sub 2). Each
+    chip shows its speaker's most serious current state. Hover (or tap) a
+    chip for its text. Headphones and IEM have no limiter, so they have no
+    chip. The states, most serious first:
+
+    | Chip | Colour | Meaning | Text |
+    |------|--------|---------|------|
+    | L PEAK 2 | red | a peak got past the limiter; the backstop clip caught it (count shown). The speaker got at most about 0.5 dB over its rating. It stays until you click the chip | "A peak got past the Left limiter. The backstop caught it (2 times). Click to clear." |
+    | L ✕ | red | the limiter is missing: that speaker has no protection, so the gate won't open | "Gate not opened: the Left limiter is missing, so Left is not protected." (mains: "Gate not opened: the mains limiter (Left and Right) is missing, so Left and Right are not protected.") |
+    | L ≠ | red | the limiter setting doesn't match the speaker profile or the loaded filters; the gate won't open until the setup is regenerated | "Gate not opened: the Left limiter setting doesn't match the speaker profile." (or "... the loaded filters.") |
+    | L ↓ (all four) | amber | fail-safe: a speaker or hardware value was missing, so every speaker is limited to the most fragile one's level. Safe, but quieter | "Safe but quieter: every speaker is limited to the level of the most fragile one until the data is fixed." |
+    | L | grey | normal | "Limiter ready." |
+    | L ? | grey | the limiter state can't be read (never shown as ready) | "Limiter state can't be read." |
+
+    - Red only means that protection has failed or is missing. Amber means
+      protected but quieter. Nothing blinks.
+    - Only a PEAK chip is clickable, and a click only acknowledges it.
+    - When the gate is refused for another reason (a mute running, not
+      confirmed, or the watchdog), the chips don't change; the reason shows
+      in the Config tab's gate line.
+    - Not shown (owner, D-121, "Hide until PW upgrade"): there is no
+      "limiter acting" state (amber "L -3") and there are no gain-reduction
+      bars on the Dashboard. PipeWire 1.6.2 doesn't report how much the
+      limiters are turning down. This is revisited after the PipeWire
+      upgrade. A grey "L" therefore means "ready", not "not limiting right
+      now".
+
 33. The **MUTE** button in the status bar is always available for emergencies.
     One click closes the audio gate and sets every output to zero, without
     dropping the PipeWire stream (no USBStreamer transient). When every output
