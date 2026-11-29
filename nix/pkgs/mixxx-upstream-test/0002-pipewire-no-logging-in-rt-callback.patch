@@ -1,0 +1,32 @@
+diff --git a/src/soundio/pipewireenumerator.cpp b/src/soundio/pipewireenumerator.cpp
+index 96fd8bb..0c56dc8 100644
+--- a/src/soundio/pipewireenumerator.cpp
++++ b/src/soundio/pipewireenumerator.cpp
+@@ -815,26 +815,15 @@ void PipewireEnumerator::callback(const spa_io_position* pos) {
+         spa_dict properties = SPA_DICT_INIT(propItems, std::size(propItems));
+ 
+         pw_thread_loop_lock(m_pPwThreadLoop);
+-        int res = pw_filter_update_properties(m_pPwFilter, nullptr, &properties);
++        pw_filter_update_properties(m_pPwFilter, nullptr, &properties);
+         pw_thread_loop_unlock(m_pPwThreadLoop);
+ 
+-        if (res < 0) {
+-            qDebug() << "PipewireEnumerator::setLatency "
+-                        "pw_filter_update_properties failed:"
+-                     << spa_strerror(res);
+-            qDebug() << "Unable to set requested samplerate";
+-        }
+-
+         const bool bufferSizeMismatch = m_forceQuantum && (framesPerBuffer != m_bufferSize);
+         const bool samplerateMismatch = m_forceSamplerate && (sampleRate != m_samplerate);
+         m_coLatencyParamsMismatch.set(bufferSizeMismatch || samplerateMismatch);
+     }
+ 
+     if (sampleRate != engineSamplerate || framesPerBuffer != engineBufferSize) {
+-        qDebug() << "PipewireEnumerator::callback requested"
+-                 << m_samplerate << "samples at" << m_bufferSize << "hz, provided"
+-                 << sampleRate << "samples at" << framesPerBuffer << "hz";
+-
+         m_coOutputLatencyMs.set(framesPerBuffer * 1000 / sampleRate);
+         m_coSamplerate.set(sampleRate);
+         m_coBufferSize.set(framesPerBuffer);

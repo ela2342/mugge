@@ -1,0 +1,98 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b2495e3..0320b63 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3823,6 +3823,9 @@ if(PIPEWIRE)
+       src/soundio/pipewireenumerator.cpp
+       src/soundio/sounddevicepipewire.cpp
+   )
++  if(BUILD_TESTING)
++    target_sources(mixxx-test PRIVATE src/test/pipewireenumerator_test.cpp)
++  endif()
+ endif()
+ 
+ # PortMidi
+diff --git a/src/soundio/pipewireenumerator.cpp b/src/soundio/pipewireenumerator.cpp
+index a4cb837..96fd8bb 100644
+--- a/src/soundio/pipewireenumerator.cpp
++++ b/src/soundio/pipewireenumerator.cpp
+@@ -800,7 +800,10 @@ void PipewireEnumerator::callback(const spa_io_position* pos) {
+         m_bufferSize = configBufferSize;
+     }
+ 
+-    if (forceChanged || latencyParamsChanged) {
++    if (needsForcedPropertiesUpdate(forceChanged,
++                latencyParamsChanged,
++                m_forceQuantum,
++                m_forceSamplerate)) {
+         std::string rate = m_forceSamplerate ? std::to_string(m_samplerate) : "";
+         std::string quantum = m_forceQuantum ? std::to_string(m_bufferSize) : "";
+ 
+diff --git a/src/soundio/pipewireenumerator.h b/src/soundio/pipewireenumerator.h
+index 322203d..a46ef36 100644
+--- a/src/soundio/pipewireenumerator.h
++++ b/src/soundio/pipewireenumerator.h
+@@ -51,6 +51,21 @@ class PipewireEnumerator : public SoundDeviceEnumerator {
+ 
+     QString getChannelString(uint32_t id, ChannelGroup channelGroup, bool input) const;
+ 
++    /// Returns whether the audio callback has to update the filter's
++    /// node.force-rate / node.force-quantum properties.
++    ///
++    /// Updating them needs the PipeWire thread loop lock, which must not be
++    /// taken from the real-time callback unless it is really needed: it can
++    /// deadlock against the thread loop. Without a forced rate or quantum the
++    /// properties stay empty, so a changed sample rate or buffer size alone
++    /// does not need an update.
++    static constexpr bool needsForcedPropertiesUpdate(bool forceChanged,
++            bool latencyParamsChanged,
++            bool forceQuantum,
++            bool forceSamplerate) {
++        return forceChanged || (latencyParamsChanged && (forceQuantum || forceSamplerate));
++    }
++
+   signals:
+     void deviceAdded(SoundDevicePointer pDevice);
+     void deviceRemoved(SoundDevicePointer pDevice);
+diff --git a/src/test/pipewireenumerator_test.cpp b/src/test/pipewireenumerator_test.cpp
+new file mode 100644
+index 0000000..6ca0aab
+--- /dev/null
++++ b/src/test/pipewireenumerator_test.cpp
+@@ -0,0 +1,36 @@
++#include "soundio/pipewireenumerator.h"
++
++#include <gtest/gtest.h>
++
++namespace {
++
++// The audio callback must only take the PipeWire thread loop lock (to update
++// node.force-rate / node.force-quantum) if a rate or quantum is forced, or if
++// forcing was just switched on or off.
++
++TEST(PipewireEnumeratorTest, NoUpdateWithoutForcing) {
++    // The graph changed the buffer size (e.g. quantum 256 instead of the
++    // initial 1024), nothing is forced: no update, no lock.
++    EXPECT_FALSE(PipewireEnumerator::needsForcedPropertiesUpdate(false, true, false, false));
++    EXPECT_FALSE(PipewireEnumerator::needsForcedPropertiesUpdate(false, false, false, false));
++}
++
++TEST(PipewireEnumeratorTest, UpdateWhenForcedValueChanges) {
++    EXPECT_TRUE(PipewireEnumerator::needsForcedPropertiesUpdate(false, true, true, false));
++    EXPECT_TRUE(PipewireEnumerator::needsForcedPropertiesUpdate(false, true, false, true));
++    EXPECT_TRUE(PipewireEnumerator::needsForcedPropertiesUpdate(false, true, true, true));
++}
++
++TEST(PipewireEnumeratorTest, NoUpdateWhileForcedValueIsUnchanged) {
++    EXPECT_FALSE(PipewireEnumerator::needsForcedPropertiesUpdate(false, false, true, false));
++    EXPECT_FALSE(PipewireEnumerator::needsForcedPropertiesUpdate(false, false, false, true));
++}
++
++TEST(PipewireEnumeratorTest, UpdateWhenForcingIsToggled) {
++    // Switching forcing off must clear the properties again.
++    EXPECT_TRUE(PipewireEnumerator::needsForcedPropertiesUpdate(true, false, false, false));
++    EXPECT_TRUE(PipewireEnumerator::needsForcedPropertiesUpdate(true, false, true, false));
++    EXPECT_TRUE(PipewireEnumerator::needsForcedPropertiesUpdate(true, true, false, true));
++}
++
++} // namespace

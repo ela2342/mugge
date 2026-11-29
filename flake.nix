@@ -316,6 +316,12 @@
           # Unwrapped Mixxx (for NixOS or debugging)
           mixxx = pkgs.mixxx;
 
+          # SCRATCH (scratch/mixxx-upstream-test): Mixxx main + the upstream
+          # PR patches, with their unit tests (mixxx-upstream-test.yml).
+          mixxx-upstream-test = pkgs.callPackage ./nix/pkgs/mixxx-upstream-test.nix {
+            mixxx-main = pkgs.callPackage ./nix/pkgs/mixxx-main.nix { pipewire = pipewire-patched; };
+          };
+
           # Wrapped Mixxx with nixGL + host PipeWire/JACK (for non-NixOS)
           mixxx-gl = mixxx-wrapped;
 

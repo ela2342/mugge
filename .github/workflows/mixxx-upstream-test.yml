@@ -1,0 +1,84 @@
+# SCRATCH (branch scratch/mixxx-upstream-test only, never on main): test the
+# two patches prepared for an upstream Mixxx PR (the PipeWire RT-callback lock
+# fix + no logging in the RT callback) before the owner files them. Architect
+# test shape 8f6ac9cf; AE T3.
+#   build-and-test: build Mixxx main fae4009a + both patches with
+#     BUILD_TESTING=ON (a real CMake configure + build, incl. the new
+#     target_sources(mixxx-test) hook) and run the new gtest cases
+#     (nix/pkgs/mixxx-upstream-test.nix).
+#   pre-commit: Mixxx's own pinned pre-commit hooks on the two patches.
+# Same rules as build-pi-closure.yml: workflow_dispatch only, contents: read,
+# the same SHA-pinned actions, no token use, no cachix push (read only).
+name: Mixxx upstream patch test (manual, scratch)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mixxx-upstream-test-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6 (= v6.1.0)
+
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b  # v31 = upstream master HEAD on 2026-10-24 (2 commits after v31.11.2; ships Nix 2.35.4)
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.35.4/install
+          extra_nix_config: |
+            allow-import-from-derivation = false
+
+      # Read-only substitution from the mugge cache (no authToken, no push).
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866  # v17
+        with:
+          name: mugge
+          skipPush: true
+
+      - name: Build Mixxx with the upstream patches and run their unit tests
+        run: |
+          set -euo pipefail
+          echo "ref=${GITHUB_REF} head_sha=${GITHUB_SHA}"
+          out=$(nix build -L --no-link --print-out-paths .#packages.aarch64-linux.mixxx-upstream-test)
+          echo "built: $out"
+          echo "=== gtest log ==="
+          cat "$out/share/mixxx-upstream-test/gtest.log"
+
+  pre-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6 (= v6.1.0)
+        with:
+          path: mugge
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6 (= v6.1.0)
+        with:
+          repository: mixxxdj/mixxx
+          ref: fae4009a0ba0762db4a54dc02e6e885331a76999
+          path: mixxx
+          persist-credentials: false
+
+      - name: Apply the two patches as two commits (runner-local, never pushed)
+        working-directory: mixxx
+        run: |
+          set -euo pipefail
+          git switch -c upstream-patch-test
+          for p in ../mugge/nix/pkgs/mixxx-upstream-test/000*.patch; do
+            git apply --index "$p"
+            git -c user.name="Gabriela Bogk" -c user.email=ela@andreas.org \
+              commit -q --no-verify -m "test: $(basename "$p")"
+          done
+          git log --oneline -3
+
+      - name: Mixxx pre-commit hooks on the patched files
+        working-directory: mixxx
+        run: |
+          set -euo pipefail
+          pipx run pre-commit run --show-diff-on-failure \
+            --from-ref fae4009a0ba0762db4a54dc02e6e885331a76999 --to-ref HEAD
