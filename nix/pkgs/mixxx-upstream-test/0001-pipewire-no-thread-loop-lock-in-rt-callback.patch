@@ -1,13 +1,16 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index b2495e3..4c20d4a 100644
+index b2495e3..f5763ae 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -3823,6 +3823,9 @@ if(PIPEWIRE)
+@@ -3823,6 +3823,12 @@ if(PIPEWIRE)
        src/soundio/pipewireenumerator.cpp
        src/soundio/sounddevicepipewire.cpp
    )
 +  if(BUILD_TESTING)
-+    target_sources(mixxx-test PRIVATE src/test/pipewireforcedproperties_test.cpp)
++    target_sources(
++      mixxx-test
++      PRIVATE src/test/pipewireforcedproperties_test.cpp
++    )
 +  endif()
  endif()
  
