@@ -175,19 +175,12 @@ in
         Type = "simple";
         ExecStartPre = "${waitNodes}";
         # Never --start-autodj: nothing plays by itself (AE 60e81d98 P3).
-        # --developer: Mixxx main only selects its PipeWire backend in
-        # developer mode (soundmanager.h isPipewireSelected():
-        # getDeveloper() && [App] pipewire). Without it Mixxx falls back to
-        # PortAudio/JACK and rewrites soundconfig.xml (1c test boot, worker-5
-        # wsa-1c-native-tb). Side effects: a Developer menu (in the hidden menu
-        # bar), performance stats, Debug log level, and a qWarning on each
-        # underflow in the audio callback. --log-level warning (Architect)
-        # puts the stderr/journal level back to Mixxx's default (Warning,
-        # util/logging.h kLogLevelDefault): developer mode would raise it to
-        # Debug, which also logs every controller MIDI message. mixxx.log
-        # still gets Debug/Info lines as without --developer (logging.cpp).
+        # No --developer: nix/pkgs/patches/mixxx-main-f595-f584.patch removes
+        # the developer gate on the PipeWire backend (F-584), so [App]
+        # pipewire 1 alone selects it. --log-level warning stays (Mixxx's
+        # default journal level, util/logging.h; mixxx.log is unaffected).
         ExecStart = if native
-          then "${mixxx}/bin/mixxx --full-screen --locale C --developer --log-level warning"
+          then "${mixxx}/bin/mixxx --full-screen --locale C --log-level warning"
           else "${pwJack} ${mixxx}/bin/mixxx --full-screen";
         Restart = "on-failure";
         RestartSec = 5;

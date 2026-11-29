@@ -28,6 +28,13 @@ mixxx.overrideAttrs (old: {
   # nixpkgs' 2.5.x postPatch (a libdjinterop version substitution) does not
   # apply to main.
   postPatch = "";
+  # F-595 + F-584 (worker-6 a47182a5, Architect confirmed): (1) the RT
+  # callback takes the PipeWire thread-loop lock for
+  # pw_filter_update_properties only when a quantum/rate is forced (it
+  # deadlocked at startup when the graph quantum != 1024); (2) no qDebug from
+  # the RT callback; (3) [App] pipewire selects the backend without
+  # --developer.
+  patches = (old.patches or [ ]) ++ [ ./patches/mixxx-main-f595-f584.patch ];
   buildInputs = old.buildInputs ++ [ pipewire kdePackages.qtshadertools glib ];
   cmakeFlags = old.cmakeFlags ++ [
     "-DPIPEWIRE=ON"
