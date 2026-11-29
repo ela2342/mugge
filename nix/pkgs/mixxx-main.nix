@@ -35,7 +35,16 @@ mixxx.overrideAttrs (old: {
   # the RT callback; (3) [App] pipewire selects the backend without
   # --developer.
   patches = (old.patches or [ ]) ++ [ ./patches/mixxx-main-f595-f584.patch ];
-  buildInputs = old.buildInputs ++ [ pipewire kdePackages.qtshadertools glib ];
+  # 1c-native run 46188232073: nixos-25.11 (812b3986) has no aarch64 libsecret
+  # in cache.nixos.org (out and dev 404), so the runner rebuilt it, and its own
+  # D-Bus timing test (test-collection, SIGTRAP: "recipient disconnected
+  # without replying") failed. Mixxx's own libsecret is built without its test
+  # suite (which also drops gjs, a check-only input). Scoped to Mixxx's
+  # buildInputs only; everything else keeps the stock libsecret.
+  buildInputs = map
+    (p: if (p.pname or "") == "libsecret" then p.overrideAttrs { doCheck = false; } else p)
+    old.buildInputs
+    ++ [ pipewire kdePackages.qtshadertools glib ];
   cmakeFlags = old.cmakeFlags ++ [
     "-DPIPEWIRE=ON"
     "-DENGINEPRIME=OFF"
