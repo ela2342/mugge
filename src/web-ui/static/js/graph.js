@@ -25,6 +25,7 @@
     var SVG_H = 480;
     var NODE_W = 160;
     var NODE_W_NARROW = 120;
+    var NODE_W_MID = 150;      // F-597: limiter/clamp nodes, full labels
     var HEADER_H = 24;
     var PORT_ROW_H = 22;
     var PORT_PAD = 8;
@@ -124,7 +125,7 @@
     // -- Node builder --
 
     function buildNode(opts) {
-        var w = opts.narrow ? NODE_W_NARROW : NODE_W;
+        var w = opts.mid ? NODE_W_MID : (opts.narrow ? NODE_W_NARROW : NODE_W);
         var maxPorts = Math.max(
             opts.inputs ? opts.inputs.length : 0,
             opts.outputs ? opts.outputs.length : 0
@@ -163,7 +164,7 @@
         }));
 
         // Title (F-085 #9: truncate with ellipsis + tooltip for overflow)
-        var maxChars = opts.narrow ? 12 : 17;
+        var maxChars = opts.mid ? 16 : (opts.narrow ? 12 : 17);
         var displayLabel = opts.label;
         if (displayLabel.length > maxChars) {
             displayLabel = displayLabel.substring(0, maxChars - 1) + "\u2026";
@@ -178,7 +179,7 @@
 
         // Sublabel (description) — truncate defensively (F-085 #9)
         if (opts.sublabel) {
-            var subMax = opts.narrow ? 16 : 22;
+            var subMax = opts.mid ? 19 : (opts.narrow ? 16 : 22);
             var displaySub = opts.sublabel;
             if (displaySub.length > subMax) {
                 displaySub = displaySub.substring(0, subMax - 1) + "\u2026";
@@ -327,7 +328,7 @@
         var narrow = hasClamps || hasLimiters;
         var convX, gainX, limX, clampX;
         if (hasLimiters) {
-            var gap4 = NODE_W_NARROW + 16;   // 4 narrow columns, no overlap
+            var gap4 = NODE_W_MID + 16;      // 4 columns, no overlap
             convX = parentX - 1.5 * gap4;
             gainX = parentX - 0.5 * gap4;
             limX = parentX + 0.5 * gap4;
@@ -382,6 +383,7 @@
                 x: clampX, y: ky,
                 inputs: ["In"], outputs: ["Out"],
                 narrow: true,
+                mid: hasLimiters,
                 state: "active",
                 gm_managed: true
             });
@@ -433,11 +435,12 @@
             var ln = buildNode({
                 id: "gv-int-" + lname,
                 label: "limiter " + lname.replace("limiter_", ""),
-                sublabel: typeof th === "number" ? "th " + dbfs(th) : "",
+                sublabel: typeof th === "number" ? dbfs(th) : "",
                 colorKey: "dsp",
                 x: limX, y: ly,
                 inputs: ins.length ? ins : ["in"], outputs: outs.length ? outs : ["out"],
                 narrow: true,
+                mid: true,
                 state: "active",
                 gm_managed: true
             });
@@ -645,7 +648,7 @@
         var colX;
         if (hasLimiterInternal) {
             // F-597: conv, gain, limiter, clamp need 4 narrow sub-columns.
-            colX = [80, 330, 590, 920];
+            colX = [80, 330, 640, 1010];
         } else if (hasInternal) {
             // 4 sub-columns: source, conv, gain, output
             colX = [80, 280, 440, 640];
