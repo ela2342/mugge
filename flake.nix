@@ -274,6 +274,42 @@
           fi
         '';
 
+        # F-504: runs a cargo command on a FRESH copy of this flake's src/,
+        # so a local test can never reuse a stale build. Usage:
+        #   cargo-fresh <suite> <subdir of src> <command...>
+        # The store copy of the tree has every mtime at 1970, so cargo, which
+        # decides freshness by mtime, never saw an edited source in the fixed
+        # target dir and could run an old binary. The copy gets current
+        # mtimes, so the workspace's own crates are rebuilt on every run; the
+        # per-suite target dir ($HOME/.cargo-target/pi4audio-<suite>) keeps
+        # the registry dependencies cached and does not grow per edit. A
+        # per-suite flock serializes concurrent runs (two worktrees), which
+        # share the copy and the target dir. The repo's other top-level
+        # entries (configs/, ...) are linked next to the copy, for tests that
+        # read ../../configs via CARGO_MANIFEST_DIR.
+        cargoFresh = pkgs.writeShellScript "cargo-fresh" ''
+          set -euo pipefail
+          base="''${HOME:-/tmp}/.cargo-target"
+          mkdir -p "$base"
+          exec ${pkgs.flock}/bin/flock "$base/pi4audio-$1.lock" \
+            ${pkgs.bash}/bin/bash -c '
+              set -euo pipefail
+              suite=$1; sub=$2; shift 2
+              base="''${HOME:-/tmp}/.cargo-target"
+              work="$base/pi4audio-$suite-src"
+              rm -rf "$work"
+              mkdir -p "$work"
+              cp -R ${repoSrc}/src "$work/src"
+              chmod -R u+w "$work/src"
+              for e in ${repoSrc}/*; do
+                [ "$(basename "$e")" = src ] || ln -s "$e" "$work/$(basename "$e")"
+              done
+              export CARGO_TARGET_DIR="$base/pi4audio-$suite"
+              cd "$work/src/$sub"
+              exec "$@"
+            ' cargo-fresh "$@"
+        '';
+
         # F-335 regression guard. App scripts must refer to the repo tree as
         # `repoSrc`: a path stringified without string context is never copied
         # into the store under Nix >= 2.35 (lazy trees), so the script `cd`s
@@ -595,11 +631,11 @@
               echo ""
               echo "=== audio-common tests ==="
               cd ${repoSrc}/src
-              HOME="''${HOME:-/tmp}" CARGO_TARGET_DIR="''${HOME:-/tmp}/.cargo-target/pi4audio-ws" PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.stdenv.cc}/bin:$PATH" ${cargoTestNonEmpty} cargo test --locked -p audio-common 2>&1
+              HOME="''${HOME:-/tmp}" PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.stdenv.cc}/bin:$PATH" ${cargoFresh} ws . ${cargoTestNonEmpty} cargo test --locked -p audio-common 2>&1
               echo ""
               echo "=== graph-manager tests ==="
               cd ${repoSrc}/src/graph-manager
-              HOME="''${HOME:-/tmp}" CARGO_TARGET_DIR="''${HOME:-/tmp}/.cargo-target/pi4audio-gm" PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.stdenv.cc}/bin:$PATH" ${cargoTestNonEmpty} cargo test --locked --no-default-features --release 2>&1
+              HOME="''${HOME:-/tmp}" PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.stdenv.cc}/bin:$PATH" ${cargoFresh} gm graph-manager ${cargoTestNonEmpty} cargo test --locked --no-default-features --release 2>&1
               echo ""
               echo "All test suites passed."
               echo "(pcm-bridge and signal-gen: run nix run .#test-pcm-bridge / .#test-signal-gen on Linux)"
@@ -613,10 +649,8 @@
             program = "${pkgs.writeShellScript "test-audio-common" ''
               set -euo pipefail
               export HOME="''${HOME:-/tmp}"
-              export CARGO_TARGET_DIR="''${HOME}/.cargo-target/pi4audio-ws"
               export PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.stdenv.cc}/bin:$PATH"
-              cd ${repoSrc}/src
-              exec ${cargoTestNonEmpty} cargo test --locked -p audio-common "$@"
+              exec ${cargoFresh} ws . ${cargoTestNonEmpty} cargo test --locked -p audio-common "$@"
             ''}";
           };
 
@@ -625,10 +659,8 @@
             program = "${pkgs.writeShellScript "test-graph-manager" ''
               set -euo pipefail
               export HOME="''${HOME:-/tmp}"
-              export CARGO_TARGET_DIR="''${HOME}/.cargo-target/pi4audio-gm"
               export PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.stdenv.cc}/bin:$PATH"
-              cd ${repoSrc}/src/graph-manager
-              exec ${cargoTestNonEmpty} cargo test --locked --no-default-features "$@"
+              exec ${cargoFresh} gm graph-manager ${cargoTestNonEmpty} cargo test --locked --no-default-features "$@"
             ''}";
           };
 
@@ -659,11 +691,11 @@
               echo ""
               echo "=== audio-common tests ==="
               cd ${repoSrc}/src
-              HOME="''${HOME:-/tmp}" CARGO_TARGET_DIR="''${HOME:-/tmp}/.cargo-target/pi4audio-ws" PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.stdenv.cc}/bin:$PATH" ${cargoTestNonEmpty} cargo test --locked -p audio-common 2>&1
+              HOME="''${HOME:-/tmp}" PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.stdenv.cc}/bin:$PATH" ${cargoFresh} ws . ${cargoTestNonEmpty} cargo test --locked -p audio-common 2>&1
               echo ""
               echo "=== graph-manager tests ==="
               cd ${repoSrc}/src/graph-manager
-              HOME="''${HOME:-/tmp}" CARGO_TARGET_DIR="''${HOME:-/tmp}/.cargo-target/pi4audio-gm" PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.stdenv.cc}/bin:$PATH" ${cargoTestNonEmpty} cargo test --locked --no-default-features --release 2>&1
+              HOME="''${HOME:-/tmp}" PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.stdenv.cc}/bin:$PATH" ${cargoFresh} gm graph-manager ${cargoTestNonEmpty} cargo test --locked --no-default-features --release 2>&1
               echo ""
               echo "========== test-integration-browser (browser tests) =========="
               export PLAYWRIGHT_BROWSERS_PATH="${pkgs.playwright-driver.browsers}"
@@ -682,13 +714,11 @@
             program = "${pkgs.writeShellScript "test-level-bridge" ''
               set -euo pipefail
               export HOME="''${HOME:-/tmp}"
-              export CARGO_TARGET_DIR="''${HOME}/.cargo-target/pi4audio-ws"
               export PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.pkg-config}/bin:${pkgs.stdenv.cc}/bin:$PATH"
               export PKG_CONFIG_PATH="${pkgs.pipewire.dev}/lib/pkgconfig''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
               export LIBCLANG_PATH="${pkgs.llvmPackages.libclang.lib}/lib"
               export BINDGEN_EXTRA_CLANG_ARGS="-isystem ${pkgs.llvmPackages.libclang.lib}/lib/clang/${pkgs.llvmPackages.libclang.version}/include -isystem ${pkgs.glibc.dev}/include"
-              cd ${repoSrc}/src
-              exec ${cargoTestNonEmpty} cargo test --locked -p level-bridge "$@"
+              exec ${cargoFresh} ws . ${cargoTestNonEmpty} cargo test --locked -p level-bridge "$@"
             ''}";
           };
 
@@ -697,13 +727,11 @@
             program = "${pkgs.writeShellScript "test-pcm-bridge" ''
               set -euo pipefail
               export HOME="''${HOME:-/tmp}"
-              export CARGO_TARGET_DIR="''${HOME}/.cargo-target/pi4audio-ws"
               export PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.pkg-config}/bin:${pkgs.stdenv.cc}/bin:$PATH"
               export PKG_CONFIG_PATH="${pkgs.pipewire.dev}/lib/pkgconfig''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
               export LIBCLANG_PATH="${pkgs.llvmPackages.libclang.lib}/lib"
               export BINDGEN_EXTRA_CLANG_ARGS="-isystem ${pkgs.llvmPackages.libclang.lib}/lib/clang/${pkgs.llvmPackages.libclang.version}/include -isystem ${pkgs.glibc.dev}/include"
-              cd ${repoSrc}/src
-              exec ${cargoTestNonEmpty} cargo test --locked -p pcm-bridge "$@"
+              exec ${cargoFresh} ws . ${cargoTestNonEmpty} cargo test --locked -p pcm-bridge "$@"
             ''}";
           };
 
@@ -712,13 +740,11 @@
             program = "${pkgs.writeShellScript "test-signal-gen" ''
               set -euo pipefail
               export HOME="''${HOME:-/tmp}"
-              export CARGO_TARGET_DIR="''${HOME}/.cargo-target/pi4audio-ws"
               export PATH="${pkgs.cargo}/bin:${pkgs.rustc}/bin:${pkgs.pkg-config}/bin:${pkgs.stdenv.cc}/bin:$PATH"
               export PKG_CONFIG_PATH="${pkgs.pipewire.dev}/lib/pkgconfig''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
               export LIBCLANG_PATH="${pkgs.llvmPackages.libclang.lib}/lib"
               export BINDGEN_EXTRA_CLANG_ARGS="-isystem ${pkgs.llvmPackages.libclang.lib}/lib/clang/${pkgs.llvmPackages.libclang.version}/include -isystem ${pkgs.glibc.dev}/include"
-              cd ${repoSrc}/src
-              exec ${cargoTestNonEmpty} cargo test --locked -p pi4audio-signal-gen "$@"
+              exec ${cargoFresh} ws . ${cargoTestNonEmpty} cargo test --locked -p pi4audio-signal-gen "$@"
             ''}";
           };
 
