@@ -497,6 +497,13 @@ LEVEL_FLOOR_DB = -120.0
 # hw-out channels fed by a stimulus on Mixxx out 1-2 in DJ mode: mains
 # L/R (1:1) and both subs (L+R sum), routing.rs dj_links.
 STIMULUS_HW_OUT_CHANNELS = (0, 1, 2, 3)
+# D-124 (#99, owner: "The only safe value for an unknown speaker is negative
+# infinity"): local-demo's boot profile has no speaker on sub 2, so hw-out
+# ch 3 stays SILENT after Open Gate (clamp 0). team-lead: assert it silent,
+# don't drop it. Floor checks still cover all four stimulus channels.
+SILENT_AFTER_OPEN_HW_OUT_CHANNELS = (3,)
+SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS = tuple(
+    ch for ch in STIMULUS_HW_OUT_CHANNELS if ch not in SILENT_AFTER_OPEN_HW_OUT_CHANNELS)
 
 
 def virtual_stack_refusal(backend: str, pw_objects) -> str | None:
