@@ -71,7 +71,11 @@ def _identities_dir() -> Path:
 
 
 def _hardware_dir() -> Path:
-    """configs/hardware next to configs/speakers (the cfgroot view on the Pi)."""
+    """The hardware dir (PI4AUDIO_HARDWARE_DIR, as hardware_routes; on the Pi
+    the cfgroot view), else configs/hardware next to configs/speakers."""
+    env = os.environ.get("PI4AUDIO_HARDWARE_DIR")
+    if env and Path(env).is_dir():
+        return Path(env)
     return _speakers_base().parent / "hardware"
 
 # Default directories (overridable via env vars for testing)

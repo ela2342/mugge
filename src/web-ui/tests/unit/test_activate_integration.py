@@ -59,6 +59,7 @@ def env(tmp_path, monkeypatch):
     pw_conf = tmp_path / "pw_conf"
     pw_conf.mkdir()
     monkeypatch.setenv("MUGGE_COEFFS_DIR", str(store))
+    monkeypatch.setenv("PI4AUDIO_HARDWARE_DIR", str(configs / "hardware"))
     monkeypatch.setenv("PI4AUDIO_PW_CONF_DIR", str(pw_conf))
     monkeypatch.setattr(filter_routes, "_speakers_base", lambda: configs / "speakers")
     monkeypatch.setattr(filter_routes, "DEFAULT_OUTPUT_DIR", str(tmp_path / "output"))
