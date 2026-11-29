@@ -19,8 +19,9 @@
     var currentVenue = null;   // active venue name
     var gateOpen = false;      // drives the Open/Close buttons
     // What the server says (gate.state on /ws/system): "open", "closed" or
-    // "unknown"; null until the first reading. UX: unknown shows UNKNOWN in
-    // red, a running mute sweep shows MUTING, both as the gate banner does.
+    // "unknown"; null until the first reading. UX: unknown (and no reading
+    // yet) shows UNKNOWN in red, a running mute sweep shows MUTING in red,
+    // both as the gate banner does.
     var serverState = null;
     var muting = false;
     // After this tab's own Open/Close, a /ws/system reading taken just before
@@ -56,8 +57,8 @@
         if (indicator) {
             if (muting) {
                 indicator.textContent = "MUTING";
-                indicator.className = "gate-indicator gate-closed c-warning";
-            } else if (serverState === "unknown") {
+                indicator.className = "gate-indicator gate-closed c-danger";
+            } else if (serverState === "unknown" || serverState === null) {
                 indicator.textContent = "UNKNOWN";
                 indicator.className = "gate-indicator gate-closed c-danger";
             } else {
