@@ -42,6 +42,15 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- PI STATE 2026-11-29 (v384; supersedes the v383 Pi-state line below):
+  ROLLED BACK to #88 (9v245cbq) after F-595 (native Mixxx startup
+  deadlock, cause confirmed, gig-blocking). Rollback PASSED: Mixxx
+  2.5.3 on a fresh library DB; the owner's native-Mixxx DB kept as
+  ~/.mixxx/mixxxdb.sqlite.main-schema40 (5e62787a). main (jygp2316)
+  stays on the Pi, not default. #88 runs q1024 (pre-D-108); NEXT:
+  switch the default to 1b (lxfvf6k4: q256, 443, the dropout fix)
+  after the Architect's 3 checks. The owner decides the Mixxx default
+  (native patched vs 2.5) in the morning.
 - PI STATE 2026-11-29 night (v383; supersedes the v382 Pi-state line
   below): the Pi DEFAULT is now main b58e1368 (jygp2316, gen 9); the
   platform passes (US-183 AC6 met), but native Mixxx DEADLOCKED at
@@ -3837,6 +3846,66 @@ priority!"
     Mac GC result; F-593 (owner cables, morning); the morning summary
     (PM); F-594; F-582; the AC13 restatement at q256 (PO, D-108). The
     amps-on state (header) applies. Others as in v382.
+  - v383 PUSHED (CM): 80d4e70b22a59701b654f9989d410d139434df02. v384
+    bases on it and consumes PM addendum 193
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v384-add193-20261129.txt,
+    sha256
+    b986011589b8e31e30d894ee5ebe400f9c9c8b2f520994da99d4da9e3475cc8e).
+    Built at MILESTONE: the rollback to #88 (a Pi result).
+  - F-595 RE-RATED by the AE: GIG-BLOCKING. AE, verbatim: "an
+    intermittent Mixxx startup deadlock on native PW (links stuck
+    negotiating). It fails SAFE (no sound; the driver and gate are
+    unaffected) but blocks gigs, because the autostart can leave no
+    playable Mixxx." Architect reading 38ad9b38: a Mixxx-side startup
+    lock, NOT F-587 (the convolver chain was running), so the F-587
+    fix does not cover it; the F-587 acceptance must also confirm that
+    the Mixxx UI loaded. CAUSE CONFIRMED (worker-6 a47182a5; the
+    Architect read it in Mixxx fae4009a pipewireenumerator.cpp):
+    native Mixxx's RT callback calls pw_filter_update_properties under
+    the main-loop lock when its default 1024 differs from the graph's
+    256 -> an intermittent startup deadlock at q256. No config
+    workaround; no return to q1024 (team-lead; D-108 stands).
+  - F-595 FIX GO (team-lead): worker-6's Mixxx patch set on the NEW
+    branch ws/A-mixxx-f595-patch: P1 property update only when
+    forcing; P2 no RT-thread logging; the F-584 gate removal; drop
+    --developer (so it also implements F-584). Architect + AE review,
+    an ARM rebuild, a TEST generation with its own 5-cold-boot loop;
+    uses the schema-40 DB as is. The OWNER decides the default. MIXXX
+    2.5 VARIANT (worker-6, ws/A-mixxx25-variant d82d7a16,
+    nativePipewire = false) BUILT: ARM run 46207053906,
+    /nix/store/x35ycpv914xbgyqy7fzsjwwjqm359kcg-nixos-system-mugge-25.11.20260320.812b398;
+    a test generation, not staged. Option for the owner (Architect):
+    Mixxx 2.5 via pw-jack as the gig default until native starts
+    reliably (morning summary decision 1).
+  - PI RESULT, ROLLBACK TO #88 (team-lead fallback ruling; grant
+    CM-CHG-.89-ROLLBACK-88, df825192; worker-5 runs/rollback-88, SUMS
+    b6659079): Mixxx stopped 00:35:47Z; the owner's DB renamed with mv
+    -n: ~/.mixxx/mixxxdb.sqlite (368640 B) ->
+    mixxxdb.sqlite.main-schema40, sha256
+    5e62787a8673d6f1697b3cca571fe390eb04e19a4286cf41f4c4883efc67e13e;
+    no -wal / -shm; nothing deleted. PASSED: boot 12ddea2a, default
+    9v245cbq (config.txt 5c33fffd); Mixxx 2.5.3 full screen, UI loaded
+    (V3D, LateNight) on a FRESH DB already listing the owner's tracks;
+    the renamed DB untouched (tonight's cues / analysis in it;
+    renaming it back returns to native later); JACK links correct; 0
+    Mixxx -> USBStreamer; one USBStreamer; gate closed; 16/16 = 0; no
+    failed units; 70 C. #88: q1024, no 443. Kept: g/jygp2316 (main)
+    and all g/ dirs; profile system-9 -> jygp2316; only config.txt
+    points at #88.
+  - MAC NIX GC RESULT (owner GO; cm-relay/gc3-20261129/): rc 0; 9492
+    store paths deleted, 8.7 GiB freed; 3.85 -> 13.7 GiB free; all GC
+    roots and out-links kept; no VM compaction, no other deletes. DISK
+    HOLD LIFTED. LIMITER PARITY (Architect, worker-10): local-demo
+    gets the limiter chain + --limiter-record. The main cold-boot loop
+    followed the QE criteria (35a463b2; stop at the first non-clean
+    boot).
+  - OPEN TRACKING (v384; supersedes v383's line): switch the default
+    to 1b (Architect's 3 checks); F-595 patch (review, build,
+    5-cold-boot test); the owner's morning decisions (Mixxx default,
+    limiter lights, workflow model, hardware, disk); the next WS-A PR
+    (F-587, filters, limiter); F-593 cables; F-594; F-582; the AC13
+    restatement at q256 (PO). The amps-on state (header) applies.
+    Others as in v383.
 
 ## Reserved IDs
 
@@ -5460,6 +5529,17 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-595 UPDATE (v384; supersedes "candidate" and the "unproven"
+  hypotheses in the entry below):** GIG-BLOCKING (AE). Cause
+  confirmed: native Mixxx's RT callback calls
+  pw_filter_update_properties under the main-loop lock when its
+  default buffer 1024 differs from the graph's 256 (worker-6 a47182a5;
+  Mixxx fae4009a pipewireenumerator.cpp). Not F-587 (Architect
+  38ad9b38). Fix: worker-6's patch set on ws/A-mixxx-f595-patch (also
+  implements F-584), test generation with a 5-cold-boot loop; the
+  owner decides the default. Interim: the Pi rolled back to #88 (Mixxx
+  2.5), PASSED (SUMS b6659079).
 
 - **F-595** P1, gig-blocking candidate (PM reading; AE + Architect
   rate it; worker-6 desk diagnosis): native Mixxx DEADLOCKED at
