@@ -90,25 +90,32 @@
         echo $opencl/lib/libRusticlOpenCL.so > $opencl/etc/OpenCL/vendors/rusticl.icd
       '';
     });
-
-    # PipeWire 1.6.12 (US-128, F-554): source (audio-pins.nix) + recipe/patches
-    # from nixpkgs-pw (pwUnstablePkg, flake.nix mkPipewire), build deps from
-    # nixos-25.11, plus the US-112 convolver-reload patch. Bluetooth and
-    # libcamera off. The same builder gives the Rust services their libpipewire.
-    pipewire = import ../pkgs/pipewire-system.nix {
-      inherit (prev) lib;
-      base = prev.pipewire;
-      recipe = pwUnstablePkg;
-    };
-
-    # WirePlumber 0.5.19 (F-554, audio-pins.nix): only the source moves. The
-    # 25.11 recipe and build deps stay (meson 1.9.1, glib 2.86, Lua 5.4.7; 0.5.19
-    # needs meson >= 0.59, glib >= 2.68, Lua 5.3-5.5, libpipewire >= 1.0.2);
-    # the meson flags are the same as nixpkgs-pw's 0.5.19 recipe. Built against
-    # the PipeWire above.
-    wireplumber = prev.wireplumber.overrideAttrs
-      (audioPins.pinSrc prev.fetchFromGitLab "wireplumber" audioPins.wireplumber);
   })];
+
+  # PipeWire 1.6.12 + WirePlumber 0.5.19 (US-128, F-554) for the SYSTEM
+  # audio stack only, not as a global overlay: an overlay re-based every
+  # package that links libpipewire (sdl3, ffmpeg, libadwaita, zenity, ...)
+  # onto 1.6.12, a mass rebuild with nothing in any cache (PR #97 Pi build
+  # 46292733882 failed in libadwaita's test suite). The desktop libraries keep
+  # the cached stock PipeWire; the daemon, the Rust services (flake.nix
+  # rustPwArgs, the same builder), Mixxx (dj-autostart.nix) and the tools on
+  # GM's and the web UI's PATH use this one. libpipewire is ABI-stable across
+  # 1.x, and the daemon is the one that matters.
+  # PipeWire: source (audio-pins.nix) + recipe/patches from nixpkgs-pw
+  # (pwUnstablePkg, flake.nix mkPipewire), build deps from the base nixpkgs,
+  # plus the US-112 convolver-reload patch. Bluetooth and libcamera off.
+  services.pipewire.package = import ../pkgs/pipewire-system.nix {
+    inherit lib;
+    base = pkgs.pipewire;
+    recipe = pwUnstablePkg;
+  };
+  # WirePlumber 0.5.19: only the source moves; the base recipe and build deps
+  # stay (meson 1.9.1, glib 2.86, Lua 5.4.7 on 25.11; 0.5.19 needs meson >= 0.59,
+  # glib >= 2.68, Lua 5.3-5.5, libpipewire >= 1.0.2), built against the
+  # PipeWire above.
+  services.pipewire.wireplumber.package =
+    ((pkgs.wireplumber.override { pipewire = config.services.pipewire.package; })
+      .overrideAttrs (audioPins.pinSrc pkgs.fetchFromGitLab "wireplumber" audioPins.wireplumber));
 
   # Allow specific unfree packages (Reaper DAW)
   nixpkgs.config.allowUnfreePredicate = pkg:
