@@ -34,6 +34,7 @@
 mod gain_integrity;
 mod gate_zero;
 mod limiter_guard;
+mod open_guard;
 mod subproc;
 mod graph;
 mod lifecycle;
@@ -110,6 +111,14 @@ struct Args {
     /// The marker PipeWire writes at start: the generation it loaded.
     #[arg(long)]
     coeffs_loaded: Option<String>,
+
+    /// DEV STACKS ONLY (F-348, AE N1): allow open_gate without a limiter
+    /// record and coefficient store. Without this flag a GM started without
+    /// them refuses every open_gate. The Pi never passes it (graph-manager.nix
+    /// always passes --limiter-record + --coeffs-*; board-guard asserts both
+    /// and the absence of this flag).
+    #[arg(long)]
+    no_limiter_guard: bool,
 
     /// Write the actual bound port to this file after binding.
     /// Used by orchestration scripts when --listen uses port 0.
@@ -260,6 +269,14 @@ fn run_pipewire(
     let limiter_check: Rc<RefCell<Option<Result<(), String>>>> = Rc::new(RefCell::new(None));
     // F-320 E c2 (AE): the reason GM last closed the gate on its own.
     let close_reason: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    // F-348: an open_gate waiting for its read-back; the generation whose
+    // limits were last applied or checked (the indicators' ceilings).
+    let pending_open: Rc<RefCell<Option<PendingOpen>>> = Rc::new(RefCell::new(None));
+    let limiter_gen: Rc<RefCell<Option<open_guard::Generation>>> = Rc::new(RefCell::new(None));
+    // F-348 (Arch): what GM last wrote at open_gate, with the convolver node
+    // id it went to; the 30-s check compares the running values with it (a
+    // new node = the conf's boot values again).
+    let last_writes: Rc<RefCell<Option<(u32, Vec<open_guard::Write>)>>> = Rc::new(RefCell::new(None));
 
     // US-140: Settlement epoch counters (deterministic reconciler settlement).
     // Both live on the PW main loop thread — Cell<u64> is sufficient (no sync needed).
@@ -364,6 +381,9 @@ fn run_pipewire(
         let gate_zero = gate_zero.clone();
         let limiter_check = limiter_check.clone();
         let close_reason = close_reason.clone();
+        let pending_open = pending_open.clone();
+        let limiter_gen = limiter_gen.clone();
+        let last_writes = last_writes.clone();
         move |_expirations| {
             // Drain all pending commands.
             while let Ok(cmd) = cmd_rx.try_recv() {
@@ -399,8 +419,13 @@ fn run_pipewire(
                     &gate_zero,
                     &limiter_check,
                     &close_reason,
+                    &pending_open,
+                    &limiter_gen,
                 );
             }
+            // F-348 (e)+(f): a pending open_gate's read-back.
+            poll_pending_open(&pending_open, &reg_handle, &gate_open, &close_reason,
+                              &active_venue, &event_tx, &limiter_check, &limiter_gen, &last_writes);
         }
     });
     _rpc_timer
@@ -457,6 +482,8 @@ fn run_pipewire(
         let coeffs = coeffs.clone();
         let limiter_check = limiter_check.clone();
         let close_reason = close_reason.clone();
+        let limiter_gen = limiter_gen.clone();
+        let last_writes = last_writes.clone();
         move |_expirations| {
             run_gain_integrity_check(
                 &gain_integrity_state,
@@ -466,7 +493,7 @@ fn run_pipewire(
                 &graph,
                 &gate_open,
                 &gate_zero,
-                (&limiter_record, &coeffs, &limiter_check),
+                (&limiter_record, &coeffs, &limiter_check, &limiter_gen, &last_writes),
                 &close_reason,
             );
         }
@@ -604,6 +631,8 @@ fn dispatch_rpc_command(
     gate_zero: &std::rc::Rc<std::cell::RefCell<gate_zero::GateZero>>,
     limiter_check: &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
     close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    pending_open: &std::rc::Rc<std::cell::RefCell<Option<PendingOpen>>>,
+    limiter_gen: &std::rc::Rc<std::cell::RefCell<Option<open_guard::Generation>>>,
 ) {
     use rpc::{DeviceStatus, GraphEvent, LinkSnapshot, RpcResult};
 
@@ -661,10 +690,7 @@ fn dispatch_rpc_command(
             // Standby means "no audio" — gains must be zeroed.
             if mode == Mode::Standby && *gate_open.borrow() {
                 if let Some(convolver) = g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
-                    for name in watchdog::GAIN_PARAM_NAMES {
-                        let prefixed = format!("{}:Mult", name);
-                        reg_handle.set_node_param_mult(convolver.id, &prefixed, 0.0);
-                    }
+                    zero_every_gain(reg_handle, convolver.id);
                 }
                 *gate_open.borrow_mut() = false;
                 info!("D-063: Gate closed on standby transition");
@@ -697,7 +723,11 @@ fn dispatch_rpc_command(
             // US-123 AC #7: populate boot state fields.
             snap.gate_open = is_gate_open;
             snap.gate_state = gate_state_str(&gate_zero.borrow(), is_gate_open).to_string();
-            snap.limiter = limiter_guard::status_json(limiter_record, &limiter_check.borrow());
+            snap.limiter = match (&*limiter_gen.borrow(), limiter_record) {
+                // F-348: the indicators follow the loaded generation's limits.
+                (Some(g), Some(Ok(_))) => limiter_guard::status_json(&Some(Ok(g.record.clone())), &limiter_check.borrow()),
+                _ => limiter_guard::status_json(limiter_record, &limiter_check.borrow()),
+            };
             snap.close_reason = close_reason.borrow().clone();
             snap.venue_loaded = venue.is_some();
             snap.persisted_venue = venue;
@@ -856,75 +886,83 @@ fn dispatch_rpc_command(
                 return;
             }
 
-            // Limiter r4 §4: every recorded limiter present, with the
-            // recorded settings, before any Mult write (fail closed).
-            if limiter_record.is_some() {
-                let verdict = run_pw_dump(PW_DUMP_TIMEOUT_OPEN_GATE)
-                    .and_then(|j| limiter_verdict(limiter_record, coeffs, &j));
-                *limiter_check.borrow_mut() = Some(verdict.clone());
-                if let Err(e) = verdict {
-                    log::warn!("open_gate refused: {}", e);
-                    let _ = reply.send(RpcResult::Error(e));
-                    return;
-                }
+            if pending_open.borrow().is_some() {
+                let _ = reply.send(RpcResult::Error("open_gate already in progress".to_string()));
+                return;
             }
 
             let g = graph.borrow();
-            let convolver = match g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
-                Some(c) => c,
+            // F-348 (a): one filter chain only.
+            let count = |name: &str| g.nodes().filter(|n| n.name == name).count();
+            let chains = open_guard::check_one_chain(count(open_guard::CONVOLVER), count(open_guard::CONVOLVER_OUT));
+            let convolver_id = g.node_by_name(watchdog::CONVOLVER_NODE_NAME).map(|c| c.id);
+            drop(g);
+            if let Err(e) = chains {
+                log::warn!("open_gate refused: {}", e);
+                *limiter_check.borrow_mut() = Some(Err(e.clone()));
+                let _ = reply.send(RpcResult::Error(e));
+                return;
+            }
+            let convolver_id = match convolver_id {
+                Some(id) => id,
                 None => {
-                    let _ = reply.send(RpcResult::Error(
-                        "convolver node not found in graph".to_string(),
-                    ));
+                    let _ = reply.send(RpcResult::Error("convolver node not found in graph".to_string()));
                     return;
                 }
             };
 
-            // D-063: Cosine ramp-up over 30 steps.
-            // Each step applies Mult = target * (1 - cos(pi * step / 30)) / 2.
-            // NOTE: Current implementation applies all 30 steps within a single
-            // PW main loop iteration (instantaneous apply, not a true temporal
-            // ramp). PipeWire coalesces the param updates — only the final value
-            // takes effect in the next graph cycle. A true temporal ramp would
-            // require a per-cycle timer callback. Acceptable for MVP; revisit if
-            // audible clicks are reported on gate open.
-            let steps = 30u32;
-            for step in 1..=steps {
-                let t = std::f64::consts::PI * step as f64 / steps as f64;
-                let ramp = (1.0 - t.cos()) / 2.0;
-                for (param_name, target_mult) in &gains {
-                    let prefixed = format!("{}:Mult", param_name);
-                    let mult = (*target_mult * ramp) as f32;
-                    reg_handle.set_node_param_mult(convolver.id, &prefixed, mult);
+            // F-348 (b) the guard, (c) the cap, (d) the plan; fail closed.
+            let plan = match run_pw_dump(PW_DUMP_TIMEOUT_OPEN_GATE)
+                .and_then(|j| limiter_verdict(limiter_record, coeffs, &j))
+            {
+                Ok(p) => p,
+                Err(e) => {
+                    log::warn!("open_gate refused: {}", e);
+                    *limiter_check.borrow_mut() = Some(Err(e.clone()));
+                    let _ = reply.send(RpcResult::Error(e));
+                    return;
+                }
+            };
+            match plan {
+                // No coefficient store / no record (dev builds): the gains at once.
+                None => {
+                    if limiter_record.is_some() {
+                        *limiter_check.borrow_mut() = Some(Ok(()));
+                    }
+                    write_gains_and_open(reg_handle, convolver_id, &gains, gate_open, close_reason, active_venue, event_tx);
+                    let _ = reply.send(RpcResult::Ok);
+                }
+                // (d) write th, clamps, delays with the gate closed; (e)+(f)
+                // in poll_pending_open once the writes are applied.
+                Some(plan) => {
+                    for w in &plan.writes {
+                        reg_handle.set_node_param_mult(convolver_id, &w.key, w.value as f32);
+                    }
+                    info!("F-348: {} wrote {} limiter/clamp/delay values; reading back", plan.gen.name, plan.writes.len());
+                    let now = std::time::Instant::now();
+                    *pending_open.borrow_mut() = Some(PendingOpen {
+                        reply,
+                        plan,
+                        gains,
+                        convolver_id,
+                        deadline: now + OPEN_READBACK_DEADLINE,
+                        next_read: now + OPEN_READBACK_EVERY,
+                    });
                 }
             }
-            drop(g);
-
-            *gate_open.borrow_mut() = true;
-            *close_reason.borrow_mut() = None;
-
-            let venue_name = active_venue.borrow().clone().unwrap_or_default();
-            info!(
-                "D-063: Gate opened for '{}' ({} channels, {} ramp steps)",
-                venue_name, gains.len(), steps
-            );
-
-            let _ = event_tx.send(GraphEvent::GateOpened {
-                venue: venue_name,
-                channels: gains.len(),
-            });
-            let _ = reply.send(RpcResult::Ok);
         }
 
         rpc::RpcCommand::CloseGate { reply } => {
-            let g = graph.borrow();
-            if let Some(convolver) = g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
-                for name in watchdog::GAIN_PARAM_NAMES {
-                    let prefixed = format!("{}:Mult", name);
-                    reg_handle.set_node_param_mult(convolver.id, &prefixed, 0.0);
-                }
+            if let Some(p) = pending_open.borrow_mut().take() {
+                let _ = p.reply.send(RpcResult::Error("open_gate cancelled by close_gate".to_string()));
             }
+            let g = graph.borrow();
+            let convolver_id = g.node_by_name(watchdog::CONVOLVER_NODE_NAME).map(|c| c.id);
             drop(g);
+            if let Some(id) = convolver_id {
+                // add-2: every discovered gain_*, like the web UI's mute_all.
+                zero_every_gain(reg_handle, id);
+            }
 
             *gate_open.borrow_mut() = false;
             info!("D-063: Gate closed (all gains zeroed)");
@@ -1067,6 +1105,35 @@ const PW_DUMP_TIMEOUT_OPEN_GATE: std::time::Duration = std::time::Duration::from
 #[cfg(feature = "pipewire-backend")]
 const PW_DUMP_TIMEOUT_GAIN_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// F-348 (AE N1): a GM without the limiter record or the coefficient store
+/// refuses open_gate (an Err record) unless `no_limiter_guard` (dev stacks).
+fn guard_config(
+    record: Option<Result<limiter_guard::LimiterRecord, String>>,
+    have_coeffs: bool,
+    no_limiter_guard: bool,
+) -> Option<Result<limiter_guard::LimiterRecord, String>> {
+    if no_limiter_guard {
+        if record.is_none() || !have_coeffs {
+            log::warn!("--no-limiter-guard: open_gate without the full limiter guard (DEV ONLY)");
+        }
+        return record;
+    }
+    let missing = match (&record, have_coeffs) {
+        (None, _) => Some("no --limiter-record"),
+        (Some(_), false) => Some("no --coeffs-dir/--coeffs-loaded"),
+        _ => None,
+    };
+    match missing {
+        Some(m) => {
+            let e = format!("{}: the limiter guard is not configured, open_gate refused \
+                             (--no-limiter-guard is for dev stacks only)", m);
+            log::error!("{}", e);
+            Some(Err(e))
+        }
+        None => record,
+    }
+}
+
 /// The limiter guard on one pw-dump (limiter r4 §4 + F-581 G1/G2): Ok when
 /// GM has no record (no guard configured). The first problem otherwise.
 #[cfg(feature = "pipewire-backend")]
@@ -1074,17 +1141,128 @@ fn limiter_verdict(
     limiter_record: &Option<Result<limiter_guard::LimiterRecord, String>>,
     coeffs: &Option<(std::path::PathBuf, std::path::PathBuf)>,
     pw_dump_json: &str,
-) -> Result<(), String> {
-    let rec = match limiter_record {
-        None => return Ok(()),
+) -> Result<Option<OpenPlan>, String> {
+    let shipped = match limiter_record {
+        None => return Ok(None),
         Some(r) => r.as_ref().map_err(|e| format!("limiter record unreadable: {}", e))?,
     };
-    let params = limiter_guard::parse_pw_dump_params(pw_dump_json)?;
-    limiter_guard::check(rec, &params)?;
-    match coeffs {
-        Some((dir, marker)) => limiter_guard::check_filters(rec, dir, marker),
-        None => Ok(()),
+    let params: std::collections::BTreeMap<String, f64> =
+        limiter_guard::parse_pw_dump_params(pw_dump_json)?.into_iter().collect();
+    // F-348 (b): the shipped record's pinned settings; th is checked at (e).
+    open_guard::check_pinned(shipped, &params)?;
+    let (dir, marker) = match coeffs {
+        Some(c) => c,
+        None => return Ok(None),
+    };
+    // (b) G1 + G2 + the f_max rule, (c) the cap, (d) the writes.
+    let gen = open_guard::load_generation(dir, marker, shipped)?;
+    open_guard::check_f_max(&dir.join(&gen.name), &gen)?;
+    let writes = open_guard::plan_writes(shipped, &gen, &params)?;
+    Ok(Some(OpenPlan { gen, writes }))
+}
+
+/// F-348: what open_gate writes and then reads back before the gains.
+#[cfg(feature = "pipewire-backend")]
+#[derive(Debug, Clone)]
+struct OpenPlan {
+    gen: open_guard::Generation,
+    writes: Vec<open_guard::Write>,
+}
+
+/// F-348 (e): an open_gate waiting for its read-back (one PW loop turn at
+/// least, so the writes are applied; the RPC reply is sent from the RPC
+/// timer when the read-back is done).
+#[cfg(feature = "pipewire-backend")]
+struct PendingOpen {
+    reply: std::sync::mpsc::Sender<rpc::RpcResult>,
+    plan: OpenPlan,
+    gains: Vec<(String, f64)>,
+    convolver_id: u32,
+    deadline: std::time::Instant,
+    next_read: std::time::Instant,
+}
+
+#[cfg(feature = "pipewire-backend")]
+const OPEN_READBACK_DEADLINE: std::time::Duration = std::time::Duration::from_secs(3);
+#[cfg(feature = "pipewire-backend")]
+const OPEN_READBACK_EVERY: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// D-063 gains for the 8 known channels + the gate state + the event.
+#[cfg(feature = "pipewire-backend")]
+fn write_gains_and_open(
+    reg_handle: &registry::RegistryHandle,
+    convolver_id: u32,
+    gains: &[(String, f64)],
+    gate_open: &std::rc::Rc<std::cell::RefCell<bool>>,
+    close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    active_venue: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    event_tx: &std::sync::mpsc::Sender<rpc::GraphEvent>,
+) {
+    // D-063: Cosine ramp-up over 30 steps, applied within one PW loop
+    // iteration (PipeWire coalesces them: effectively a step to the target).
+    let steps = 30u32;
+    for step in 1..=steps {
+        let t = std::f64::consts::PI * step as f64 / steps as f64;
+        let ramp = (1.0 - t.cos()) / 2.0;
+        for (param_name, target_mult) in gains {
+            let prefixed = format!("{}:Mult", param_name);
+            reg_handle.set_node_param_mult(convolver_id, &prefixed, (*target_mult * ramp) as f32);
+        }
     }
+    *gate_open.borrow_mut() = true;
+    *close_reason.borrow_mut() = None;
+    let venue_name = active_venue.borrow().clone().unwrap_or_default();
+    info!("D-063: Gate opened for '{}' ({} channels, {} ramp steps)", venue_name, gains.len(), steps);
+    let _ = event_tx.send(rpc::GraphEvent::GateOpened { venue: venue_name, channels: gains.len() });
+}
+
+/// F-348 (e)+(f): read the open_gate writes back; on success the venue gains.
+#[cfg(feature = "pipewire-backend")]
+#[allow(clippy::too_many_arguments)]
+fn poll_pending_open(
+    pending: &std::rc::Rc<std::cell::RefCell<Option<PendingOpen>>>,
+    reg_handle: &registry::RegistryHandle,
+    gate_open: &std::rc::Rc<std::cell::RefCell<bool>>,
+    close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    active_venue: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    event_tx: &std::sync::mpsc::Sender<rpc::GraphEvent>,
+    limiter_check: &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
+    limiter_gen: &std::rc::Rc<std::cell::RefCell<Option<open_guard::Generation>>>,
+    last_writes: &std::rc::Rc<std::cell::RefCell<Option<(u32, Vec<open_guard::Write>)>>>,
+) {
+    let now = std::time::Instant::now();
+    if pending.borrow().as_ref().map_or(true, |p| now < p.next_read) {
+        return;
+    }
+    let verdict = {
+        let p = pending.borrow();
+        let p = p.as_ref().expect("checked above");
+        run_pw_dump(PW_DUMP_TIMEOUT_OPEN_GATE)
+            .and_then(|j| limiter_guard::parse_pw_dump_params(&j))
+            .and_then(|v| open_guard::check_readback(&p.plan.writes, &v.into_iter().collect()))
+    };
+    let p = match verdict {
+        Err(e) if now < pending.borrow().as_ref().expect("checked above").deadline => {
+            log::debug!("F-348 read-back not yet: {}", e);
+            pending.borrow_mut().as_mut().expect("checked above").next_read = now + OPEN_READBACK_EVERY;
+            return;
+        }
+        Err(e) => {
+            let p = pending.borrow_mut().take().expect("checked above");
+            log::warn!("open_gate refused: {} (th/clamp/delay left as read back; gate closed)", e);
+            *limiter_check.borrow_mut() = Some(Err(e.clone()));
+            let _ = p.reply.send(rpc::RpcResult::Error(e));
+            return;
+        }
+        Ok(()) => pending.borrow_mut().take().expect("checked above"),
+    };
+    info!("F-348: {} limiter/clamp/delay values of {} ({}) read back; opening",
+          p.plan.writes.len(), p.plan.gen.name, p.plan.gen.source);
+    *limiter_check.borrow_mut() = Some(Ok(()));
+    *limiter_gen.borrow_mut() = Some(p.plan.gen.clone());
+    *last_writes.borrow_mut() = Some((p.convolver_id, p.plan.writes.clone()));
+    write_gains_and_open(reg_handle, p.convolver_id, &p.gains, gate_open, close_reason, active_venue, event_tx);
+    let _ = p.reply.send(rpc::RpcResult::Ok);
 }
 
 /// F-320 E: the gate-zero tick period. The write and its read-back are one
@@ -1112,19 +1290,52 @@ fn gate_state_str(gate_zero: &gate_zero::GateZero, gate_open: bool) -> &'static 
     }
 }
 
-/// F-320 E: Mult 0 and Add 0 on all 8 gain builtins (the close_gate path,
-/// plus Add). False when the convolver is missing or a write failed.
+/// Mult 0 and Add 0 on each named gain builtin of the convolver node
+/// `convolver_id`. False if a write failed.
 #[cfg(feature = "pipewire-backend")]
-fn zero_all_gains(reg_handle: &registry::RegistryHandle, g: &graph::GraphState) -> bool {
-    let convolver = match g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
-        Some(c) => c,
-        None => return false,
-    };
+fn write_gain_zeros(reg_handle: &registry::RegistryHandle, convolver_id: u32, names: &[String]) -> bool {
     let mut ok = true;
-    for name in watchdog::GAIN_PARAM_NAMES {
+    for name in names {
         // set_node_param_mult sets any Float control by its prefixed name.
-        ok &= reg_handle.set_node_param_mult(convolver.id, &format!("{}:Mult", name), 0.0);
-        ok &= reg_handle.set_node_param_mult(convolver.id, &format!("{}:Add", name), 0.0);
+        ok &= reg_handle.set_node_param_mult(convolver_id, &format!("{}:Mult", name), 0.0);
+        ok &= reg_handle.set_node_param_mult(convolver_id, &format!("{}:Add", name), 0.0);
+    }
+    ok
+}
+
+/// F-320 E: zero the named gains on the convolver in `g`. False when the
+/// convolver is missing or a write failed.
+#[cfg(feature = "pipewire-backend")]
+fn zero_named_gains(reg_handle: &registry::RegistryHandle, g: &graph::GraphState, names: &[String]) -> bool {
+    match g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
+        Some(c) => write_gain_zeros(reg_handle, c.id, names),
+        None => false,
+    }
+}
+
+/// F-348 add-2 (9fad423c): every GM path that mutes (close_gate, standby,
+/// the watchdog, a gain-integrity violation) zeroes EVERY gain_* stage, as
+/// the web UI's mute_all does: the 8 known ones at once (the fast safety
+/// path), then every other gain_* a pw-dump discovers on the convolver.
+/// False if a write failed; a failed discovery read is logged (the 8 known
+/// stages are zeroed regardless).
+#[cfg(feature = "pipewire-backend")]
+pub(crate) fn zero_every_gain(reg_handle: &registry::RegistryHandle, convolver_id: u32) -> bool {
+    let known = gate_zero::mute_names(std::iter::empty());
+    let mut ok = write_gain_zeros(reg_handle, convolver_id, &known);
+    match run_pw_dump(PW_DUMP_TIMEOUT_OPEN_GATE).and_then(|j| gate_zero::parse_pw_dump_levels(&j)) {
+        Ok(Some(levels)) => {
+            let extra: Vec<String> = gate_zero::mute_names(levels.iter().map(|l| l.name.as_str()))
+                .into_iter()
+                .skip(known.len())
+                .collect();
+            if !extra.is_empty() {
+                log::warn!("zeroing {} more gain stage(s): {}", extra.len(), extra.join(", "));
+                ok &= write_gain_zeros(reg_handle, convolver_id, &extra);
+            }
+        }
+        Ok(None) => log::warn!("zero_every_gain: {} not in the pw-dump", watchdog::CONVOLVER_NODE_NAME),
+        Err(e) => log::warn!("zero_every_gain: discovery read failed: {} (the 8 known stages are zeroed)", e),
     }
     ok
 }
@@ -1141,8 +1352,8 @@ impl gate_zero::GainPort for LiveGains<'_> {
     fn convolver_present(&self) -> bool {
         self.graph.node_by_name(watchdog::CONVOLVER_NODE_NAME).is_some()
     }
-    fn write_zeros(&mut self) -> bool {
-        zero_all_gains(self.reg_handle, self.graph)
+    fn write_zeros(&mut self, names: &[String]) -> bool {
+        zero_named_gains(self.reg_handle, self.graph, names)
     }
     fn read_levels(&mut self) -> Result<Option<Vec<gate_zero::GainLevel>>, String> {
         run_pw_dump(PW_DUMP_TIMEOUT_GAIN_CHECK).and_then(|j| gate_zero::parse_pw_dump_levels(&j))
@@ -1197,6 +1408,8 @@ fn run_gain_integrity_check(
         &Option<Result<limiter_guard::LimiterRecord, String>>,
         &Option<(std::path::PathBuf, std::path::PathBuf)>,
         &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
+        &std::rc::Rc<std::cell::RefCell<Option<open_guard::Generation>>>,
+        &std::rc::Rc<std::cell::RefCell<Option<(u32, Vec<open_guard::Write>)>>>,
     ),
     close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
 ) {
@@ -1216,9 +1429,55 @@ fn run_gain_integrity_check(
 
     // UX r2 b8717e63 indicators: the limiter guard on the same read, so the
     // web UI shows a missing or mismatched limiter without an Open attempt.
-    let (limiter_record, coeffs, limiter_check) = limiter;
+    let (limiter_record, coeffs, limiter_check, limiter_gen, last_writes) = limiter;
     if limiter_record.is_some() {
-        *limiter_check.borrow_mut() = Some(limiter_verdict(limiter_record, coeffs, json_str));
+        match limiter_verdict(limiter_record, coeffs, json_str) {
+            Ok(plan) => {
+                // F-348 (Arch): no writes here; the running th/clamp/delay
+                // must still be what GM last wrote (or the boot values).
+                let drift = match (limiter_record, limiter_guard::parse_pw_dump_params(json_str)) {
+                    (Some(Ok(shipped)), Ok(v)) => {
+                        let params: std::collections::BTreeMap<String, f64> = v.into_iter().collect();
+                        let cid = graph.borrow().node_by_name(watchdog::CONVOLVER_NODE_NAME).map(|c| c.id);
+                        let last = match (&*last_writes.borrow(), cid) {
+                            (Some((id, w)), Some(c)) if *id == c => Some(w.clone()),
+                            _ => None,
+                        };
+                        match last {
+                            Some(w) => open_guard::check_drift(&w, &params),
+                            // AD N1 (team-lead option 2): nothing written since
+                            // GM's start: the boot values (fresh PipeWire) or the
+                            // current plan (a GM-only restart). GM rebuilds its
+                            // expected values from the plan; it writes nothing.
+                            None => {
+                                let boot = open_guard::boot_writes(shipped, &params);
+                                let planned = plan.as_ref().map(|p| p.writes.clone());
+                                let mut cands: Vec<&[open_guard::Write]> = vec![&boot];
+                                if let Some(w) = planned.as_ref() {
+                                    cands.push(w);
+                                }
+                                match open_guard::check_drift_any(&cands, &params) {
+                                    Ok(1) => {
+                                        if let (Some(c), Some(w)) = (cid, planned) {
+                                            *last_writes.borrow_mut() = Some((c, w));
+                                        }
+                                        Ok(())
+                                    }
+                                    Ok(_) => Ok(()),
+                                    Err(e) => Err(e),
+                                }
+                            }
+                        }
+                    }
+                    _ => Ok(()),
+                };
+                *limiter_check.borrow_mut() = Some(drift);
+                if let Some(p) = plan {
+                    *limiter_gen.borrow_mut() = Some(p.gen);
+                }
+            }
+            Err(e) => *limiter_check.borrow_mut() = Some(Err(e)),
+        }
     }
 
     // F-320 E c2: a closed gate (closed at read start and still closed)
@@ -1240,7 +1499,8 @@ fn run_gain_integrity_check(
                 *close_reason.borrow_mut() = Some(reason.clone());
                 let _ = event_tx.send(rpc::GraphEvent::GateClosed { reason });
                 let g = graph.borrow();
-                if !zero_all_gains(reg_handle, &g) {
+                let names = gate_zero::mute_names(levels.iter().map(|l| l.name.as_str()));
+                if !zero_named_gains(reg_handle, &g, &names) {
                     log::error!("closed-gate gain found: a zero write failed; retrying on the next tick");
                 }
                 drop(g);
@@ -1277,16 +1537,14 @@ fn run_gain_integrity_check(
             // Set Mult=0.0 on all gain builtins inside the convolver node
             // using prefixed param names (e.g., "gain_left_hp:Mult").
             let g = graph.borrow();
-            if let Some(convolver) = g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
-                for name in watchdog::GAIN_PARAM_NAMES {
-                    let prefixed = format!("{}:Mult", name);
-                    log::error!("GAIN INTEGRITY: Muting {} (convolver node {}) via set_node_param_mult", prefixed, convolver.id);
-                    reg_handle.set_node_param_mult(convolver.id, &prefixed, 0.0);
-                }
+            let convolver_id = g.node_by_name(watchdog::CONVOLVER_NODE_NAME).map(|c| c.id);
+            drop(g);
+            if let Some(id) = convolver_id {
+                log::error!("GAIN INTEGRITY: zeroing every gain stage (convolver node {})", id);
+                zero_every_gain(reg_handle, id);
             } else {
                 log::error!("GAIN INTEGRITY: Convolver node not found — cannot mute gain params");
             }
-            drop(g);
 
             // D-063: Close the audio gate to keep state consistent.
             // After gain integrity mute, get_gate must report closed.
@@ -1540,9 +1798,6 @@ fn main() {
         }
         r
     });
-    if limiter_record.is_none() {
-        log::warn!("No --limiter-record: the limiter gate guard is off");
-    }
     let coeffs = match (args.coeffs_dir.as_deref(), args.coeffs_loaded.as_deref()) {
         (Some(d), Some(m)) => {
             info!("Limiter guard filters: {} (loaded marker {})", d, m);
@@ -1554,6 +1809,10 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // F-348 (AE N1): the open_gate path without a record or store is a dev
+    // path only. Without --no-limiter-guard it is unreachable: the missing
+    // piece becomes an unreadable record, so every open_gate is refused.
+    let limiter_record = guard_config(limiter_record, coeffs.is_some(), args.no_limiter_guard);
 
     run_pipewire(initial_mode, speaker_layout, mixxx_ports, limiter_record, coeffs, cmd_rx, event_tx, shutdown);
 
@@ -1601,9 +1860,24 @@ mod tests {
         let m = src.find(&meta).unwrap();
         assert!(d > gain_fn, "pw-dump spawn lives in run_pw_dump");
         let callers = count(&["run_pw", "_dump(PW_DUMP_TIMEOUT_"].concat());
-        assert_eq!(callers, 3,
-            "the gain check, the open_gate guard and the gate-zero read-back, each with a timeout");
+        assert_eq!(callers, 5,
+            "the gain check, the open_gate guard, the gate-zero read-back, zero_every_gain's \
+             discovery (F-348 add-2) and the open_gate read-back (F-348 e), each with a timeout");
         assert!(m > q_fn, "pw-metadata spawn lives in set_quantum_for_mode");
+    }
+
+    #[test]
+    fn without_record_or_store_open_gate_is_refused_unless_dev_flag() {
+        let rec = || Some(limiter_guard::LimiterRecord::parse(
+            include_str!("../tests/fixtures/limiter-record.json")));
+        // The Pi: record + store -> the record as is.
+        assert!(matches!(guard_config(rec(), true, false), Some(Ok(_))));
+        // No record, or a record without the store: an Err record (refused).
+        assert!(guard_config(None, true, false).unwrap().unwrap_err().starts_with("no --limiter-record"));
+        assert!(guard_config(rec(), false, false).unwrap().unwrap_err().starts_with("no --coeffs-dir"));
+        // Dev stacks only: the flag keeps the old behaviour.
+        assert!(guard_config(None, false, true).is_none());
+        assert!(matches!(guard_config(rec(), false, true), Some(Ok(_))));
     }
 
     #[test]

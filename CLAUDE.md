@@ -568,8 +568,8 @@ frequency, regenerate the FIR coefficients — no runtime parameter adjustment.
 Filter files (on the Pi 5, F-581): the convolver reads them through
 `/var/lib/mugge/coeffs/current/`, a link to the active generation `g<N>/` (read-only,
 with SHA256SUMS and meta.json; the last 3 generations are kept, so a rollback re-points
-`current`). A deploy publishes a new generation; it takes effect at the next PipeWire
-restart, with the gate closed.
+`current`). A filter deploy or a speaker-profile activation (F-348) publishes a new
+generation; it takes effect at the next PipeWire restart, with the gate closed.
 - `combined_left_hp.wav` — Left main (highpass + correction)
 - `combined_right_hp.wav` — Right main (highpass + correction)
 - `combined_sub1_lp.wav` — Sub 1 (lowpass + correction)

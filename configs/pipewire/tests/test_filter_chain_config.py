@@ -149,18 +149,26 @@ class TestProductionFilterChainConfig(unittest.TestCase):
                              f"Add must be 0.0, got {val_str}")
 
     def test_linear_nodes_chained_after_convolvers(self):
-        """Each convolver output must chain into its corresponding linear node."""
-        expected_links = [
-            ('conv_left_hp:Out', 'gain_left_hp:In'),
-            ('conv_right_hp:Out', 'gain_right_hp:In'),
-            ('conv_sub1_lp:Out', 'gain_sub1_lp:In'),
-            ('conv_sub2_lp:Out', 'gain_sub2_lp:In'),
-        ]
-        for output, input_ in expected_links:
-            self.assertIn(output, self.config,
-                          f"Missing internal link output: {output}")
-            self.assertIn(input_, self.config,
-                          f"Missing internal link input: {input_}")
+        """Each speaker convolver output chains through its delay (F-348 C5)
+        into its linear node: conv -> delay -> gain."""
+        import re
+        links = set(re.findall(r'\{\s*output\s*=\s*"([^"]+)"\s+input\s*=\s*"([^"]+)"\s*\}', self.config))
+        for ch in ("left_hp", "right_hp", "sub1_lp", "sub2_lp"):
+            self.assertIn((f"conv_{ch}:Out", f"delay_{ch}:In"), links)
+            self.assertIn((f"delay_{ch}:Out", f"gain_{ch}:In"), links)
+            self.assertNotIn((f"conv_{ch}:Out", f"gain_{ch}:In"), links)
+
+    def test_delay_nodes_boot_at_0_seconds_and_pinned(self):
+        """F-348 C5 (AE 2e316366): builtin delay, max-delay 0.05 s, boot
+        "Delay (s)" 0, Feedback/Feedforward 0."""
+        import re
+        for ch in ("left_hp", "right_hp", "sub1_lp", "sub2_lp"):
+            m = re.search(r"name\s*=\s*delay_%s\s+label\s*=\s*delay\s+config\s*=\s*\{([^}]*)\}"
+                          r"\s+control\s*=\s*\{([^}]*)\}" % ch, self.config)
+            self.assertIsNotNone(m, ch)
+            self.assertIn('"max-delay" = 0.05', m.group(1))
+            self.assertEqual(m.group(2).split(), ['"Delay', '(s)"', "=", "0", '"Feedback"', "=", "0",
+                                                  '"Feedforward"', "=", "0"])
 
     def test_outputs_after_the_limiters(self):
         """Limiter r4: speaker outputs come from the backstop clamps after

@@ -43,6 +43,17 @@ D029_MARGIN_DB = 0.5
 
 # ----- YAML loading ----------------------------------------------------
 
+
+def d031_exempt(identity: dict) -> bool:
+    """D-031: a speaker without a protection HPF (mandatory_hpf_hz: null) is
+    accepted ONLY with an explicit, non-empty ``d031_exception`` rationale
+    in its identity (AE ruling, team-lead's first form). A plain null stays
+    a D-031 violation: null alone can't tell "exempt" from "data missing"."""
+    if identity.get("mandatory_hpf_hz") is not None:
+        return False
+    reason = identity.get("d031_exception")
+    return isinstance(reason, str) and bool(reason.strip())
+
 def load_identity(name, identities_dir=None):
     """
     Load a speaker identity YAML file by name (without .yml extension).
@@ -220,11 +231,12 @@ def validate_profile(profile, identities, identities_dir=None):
                         f"no passband."
                     )
 
-    # 4. D-031: All speakers MUST declare subsonic protection
+    # 4. D-031: All speakers MUST declare subsonic protection (or carry the
+    # explicit, documented exception: d031_exempt).
     for spk_key, spk_cfg in profile["speakers"].items():
         id_name = spk_cfg["identity"]
         identity = identities.get(id_name, {})
-        if identity.get("mandatory_hpf_hz") is None:
+        if identity.get("mandatory_hpf_hz") is None and not d031_exempt(identity):
             errors.append(
                 f"D-031 violation: Speaker '{spk_key}' ({id_name}) has no "
                 f"mandatory_hpf_hz. All speakers MUST declare subsonic protection."
@@ -305,6 +317,8 @@ def validate_hpf_in_config(profile, identities, config):
         identity = identities.get(id_name, {})
         mandatory_hpf = identity.get("mandatory_hpf_hz")
 
+        if mandatory_hpf is None and d031_exempt(identity):
+            continue   # the documented D-031 exception: no HPF to check
         if mandatory_hpf is None:
             errors.append(
                 f"Speaker '{spk_key}' ({id_name}) has mandatory_hpf_hz=None "

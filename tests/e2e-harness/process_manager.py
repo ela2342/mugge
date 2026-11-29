@@ -285,6 +285,8 @@ class ProcessManager:
                     "--mode", "standby",
                     "--listen", f"tcp:{GRAPHMGR_E2E_HOST}:{graphmgr_port}",
                     "--log-level", "debug",
+                    # F-348: no limiter record/store in this harness (dev only).
+                    "--no-limiter-guard",
                 ],
                 env=self._env,
                 health_check=_check_graphmgr_rpc(

@@ -88,6 +88,23 @@ class TestValidator:
         assert not ok
         assert name in cs.refusal_text(findings)
 
+    def test_sub_filter_above_the_role_f_max_fails_s5(self, slots, tmp_path):
+        """F-348 (AE 2e316366): a sub FIR passing anything above 2 kHz (> -60
+        dB) is refused, even when S1-S3 pass; the reviewed sub passes."""
+        data, _ = sf.read(str(REVIEWED / "combined_sub1_lp.wav"), dtype="float64")
+        leak = data.copy()
+        leak[1] += 10 ** (-50 / 20)     # a flat -50 dB floor up to 24 kHz
+        p = tmp_path / "leaky_sub.wav"
+        write_wav(p, leak.astype("float32"))
+        files = reviewed_files()
+        files["combined_sub1_lp.wav"] = str(p)
+        ok, findings = cs.validate_set(files, slots)
+        s5 = [f for f in findings if f["check"] == "S5"]
+        assert not ok and s5 and not s5[0]["pass"], findings
+        assert all(f["pass"] for f in findings if f["check"] in ("S1", "S2", "S3"))
+        ok, findings = cs.validate_set(reviewed_files(), slots)
+        assert [f["pass"] for f in findings if f["check"] == "S5"] == [True]
+
     def test_hp_file_on_sub_slot_fails(self, slots):
         files = reviewed_files()
         files["combined_sub1_lp.wav"] = str(REVIEWED / "combined_left_hp.wav")
@@ -386,3 +403,91 @@ class TestGraphFromLoadedConf:
         names = re.findall(r'filename\s*=\s*"([^"]+)"', CONF.read_text())
         assert sorted(set(names)) == sorted(
             f"/var/lib/mugge/coeffs/current/{n}" for n in cs.NAMES)
+
+
+class TestRecordsF348:
+    """F-348 r2 §3: a deploy publishes the generation's own limiter.json
+    (recomputed, C1) and delays.json (seconds, C5), both in SHA256SUMS."""
+
+    def _deploy(self, store, tmp_path, monkeypatch):
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        out = tmp_path / "output"
+        monkeypatch.setattr(filter_routes, "DEFAULT_OUTPUT_DIR", str(out))
+        res = filter_routes._run_deploy(filter_routes.FilterDeployRequest(output_dir=str(make_run(out))))
+        assert res["deployed"], res
+        return store / res["generation"]
+
+    def test_records_are_listed_and_equal_the_recomputation(self, store, tmp_path, monkeypatch):
+        import json
+        from limiter_ceilings import profile_record
+        g = self._deploy(store, tmp_path, monkeypatch)
+        sums = dict(l.split("  ", 1)[::-1] for l in (g / "SHA256SUMS").read_text().splitlines())
+        assert {"limiter.json", "delays.json"} <= set(sums)
+        assert cs.check_generation(g.name, store)
+        profile, ids = load_profile_with_identities(
+            PROFILE, profiles_dir=str(REPO / "configs/speakers/profiles"),
+            identities_dir=str(REPO / "configs/speakers/identities"))
+        want = profile_record(PROFILE, profile, ids, REPO / "configs/hardware",
+                              {n: str(g / n) for n, *_ in cs.SLOTS})
+        assert json.loads((g / "limiter.json").read_text()) == want
+        # The record's FIR shas are this generation's (GM's G2).
+        for n, *_ in cs.SLOTS:
+            assert want["fir_sha256"][n] == sums[n]
+        assert json.loads((g / "delays.json").read_text()) == {
+            "left_hp": 0.0, "right_hp": 0.0, "sub1_lp": 0.0, "sub2_lp": 0.0}
+
+    def test_a_handed_in_wrong_record_is_refused(self):
+        import copy
+        from limiter_ceilings import profile_record
+        profile, ids = load_profile_with_identities(
+            PROFILE, profiles_dir=str(REPO / "configs/speakers/profiles"),
+            identities_dir=str(REPO / "configs/speakers/identities"))
+        files = full_set()
+        good = profile_record(PROFILE, profile, ids, REPO / "configs/hardware", files)
+        assert cs.records_for(files, PROFILE, profile, ids, REPO / "configs/hardware", good)
+        bad = copy.deepcopy(good)
+        bad["instances"]["limiter_sub1"]["th"] *= 2
+        with pytest.raises(cs.StoreError, match="does not match its recomputation"):
+            cs.records_for(files, PROFILE, profile, ids, REPO / "configs/hardware", bad)
+
+    @pytest.mark.parametrize("ms,ok", [(0, True), (12.5, True), (50, True), (50.1, False),
+                                       (-1, False), (float("nan"), False), ("x", False)])
+    def test_delays_c5(self, ms, ok):
+        prof = {"speakers": {"sub1": {"channel": 2, "delay_ms": ms}}}
+        if ok:
+            assert cs.delays_from_profile(prof)["sub1_lp"] == pytest.approx(ms / 1000)
+        else:
+            with pytest.raises(cs.StoreError):
+                cs.delays_from_profile(prof)
+
+    @pytest.mark.parametrize("source", ["amp_chain", "shipped_speakers"])
+    def test_shipped_record_passes_its_own_cap(self, source):
+        """AE 39e268c3: the shipped speakers' th <= the selected cap under
+        BOTH cap sources (the same role K_isp in both terms)."""
+        import json
+        rec = json.loads((REPO / "configs/pipewire/limiter-record.json").read_text())
+        key = {"amp_chain": "amp_clip_cap", "shipped_speakers": "shipped_ceiling"}[source]
+        for node, c in rec["caps"].items():
+            assert c["shipped_ceiling"] <= c[key], (source, node, c)
+
+    def test_generation_with_one_record_file_is_damaged(self, store):
+        gen = cs.publish(full_set(), {}, records={"limiter.json": b"{}", "delays.json": b"{}"})
+        assert cs.check_generation(gen, store)
+        d = store / gen
+        sums = (d / "SHA256SUMS").read_text().splitlines()
+        os.chmod(d, 0o755)
+        os.chmod(d / "SHA256SUMS", 0o644)
+        (d / "SHA256SUMS").write_text("\n".join(l for l in sums if "delays.json" not in l) + "\n")
+        assert not cs.check_generation(gen, store)
+
+
+def test_generate_writes_only_a_non_deployable_reference_conf(tmp_path, monkeypatch):
+    """F-348 (Arch N1): the run dir gets no *.conf, only a *.conf.reference
+    with the NOT DEPLOYABLE header (no limiters, a second chain if loaded)."""
+    monkeypatch.setattr(filter_routes, "DEFAULT_OUTPUT_DIR", str(tmp_path / "out"))
+    res = filter_routes._run_pipeline(filter_routes.FilterGenerateRequest(profile=PROFILE))
+    names = os.listdir(res["output_dir"])
+    assert not [n for n in names if n.endswith(".conf")], names
+    ref = pathlib.Path(res["pw_conf_path"])
+    assert ref.name == "30-filter-chain-convolver.conf.reference"
+    assert ref.read_text().startswith("# NOT DEPLOYABLE (F-348, Arch N1)")

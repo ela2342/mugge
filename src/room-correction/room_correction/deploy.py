@@ -127,42 +127,10 @@ def deploy_filters(
     return deployed
 
 
-def deploy_pw_config(
-    conf_content,
-    pw_conf_dir=DEFAULT_PW_CONF_DIR,
-    conf_name=DEFAULT_PW_CONF_NAME,
-    dry_run=False,
-):
-    """
-    Deploy a PipeWire filter-chain .conf drop-in file.
-
-    Parameters
-    ----------
-    conf_content : str
-        The complete .conf file content (from pw_config_generator).
-    pw_conf_dir : str
-        PipeWire config drop-in directory.
-    conf_name : str
-        Filename for the drop-in config.
-    dry_run : bool
-        If True, print what would be done without writing.
-
-    Returns
-    -------
-    str
-        Path to the deployed config file.
-    """
-    dst = os.path.join(pw_conf_dir, conf_name)
-
-    if dry_run:
-        print(f"  [DRY RUN] Would write PW config to {dst}")
-        return dst
-
-    os.makedirs(pw_conf_dir, exist_ok=True)
-    with open(dst, "w") as f:
-        f.write(conf_content)
-    print(f"  Deployed PW config: {dst}")
-    return dst
+# F-348 (brief r2 406d8e82 §1): deploy_pw_config is gone. Nothing writes a
+# filter-chain conf at runtime: a second conf is a second chain under the
+# same node names, without the limiters. Filters go through the F-581 store
+# (room_correction.coeffs_store) and the one shipped conf.
 
 
 def list_versioned_files(channel, coeffs_dir=DEFAULT_COEFFS_DIR):

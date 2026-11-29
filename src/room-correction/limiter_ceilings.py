@@ -12,8 +12,10 @@ expectations and GM's gate guard all use its output (r2 section 4).
 - V_amp_max = sqrt(max_output_power_watts x nominal_impedance_ohm) of the amp;
   G_amp = its voltage_gain (knobs fully up, A35); V_dac_fs = the DAC's
   output_level_0dbfs_vrms.
-- K_isp: the intersample term of the channel, 1/cos(pi x f_max / fs), capped at
-  +3 dB, where f_max = the highest frequency the channel's FIR passes above
+- K_isp: the intersample term, 1/cos(pi x f_max / fs), capped at +3 dB. Since
+  F-348 (AE 39e268c3) the amp term uses the ROLE's worst case (mains: the cap;
+  subs: f_max = SUB_ROLE_F_MAX_HZ), not the FIR's own f_max. The FIR's f_max
+  (recorded per slot for GM's f_max rule) is the highest frequency it passes above
   -60 dB. Without a FIR the cap applies (Q1: only when the boot venue names no
   committed set). It applies to the amp-clip limit only, not to the heat limit.
 - K_cal: a separate named margin for the unmeasured amp gain, 1.0 dB (A35).
@@ -39,6 +41,16 @@ SLOTS = (
 RATE = 48000
 NFFT = 65536
 K_ISP_CAP_DB = 3.0
+# F-348 (AE 2e316366 + addendum 39e268c3): the sub role's maximum f_max. The
+# amp term of EVERY ceiling uses the ROLE's worst-case K_isp (mains: the 3 dB
+# cap; subs: K_isp at this f_max), the same as amp_clip_cap, never the FIR's
+# own f_max; the publish validator refuses a sub-slot FIR above it.
+SUB_ROLE_F_MAX_HZ = 2000.0
+
+
+def role_k_isp_db(kind: str) -> float:
+    """The role's worst-case K_isp (dB): highpass = mains, lowpass = subs."""
+    return K_ISP_CAP_DB if kind == "highpass" else k_isp_db(SUB_ROLE_F_MAX_HZ)
 K_CAL_DB = 1.0
 F_MAX_FLOOR_DB = -60.0
 Z_MIN_FACTOR = 0.8
@@ -83,6 +95,35 @@ def _sha256(path: str) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def shipped_identity_floor(kind: str, amp: dict, dac: dict, k_cal_db: float = K_CAL_DB,
+                           identities_dir: Path | None = None) -> float | None:
+    """F-348 (AE 3e23df06): the LOWEST ceiling of any SHIPPED speaker identity
+    on this role's amp chain (min(heat, the role's amp term) / full scale),
+    the fail-safe floor for a slot whose own power data is missing. Today
+    the CHN-50P, -33.85 dBFS, for mains and subs. None if no shipped
+    identity has power data."""
+    import os
+    import yaml
+    d = identities_dir or Path(os.environ.get("MUGGE_SPEAKERS_SHIPPED_DIR") or
+                               Path(__file__).resolve().parents[2] / "configs" / "speakers") / "identities"
+    v_dac = float(dac["output_level_0dbfs_vrms"])
+    g_amp = float(amp["voltage_gain"])
+    v_amp = math.sqrt(float(amp["max_output_power_watts"]) * float(amp["nominal_impedance_ohm"]))
+    full = v_dac * g_amp * _lin(k_cal_db)
+    clip = v_amp / _lin(role_k_isp_db(kind))
+    out = []
+    for f in sorted(Path(d).glob("*.yml")):
+        try:
+            ident = yaml.safe_load(f.read_text()) or {}
+            p = float(ident["max_power_watts"])
+            z = float(ident.get("min_impedance_ohm") or Z_MIN_FACTOR * float(ident["impedance_ohm"]))
+        except (OSError, KeyError, TypeError, ValueError):
+            continue
+        if p > 0 and z > 0:
+            out.append(min(math.sqrt(p * z), clip) / full)
+    return min(out) if out else None
+
+
 def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
                      firs: dict[str, str] | None = None,
                      k_cal_db: float = K_CAL_DB) -> dict:
@@ -107,7 +148,7 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
         f_max = fir_f_max(fir) if fir else None
         entry["fir_sha256"] = _sha256(fir) if fir else None
         entry["f_max_hz"] = None if f_max is None else round(f_max, 1)
-        entry["k_isp_db"] = round(k_isp_db(f_max if fir else None), 3)
+        entry["k_isp_db"] = round(role_k_isp_db(kind), 3)
         if ch in by_ch:
             key, spk = by_ch[ch]
             entry["speaker"] = key
@@ -121,7 +162,7 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
                 findings.append(f"{key}: unparsable power/impedance ({exc}); lowest ceiling used")
             else:
                 heat = math.sqrt(p * z)
-                clip = v_amp / _lin(entry["k_isp_db"])
+                clip = v_amp / _lin(role_k_isp_db(kind))   # = amp_clip_cap x full scale
                 entry["limit"] = "heat" if heat <= clip else "amp"
                 entry["mult"] = min(heat, clip) / full_scale_v
         out[name] = entry
@@ -138,10 +179,26 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
             same = [x["mult"] for x in out.values() if x["kind"] == kind and "mult" in x]
             e["mult"], e["limit"] = (min(same), "same-kind") if same else (lowest, "lowest")
         else:
-            e["mult"], e["limit"] = lowest, "fail-safe"
+            # AE 3e23df06: no power data -> never the amp's limit; at most the
+            # most fragile SHIPPED speaker on this amp chain.
+            floor = shipped_identity_floor(kind, amp, dac, k_cal_db)
+            e["mult"], e["limit"] = (lowest if floor is None else min(lowest, floor)), "fail-safe"
+        # F-348 (AE 39e268c3, mains too): a borrowed ceiling never exceeds the
+        # slot's own role amp term (e.g. mains without power data must not get
+        # a sub's ceiling, which uses a smaller K_isp): th <= cap by construction.
+        own_clip = v_amp / _lin(role_k_isp_db(kind)) / full_scale_v
+        if e["mult"] > own_clip:
+            e["mult"] = own_clip
     for e in out.values():
         e["dbfs"] = round(_db(e["mult"]), 2)
     mains_th = min(out["combined_left_hp.wav"]["mult"], out["combined_right_hp.wav"]["mult"])
+    # F-348 add-3 (option B): the amp-chain cap per channel, independent of
+    # any speaker: V_amp_max / K_isp(role) / (V_dac x G_amp x K_cal). K_isp
+    # is the ROLE's worst case fixed here, never the generation's f_max (AE).
+    for name, _, kind, _ in SLOTS:
+        k = role_k_isp_db(kind)
+        out[name]["amp_clip_cap"] = v_amp / _lin(k) / full_scale_v
+        out[name]["amp_clip_k_isp_db"] = round(k, 3)
     return {"slots": out, "mains_th": mains_th, "k_cal_db": k_cal_db,
             "inputs": {"v_dac_fs": v_dac, "g_amp": g_amp, "v_amp_max": round(v_amp, 3)},
             "findings": findings}
@@ -163,6 +220,13 @@ PINNED = {"ovs": 0, "lk": 2.0, "at": 2.0, "rt": 20.0, "mode": 1, "knee": 1.0,
           "enabled": 1, "extsc": 0, "scp": 1.0}
 PINNED_STEREO = {"slink": 100.0}
 BACKSTOP_DB = 0.5
+# F-348 r2 §4 C5 (AE 2e316366): one builtin delay per speaker channel,
+# conv -> delay -> gain -> limiter -> clamp. "Delay (s)" in SECONDS (PW 1.6.2
+# plugin_builtin.c), boot 0; GM writes the generation's delays.json at
+# open_gate. Feedback/Feedforward pinned 0 (else a comb filter), guard-checked.
+MAX_DELAY_S = 0.05
+DELAY_PINNED = {"Feedback": 0.0, "Feedforward": 0.0}
+DELAY_BOOT = {"Delay (s)": 0.0, **DELAY_PINNED}
 # instance -> (plugin, the slots it limits, its ports per slot)
 INSTANCES = {
     "limiter_mains": (LSP_STEREO, ("combined_left_hp.wav", "combined_right_hp.wav"),
@@ -209,6 +273,12 @@ def render_conf_block(result: dict, indent: str = " " * 16) -> str:
         lines += [f"# {inst}: th {dbfs} dBFS ({', '.join(result['slots'][n]['limit'] for n in slots)})",
                   "{", "    type    = lv2", f"    name    = {inst}", f'    plugin  = "{plugin}"',
                   f"    control = {{ {ctl} }}", "}"]
+    for _, _, _, node in SLOTS:
+        ctl = " ".join(f'"{k}" = {_fmt(v)}' for k, v in DELAY_BOOT.items())
+        lines += [f"# delay_{node}: the generation's delays.json, written by GM at open_gate (boot 0 s)",
+                  "{", "    type    = builtin", f"    name    = delay_{node}", "    label   = delay",
+                  f'    config  = {{ "max-delay" = {_fmt(MAX_DELAY_S)} }}',
+                  f"    control = {{ {ctl} }}", "}"]
     for node, lim in backstop(result).items():
         lines += [f"# backstop clamp_{node}: limiter th + {BACKSTOP_DB} dB; it should never act",
                   "{", "    type    = builtin", f"    name    = clamp_{node}", "    label   = clamp",
@@ -218,6 +288,8 @@ def render_conf_block(result: dict, indent: str = " " * 16) -> str:
 
 
 def record(result: dict, profile_name: str) -> dict:
+    """The limiter record of one profile + FIR set: a generation's limiter.json
+    (F-348, written at publish) and the base of the shipped record."""
     th = instance_th(result)
     return {
         "version": 1,
@@ -233,6 +305,52 @@ def record(result: dict, profile_name: str) -> dict:
     }
 
 
+# F-348 add-3: the cap source GM applies at open_gate (the ONE selector).
+# "amp_chain" (option B, the default): each channel's amp_clip_cap;
+# "shipped_speakers" (option A): today's speakers' ceilings. Reversible by
+# changing this value and rebuilding; no code change.
+CAP_SOURCE = "amp_chain"
+CAP_SOURCES = ("amp_chain", "shipped_speakers")
+
+
+def boot_th(result: dict) -> float:
+    """F-348 r2 §4 C3 (AE): every limiter boots at the LOWEST shipped ceiling
+    (today the mains, -33.85 dBFS); GM writes the loaded generation's th at
+    open_gate."""
+    return min(float(_fmt(v)) for v in instance_th(result).values())
+
+
+def boot_result_for_conf(result: dict) -> dict:
+    """``result`` with every slot at the boot th, so the conf block and the
+    shipped record boot every limiter (and clamp) at the lowest ceiling."""
+    th = boot_th(result)
+    slots = {n: {**e, "mult": th} for n, e in result["slots"].items()}
+    return {**result, "slots": slots, "mains_th": th}
+
+
+def shipped_record(result: dict, profile_name: str, cap_source: str = CAP_SOURCE) -> dict:
+    """The root-owned record GM gets (configs/pipewire/limiter-record.json):
+    the boot settings (instances/backstop at the boot th), the shipped FIR
+    set (fir_sha256, slots), and per speaker channel the two caps plus the
+    selector (F-348 add-3)."""
+    if cap_source not in CAP_SOURCES:
+        raise ValueError(f"cap_source {cap_source!r} not in {CAP_SOURCES}")
+    rec = record(boot_result_for_conf(result), profile_name)
+    rec["version"] = 2
+    rec["slots"] = record(result, profile_name)["slots"]   # the shipped FIRs' own facts
+    th = instance_th(result)
+    inst_of = {n: inst for inst, (_, slots, _) in INSTANCES.items() for n in slots}
+    rec["caps"] = {
+        e["node"]: {"amp_clip_cap": float(_fmt(e["amp_clip_cap"])),
+                    "amp_clip_k_isp_db": e["amp_clip_k_isp_db"],
+                    "shipped_ceiling": float(_fmt(th[inst_of[n]]))}
+        for n, e in result["slots"].items()}
+    rec["cap_source"] = cap_source
+    rec["delays"] = {f"delay_{node}": {"max_delay_s": MAX_DELAY_S, **DELAY_BOOT}
+                     for _, _, _, node in SLOTS}
+    return rec
+
+
 # The boot venue's profile and its committed FIR set (Q1 final, CM 2026-11-29).
 BOOT_PROFILE = "2way-200hz-markaudio-ultimax"
 BOOT_FIR_DIR = "configs/coeffs/markaudio-ultimax-200hz"
@@ -244,14 +362,33 @@ RECORD = "configs/pipewire/limiter-record.json"
 GM_RECORD_COPY = "src/graph-manager/tests/fixtures/limiter-record.json"
 
 
-def boot_result(root: Path, fir_dir: Path | None = None) -> dict:
+HW_AMP = "amp-mcgrey-pa4504.yml"
+HW_DAC = "dac-behringer-ada8200.yml"
+
+
+def hardware(hw_dir: Path) -> tuple[dict, dict]:
+    """The amp and DAC ``specs`` from a configs/hardware dir (the files the
+    shipped ceilings use)."""
     import yaml
+    amp = yaml.safe_load((Path(hw_dir) / HW_AMP).read_text())["specs"]
+    dac = yaml.safe_load((Path(hw_dir) / HW_DAC).read_text())["specs"]
+    return amp, dac
+
+
+def profile_record(profile_name: str, profile: dict, identities: dict, hw_dir: Path,
+                   firs: dict[str, str]) -> dict:
+    """F-348 r2 §3 C1: a generation's limiter.json, computed by THE function
+    from the profile's identities, the hardware and the generation's FIRs."""
+    amp, dac = hardware(hw_dir)
+    return record(compute_ceilings(profile, identities, amp, dac, firs), profile_name)
+
+
+def boot_result(root: Path, fir_dir: Path | None = None) -> dict:
     from config_generator import load_profile_with_identities
     profile, identities = load_profile_with_identities(
         BOOT_PROFILE, profiles_dir=str(root / "configs/speakers/profiles"),
         identities_dir=str(root / "configs/speakers/identities"))
-    amp = yaml.safe_load((root / "configs/hardware/amp-mcgrey-pa4504.yml").read_text())["specs"]
-    dac = yaml.safe_load((root / "configs/hardware/dac-behringer-ada8200.yml").read_text())["specs"]
+    amp, dac = hardware(root / "configs/hardware")
     fir_dir = fir_dir or root / BOOT_FIR_DIR
     firs = {n: str(fir_dir / n) for n, *_ in SLOTS} if fir_dir.is_dir() else None
     return compute_ceilings(profile, identities, amp, dac, firs)
@@ -291,8 +428,8 @@ def main(argv=None) -> int:
         print("FINDING:", f)
     conf_p = Path(a.conf) if a.conf else root / CONF
     rec_p = Path(a.record) if a.record else root / RECORD
-    new_conf = splice(conf_p.read_text(), render_conf_block(res))
-    new_rec = json.dumps(record(res, BOOT_PROFILE), indent=1, sort_keys=True) + "\n"
+    new_conf = splice(conf_p.read_text(), render_conf_block(boot_result_for_conf(res)))
+    new_rec = json.dumps(shipped_record(res, BOOT_PROFILE), indent=1, sort_keys=True) + "\n"
     outputs = [(conf_p, new_conf), (rec_p, new_rec)]
     if not a.record:
         outputs.append((root / GM_RECORD_COPY, new_rec))
