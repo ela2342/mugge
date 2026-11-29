@@ -464,6 +464,8 @@
           test-level-bridge = level-bridge;
           test-pcm-bridge = pcm-bridge;
           test-signal-gen = signal-gen;
+          # AE limiter r4 Q2: the LSP limiters offline with the record's settings.
+          limiter-offline = import ./nix/checks/limiter-offline.nix { inherit pkgs; };
         };
 
         # -----------------------------------------------------------------
