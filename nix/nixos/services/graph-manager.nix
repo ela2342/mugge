@@ -73,7 +73,7 @@ in
         # F-465: venue profiles from the store (no cwd fallback). No
         # PI4AUDIO_DEFAULT_VENUE: a venue is armed only by set_venue.
         Environment = [
-          "PATH=${pkgs.pipewire}/bin"
+          "PATH=${config.services.pipewire.package}/bin"
           "PI4AUDIO_VENUES_DIR=${pi4audio-packages.venues}"
         ];
         ExecStart = "${pi4audio-packages.graph-manager}/bin/pi4audio-graph-manager --mode ${cfg.mode} --log-level ${cfg.logLevel} --speaker-channels ${toString cfg.speakerChannels} --sub-channels ${cfg.subChannels} --mixxx-ports ${cfg.mixxxPorts}${lib.optionalString (cfg.limiterRecord != null) " --limiter-record ${cfg.limiterRecord} --coeffs-dir ${config.mugge.coeffs.dir} --coeffs-loaded ${config.mugge.coeffs.loadedMarker}"}";

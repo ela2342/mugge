@@ -161,7 +161,7 @@ in
         Type = "simple";
         # pw-dump, pw-cli, pw-metadata called by pw_helpers.py + config_routes.py;
         # systemctl (--user restart pipewire) for the F-581 filter apply step.
-        Environment = "PATH=${pkgs.pipewire}/bin:${pkgs.coreutils}/bin:${config.systemd.package}/bin";
+        Environment = "PATH=${config.services.pipewire.package}/bin:${pkgs.coreutils}/bin:${config.systemd.package}/bin";
         WorkingDirectory = toString cfg.webUiPath;
         # F-566: $XDG_RUNTIME_DIR/mugge (%t/mugge), ela-owned; the merged view
         # is built before uvicorn starts. A failed build fails the unit (C4).
