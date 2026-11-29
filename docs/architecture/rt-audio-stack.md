@@ -549,7 +549,7 @@ Sources: the AE's design `ae-per-speaker-limiter-design-r4.txt` (6edb243d), the 
   -33.849 dBFS (heat limit), sub 1 and sub 2 -14.873 dBFS (amp cap). The cap is selected by `cap_source`
   (default `amp_chain`): one speaker-independent `amp_clip_cap` per speaker channel, using the role's worst-case
   K_isp; the sub role's f_max is 2000 Hz; a sub filter above it is refused at publish. A speaker slot without
-  power data gets the fail-safe ceiling, the lowest ceiling of any shipped speaker on that amp chain (today
+  power data gets the fail-safe ceiling: the lowest ceiling of any shipped speaker on that amp chain (today
   -33.85 dBFS), never above the role amp term, and the limiter chip shows 'Safe but quieter' (AE 3e23df06).
 - **Guard.** Before it opens the gate, GraphManager checks the pinned limiter settings against the shipped
   `limiter-record.json`, and the th / clamp / delay values against the loaded generation's `limiter.json` and
@@ -558,8 +558,9 @@ Sources: the AE's design `ae-per-speaker-limiter-design-r4.txt` (6edb243d), the 
   closed and the reason is reported. Mismatches: a missing limiter, a threshold off by more than 0.01 dB, or a
   pinned setting that differs; loaded filters that do not match their SHA256SUMS, or a loaded generation that is
   not `current`; a filter whose f_max is above the record's.
-- **Open Gate order (F-348, #99).** The two-chain check; the guard (the pinned settings against the shipped
-  record, the loaded generation == current with its checksums, f_max); the cap check; then GraphManager writes
+- **Open Gate order (F-348, #99).** Two filter chains with the same name are refused; then the guard (the
+  pinned settings against the shipped record, the loaded generation == current with its checksums, f_max); then
+  the cap check; then GraphManager writes
   the loaded generation's th, clamp and delay values, reads them back, and only then writes the gains. The 30-s
   drift check compares the running th, clamp and delay values with what GraphManager last wrote.
 - **Pinned settings (F-607, #95).** The record also pins `enabled` 1, `extsc` 0 and `scp` 1 on all three
