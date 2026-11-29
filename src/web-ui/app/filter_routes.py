@@ -529,10 +529,15 @@ def _run_deploy(req: FilterDeployRequest) -> dict:
         return {"deployed": False, "dry_run": True, "verification": findings,
                 "detail": "Dry run: the filters pass; nothing was changed."}
 
+    # Limiter guard G2 (Arch d5131c54): each speaker channel's f_max, by the
+    # same function the conf's limiter thresholds were computed with.
+    from limiter_ceilings import fir_f_max
+    f_max = {n: fir_f_max(files[n]) for n in slots}
     gen = cs.publish(files, {
         "profile": manifest["profile"], "timestamp": manifest.get("timestamp"),
         "source_run": os.path.realpath(run_dir), "speakers": labels,
-        "slots": {n: s["speaker"] for n, s in slots.items()}})
+        "slots": {n: s["speaker"] for n, s in slots.items()},
+        "f_max_hz": {n: None if v is None else round(v, 1) for n, v in f_max.items()}})
     return {
         "deployed": True,
         "dry_run": False,

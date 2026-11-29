@@ -35,6 +35,10 @@ let
     done
   '';
   coeffs = config.mugge.coeffs;
+  # Limiter guard G2 (Arch d5131c54): the seed's per-channel f_max = the one
+  # the conf's th was computed from (the seed IS the record's FIR set).
+  limiterRecord = builtins.fromJSON (builtins.readFile ../../../configs/pipewire/limiter-record.json);
+  seedFmaxJson = builtins.toJSON (lib.mapAttrs (_: e: e.f_max_hz) limiterRecord.slots);
   coeffNames = [ "combined_left_hp.wav" "combined_right_hp.wav" "combined_sub1_lp.wav" "combined_sub2_lp.wav" "dirac.wav" ];
 
   # F-581 D4 + the guard snapshot: before PipeWire starts, (1) seed g1 from
@@ -61,7 +65,7 @@ let
         done
         cp ${shippedCoeffs}/dirac.wav "$tmp/dirac.wav"
         (cd "$tmp" && sha256sum ${lib.concatStringsSep " " coeffNames} > SHA256SUMS)
-        printf '{"generation": "g%s", "source": "seed (AE-reviewed set, F-581 D4)", "profile": "2way-200hz-markaudio-ultimax", "timestamp": null, "speakers": {}}\n' "$n" > "$tmp/meta.json"
+        printf '{"generation": "g%s", "source": "seed (AE-reviewed set, F-581 D4)", "profile": "2way-200hz-markaudio-ultimax", "timestamp": null, "speakers": {}, "f_max_hz": ${seedFmaxJson}}\n' "$n" > "$tmp/meta.json"
         chmod 0444 "$tmp"/*
         sync
         mv -T "$tmp" "$dir/g$n"

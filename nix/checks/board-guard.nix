@@ -461,8 +461,12 @@ let
     { name = "backstop clamps = the record (limiter th + 0.5 dB), symmetric (limiter r4)"; ok =
         lib.all (ch: let m = clampMax ch; in m != null && m.max == limRecord.backstop."clamp_${ch}" && m.min == -m.max)
           (builtins.attrNames limChains); }
-    { name = "GM gets the shipped limiter record (the gate guard)"; ok =
-        lib.hasInfix (noCtx " --limiter-record ${../../configs/pipewire/limiter-record.json}") (noCtx gm); }
+    { name = "GM gets the shipped limiter record + the coefficient store (the gate guard, G1/G2)"; ok =
+        lib.hasInfix (noCtx " --limiter-record ${../../configs/pipewire/limiter-record.json}") (noCtx gm)
+        && lib.hasInfix " --coeffs-dir ${c.mugge.coeffs.dir} --coeffs-loaded ${c.mugge.coeffs.loadedMarker}" (noCtx gm); }
+    { name = "record FIR shas = the seed set (AE D4), the seed meta carries the record's f_max (Arch G2)"; ok =
+        lib.all (n: limRecord.fir_sha256.${n} == f581AeShas.${n}) (lib.take 4 f581Names)
+        && lib.hasInfix (builtins.toJSON (lib.mapAttrs (_: e: e.f_max_hz) limRecord.slots)) (c.mugge.coeffs.prepare.text or ""); }
     { name = "PipeWire gets the LSP plugins (extraLv2Packages -> LV2_PATH)"; ok =
         builtins.any (p: (p.pname or "") == "lsp-plugins") c.services.pipewire.extraLv2Packages
         && lib.hasSuffix "/lib/lv2" lv2; }

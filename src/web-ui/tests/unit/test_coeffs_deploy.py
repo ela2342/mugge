@@ -275,6 +275,12 @@ class TestDeploy:
         for name, want in AE_SHAS.items():
             assert sha(store / "current" / name) == want, name
         assert not list(tmp_path.rglob("*.conf")), "a deploy must never write a PipeWire conf"
+        # Limiter guard G2 (Arch d5131c54): meta.json carries the per-channel
+        # f_max, equal to the one the shipped conf's th was computed from.
+        import json
+        rec = json.loads((REPO / "configs/pipewire/limiter-record.json").read_text())
+        meta = json.loads((store / "g1" / "meta.json").read_text())
+        assert meta["f_max_hz"] == {n: e["f_max_hz"] for n, e in rec["slots"].items()}
         assert not (tmp_path / "home" / ".config").exists()
         assert filter_routes._get_active_map(str(store)) == {
             "sat_left": "combined_sat_left_20261128_220000.wav",

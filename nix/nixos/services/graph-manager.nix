@@ -76,7 +76,7 @@ in
           "PATH=${pkgs.pipewire}/bin"
           "PI4AUDIO_VENUES_DIR=${pi4audio-packages.venues}"
         ];
-        ExecStart = "${pi4audio-packages.graph-manager}/bin/pi4audio-graph-manager --mode ${cfg.mode} --log-level ${cfg.logLevel} --speaker-channels ${toString cfg.speakerChannels} --sub-channels ${cfg.subChannels} --mixxx-ports ${cfg.mixxxPorts}${lib.optionalString (cfg.limiterRecord != null) " --limiter-record ${cfg.limiterRecord}"}";
+        ExecStart = "${pi4audio-packages.graph-manager}/bin/pi4audio-graph-manager --mode ${cfg.mode} --log-level ${cfg.logLevel} --speaker-channels ${toString cfg.speakerChannels} --sub-channels ${cfg.subChannels} --mixxx-ports ${cfg.mixxxPorts}${lib.optionalString (cfg.limiterRecord != null) " --limiter-record ${cfg.limiterRecord} --coeffs-dir ${config.mugge.coeffs.dir} --coeffs-loaded ${config.mugge.coeffs.loadedMarker}"}";
         Restart = "on-failure";
         RestartSec = 3;
 

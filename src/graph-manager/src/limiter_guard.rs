@@ -13,9 +13,15 @@
 //! on the convolver node's Props params (the same `pw-dump` source as the
 //! gain integrity check).
 //!
-//! Not here yet: the record's FIR checksums vs the filters PipeWire loaded
-//! (the F-581 fold-in is an Architect design point), and the venue-profile
-//! match (venues name no speaker profile today).
+//! After F-581 (Architect d5131c54), the filters:
+//! - G1: the loaded coefficient generation g<N> (PipeWire's start marker) IS
+//!   the record of the filters. Refused if loaded != current ("filters
+//!   changed, restart needed") or if a speaker WAV of g<N> no longer matches
+//!   g<N>/SHA256SUMS.
+//! - G2: every speaker channel's f_max in g<N>/meta.json must be <= the f_max
+//!   the conf's th was computed from (the record's slots); else "these filters
+//!   need a limiter update (rebuild)". No runtime threshold writes.
+//! Not here: the venue-profile match (venues name no speaker profile today).
 
 use std::collections::BTreeMap;
 
@@ -29,7 +35,17 @@ const PINNED_TOLERANCE: f64 = 1e-6;
 pub struct LimiterRecord {
     pub profile: String,
     pub instances: BTreeMap<String, BTreeMap<String, f64>>,
+    /// Speaker slot file -> the f_max (Hz) its th was computed from; None =
+    /// the slot carried an all-zero FIR (nothing passes).
+    pub f_max_hz: BTreeMap<String, Option<f64>>,
 }
+
+/// The speaker slot files of a coefficient generation (F-581).
+pub const SPEAKER_SLOTS: [&str; 4] = [
+    "combined_left_hp.wav", "combined_right_hp.wav", "combined_sub1_lp.wav", "combined_sub2_lp.wav",
+];
+/// f_max comparison slack (Hz): the same function on the same bin grid.
+const F_MAX_SLACK_HZ: f64 = 0.5;
 
 impl LimiterRecord {
     /// Parse the record JSON. Every instance must carry a positive `th`.
@@ -65,7 +81,13 @@ impl LimiterRecord {
             }
             instances.insert(name.clone(), m);
         }
-        Ok(LimiterRecord { profile, instances })
+        let mut f_max_hz = BTreeMap::new();
+        if let Some(slots) = v.get("slots").and_then(|s| s.as_object()) {
+            for (name, e) in slots {
+                f_max_hz.insert(name.clone(), e.get("f_max_hz").and_then(|f| f.as_f64()));
+            }
+        }
+        Ok(LimiterRecord { profile, instances, f_max_hz })
     }
 
     pub fn load(path: &str) -> Result<Self, String> {
@@ -108,6 +130,74 @@ pub fn check(record: &LimiterRecord, params: &[(String, f64)]) -> Result<(), Str
                 }
                 None => return Err(format!("limiter mismatch: {} {} not readable", inst, k)),
             }
+        }
+    }
+    Ok(())
+}
+
+fn generation_name(s: &str) -> Option<String> {
+    let name = s.trim().trim_end_matches('/').rsplit('/').next()?.to_string();
+    let digits = name.strip_prefix('g')?;
+    (!digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) && !digits.starts_with('0'))
+        .then_some(name)
+}
+
+fn sha256_file(path: &std::path::Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let data = std::fs::read(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    Ok(Sha256::digest(&data).iter().map(|b| format!("{:02x}", b)).collect())
+}
+
+/// G1 + G2 on the coefficient store (`dir` = /var/lib/mugge/coeffs) with the
+/// generation PipeWire loaded (`loaded_marker`). Returns the first problem.
+pub fn check_filters(record: &LimiterRecord, dir: &std::path::Path, loaded_marker: &std::path::Path)
+    -> Result<(), String>
+{
+    let loaded = std::fs::read_to_string(loaded_marker)
+        .ok()
+        .and_then(|s| generation_name(&s))
+        .ok_or_else(|| "filters: the generation PipeWire loaded is unknown (restart needed)".to_string())?;
+    let current = std::fs::read_link(dir.join("current"))
+        .ok()
+        .and_then(|p| generation_name(&p.to_string_lossy()))
+        .ok_or_else(|| "filters: no current coefficient generation".to_string())?;
+    if current != loaded {
+        return Err(format!("filters changed, restart needed (loaded {}, current {})", loaded, current));
+    }
+    let gen = dir.join(&loaded);
+    let sums_text = std::fs::read_to_string(gen.join("SHA256SUMS"))
+        .map_err(|e| format!("filters: {}/SHA256SUMS: {}", loaded, e))?;
+    let sums: BTreeMap<&str, &str> = sums_text
+        .lines()
+        .filter_map(|l| l.split_once("  ").map(|(h, n)| (n.trim(), h.trim())))
+        .collect();
+    for slot in SPEAKER_SLOTS {
+        let want = sums.get(slot).ok_or_else(|| format!("filters: {}/SHA256SUMS lacks {}", loaded, slot))?;
+        if sha256_file(&gen.join(slot))? != *want {
+            return Err(format!("loaded filters do not match their checksums: {}/{}", loaded, slot));
+        }
+    }
+    let meta: serde_json::Value = std::fs::read_to_string(gen.join("meta.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .ok_or_else(|| format!("filters: {}/meta.json unreadable", loaded))?;
+    for slot in SPEAKER_SLOTS {
+        let built = record.f_max_hz.get(slot).copied().flatten();
+        let entry = meta.get("f_max_hz").and_then(|m| m.get(slot));
+        let loaded_fmax = match entry {
+            None => return Err(format!(
+                "these filters need a limiter update (rebuild): {}/{} has no f_max", loaded, slot)),
+            Some(v) => v.as_f64(),
+        };
+        let ok = match (loaded_fmax, built) {
+            (None, _) => true,                      // all-zero: nothing passes
+            (Some(_), None) => false,               // the conf was built for silence here
+            (Some(l), Some(b)) => l <= b + F_MAX_SLACK_HZ,
+        };
+        if !ok {
+            return Err(format!(
+                "these filters need a limiter update (rebuild): {} f_max {:?} Hz > built {:?} Hz",
+                slot, loaded_fmax, built));
         }
     }
     Ok(())
@@ -236,6 +326,71 @@ mod tests {
         assert_eq!(e, "limiter mismatch: limiter_mains boost 1 vs record 0");
         let v: Vec<_> = good().into_iter().filter(|(k, _)| k != "limiter_sub1:alr").collect();
         assert!(check(&r, &v).unwrap_err().contains("alr not readable"));
+    }
+
+    fn store(fmax_sub1: serde_json::Value) -> (std::path::PathBuf, std::path::PathBuf, LimiterRecord) {
+        use sha2::{Digest, Sha256};
+        let base = std::env::temp_dir().join(format!("gm-lim-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let g = base.join("g2");
+        std::fs::create_dir_all(&g).unwrap();
+        let mut sums = String::new();
+        for (i, s) in SPEAKER_SLOTS.iter().enumerate() {
+            let data = vec![i as u8; 64];
+            std::fs::write(g.join(s), &data).unwrap();
+            let h: String = Sha256::digest(&data).iter().map(|b| format!("{:02x}", b)).collect();
+            sums.push_str(&format!("{}  {}\n", h, s));
+        }
+        std::fs::write(g.join("SHA256SUMS"), sums).unwrap();
+        let meta = serde_json::json!({"f_max_hz": {
+            "combined_left_hp.wav": 24000.0, "combined_right_hp.wav": 24000.0,
+            "combined_sub1_lp.wav": fmax_sub1, "combined_sub2_lp.wav": null}});
+        std::fs::write(g.join("meta.json"), meta.to_string()).unwrap();
+        std::os::unix::fs::symlink("g2", base.join("current")).unwrap();
+        let marker = base.join("loaded");
+        std::fs::write(&marker, "g2\n").unwrap();
+        let rec = LimiterRecord::parse(r#"{"instances": {"limiter_sub1": {"th": 0.18}},
+            "slots": {"combined_left_hp.wav": {"f_max_hz": 24000.0}, "combined_right_hp.wav": {"f_max_hz": 24000.0},
+                      "combined_sub1_lp.wav": {"f_max_hz": 1122.1}, "combined_sub2_lp.wav": {"f_max_hz": null}}}"#).unwrap();
+        (base, marker, rec)
+    }
+
+    #[test]
+    fn filters_intact_and_within_f_max_pass() {
+        let (base, marker, rec) = store(serde_json::json!(1122.1));
+        assert_eq!(check_filters(&rec, &base, &marker), Ok(()));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn filters_changed_without_restart_is_refused() {
+        let (base, marker, rec) = store(serde_json::json!(1122.1));
+        std::fs::write(&marker, "g1\n").unwrap();
+        let e = check_filters(&rec, &base, &marker).unwrap_err();
+        assert!(e.starts_with("filters changed, restart needed"), "{}", e);
+        std::fs::remove_file(&marker).unwrap();
+        assert!(check_filters(&rec, &base, &marker).unwrap_err().contains("unknown"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn tampered_wav_is_refused() {
+        let (base, marker, rec) = store(serde_json::json!(1122.1));
+        std::fs::write(base.join("g2").join("combined_sub1_lp.wav"), b"other").unwrap();
+        let e = check_filters(&rec, &base, &marker).unwrap_err();
+        assert_eq!(e, "loaded filters do not match their checksums: g2/combined_sub1_lp.wav");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn wider_band_filter_needs_a_limiter_rebuild() {
+        let (base, marker, rec) = store(serde_json::json!(5000.0));
+        let e = check_filters(&rec, &base, &marker).unwrap_err();
+        assert!(e.starts_with("these filters need a limiter update (rebuild)"), "{}", e);
+        let (base2, marker2, rec2) = store(serde_json::Value::Null);   // all-zero sub1: fine
+        assert_eq!(check_filters(&rec2, &base2, &marker2), Ok(()));
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&base2);
     }
 
     #[test]

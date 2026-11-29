@@ -100,6 +100,15 @@ struct Args {
     #[arg(long)]
     limiter_record: Option<String>,
 
+    /// F-581 coefficient store (/var/lib/mugge/coeffs). With --limiter-record,
+    /// open_gate also checks the loaded generation (Arch d5131c54 G1/G2).
+    #[arg(long)]
+    coeffs_dir: Option<String>,
+
+    /// The marker PipeWire writes at start: the generation it loaded.
+    #[arg(long)]
+    coeffs_loaded: Option<String>,
+
     /// Write the actual bound port to this file after binding.
     /// Used by orchestration scripts when --listen uses port 0.
     #[arg(long)]
@@ -157,6 +166,7 @@ fn run_pipewire(
     speaker_layout: SpeakerLayout,
     mixxx_ports: MixxxPorts,
     limiter_record: Option<Result<limiter_guard::LimiterRecord, String>>,
+    coeffs: Option<(std::path::PathBuf, std::path::PathBuf)>,
     cmd_rx: std::sync::mpsc::Receiver<rpc::RpcCommand>,
     event_tx: std::sync::mpsc::Sender<rpc::GraphEvent>,
     shutdown: Arc<AtomicBool>,
@@ -338,6 +348,7 @@ fn run_pipewire(
         let settled_epoch = settled_epoch.clone();
         let pending_waiters = pending_waiters.clone();
         let limiter_record = limiter_record.clone();
+        let coeffs = coeffs.clone();
         move |_expirations| {
             // Drain all pending commands.
             while let Ok(cmd) = cmd_rx.try_recv() {
@@ -369,6 +380,7 @@ fn run_pipewire(
                     &settled_epoch,
                     &pending_waiters,
                     &limiter_record,
+                    &coeffs,
                 );
             }
         }
@@ -540,6 +552,7 @@ fn dispatch_rpc_command(
     settled_epoch: &std::rc::Rc<std::cell::Cell<u64>>,
     pending_waiters: &std::rc::Rc<std::cell::RefCell<Vec<rpc::PendingSettlementWaiter>>>,
     limiter_record: &Option<Result<limiter_guard::LimiterRecord, String>>,
+    coeffs: &Option<(std::path::PathBuf, std::path::PathBuf)>,
 ) {
     use rpc::{DeviceStatus, GraphEvent, LinkSnapshot, RpcResult};
 
@@ -790,6 +803,10 @@ fn dispatch_rpc_command(
                         run_pw_dump()
                             .and_then(|j| limiter_guard::parse_pw_dump_params(&j))
                             .and_then(|p| limiter_guard::check(r, &p))
+                            .and_then(|_| match coeffs {
+                                Some((dir, marker)) => limiter_guard::check_filters(r, dir, marker),
+                                None => Ok(()),
+                            })
                     });
                 if let Err(e) = verdict {
                     log::warn!("open_gate refused: {}", e);
@@ -1306,8 +1323,19 @@ fn main() {
     if limiter_record.is_none() {
         log::warn!("No --limiter-record: the limiter gate guard is off");
     }
+    let coeffs = match (args.coeffs_dir.as_deref(), args.coeffs_loaded.as_deref()) {
+        (Some(d), Some(m)) => {
+            info!("Limiter guard filters: {} (loaded marker {})", d, m);
+            Some((std::path::PathBuf::from(d), std::path::PathBuf::from(m)))
+        }
+        (None, None) => None,
+        _ => {
+            eprintln!("Error: --coeffs-dir and --coeffs-loaded go together");
+            std::process::exit(1);
+        }
+    };
 
-    run_pipewire(initial_mode, speaker_layout, mixxx_ports, limiter_record, cmd_rx, event_tx, shutdown);
+    run_pipewire(initial_mode, speaker_layout, mixxx_ports, limiter_record, coeffs, cmd_rx, event_tx, shutdown);
 
     info!("pi4audio-graph-manager exited");
 }
