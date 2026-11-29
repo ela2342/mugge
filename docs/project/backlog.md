@@ -42,6 +42,13 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- PI STATE 2026-11-29 (v394): D-110 DONE: the DEFAULT is main 35719367
+  (toplevel 7b61698i, gen 10): the patched native Mixxx with a fresh
+  library, the limiters (#93) and F-587; READY at 11:41Z on boot
+  c5b0208c. Rollbacks: 1b and #88. Home amps-on on this build still
+  needs row 24 on main, the F-604 guard test once and the AE's
+  limiter-control read; gig use needs WS-A part 3, the F-348 fix and
+  the cold power-on series.
 - MERGED 2026-11-29 (v392): #93 (WS-A part 2: limiters, F-587, F-581
   filters) is in main as 35719367. AMPS-ON ORDER (team-lead + AE
   7819d171): HOME play on #93's build needs row 24 in safety.md on
@@ -4553,6 +4560,59 @@ priority!"
   - OPEN TRACKING (v393; supersedes v392's line): as v392, plus F-612
     (part 3 item G) and F-613 (the QE audit). The amps-on state
     (header) applies. Others as in v392.
+  - v393 PUSHED (CM): 57a92260f8242adffbbca71d58e4840638b118f9. v394
+    bases on it and consumes PM addendum 203
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v394-add203-20261129.txt,
+    sha256
+    49ba943c2e65a8b239560b2d06da083023105caeb33b20c5cb02e4913971d463).
+    Built at MILESTONE: D-110 executed (a Pi result).
+  - PI RESULT: D-110 EXECUTED and CLOSED (grant f1db9ebc). READY at
+    11:41Z on boot c5b0208c-7d99-4ea5-8a1c-a85d4e664b2d; the DEFAULT =
+    main 35719367 (toplevel 7b61698i, gen 10, config.txt 135dd0af):
+    the patched native Mixxx with a FRESH library (DB 4f48cf5c). The
+    2.5 DB kept as .2.5-live-20261129 (f3ec4ef9); .main-schema40
+    5e62787a and the test copies unchanged. Music identical: 503
+    files, 11405951713 bytes, list sha 4822ab2b. Rollbacks complete
+    (1b lxfvf6k4, #88 9v245cbq); no prune. Run SUMS: 00 1a664b86,
+    ready 8b7d45f8, end b2f8016a, top 8f8bd066 (verified). PROCESS
+    DEVIATION (no Pi effect): worker-5 sourced
+    runs/pr93-picheck/env.sh, so one reboot log line was appended to
+    the RELEASED runs/pr93-picheck/RUN-LOG.txt (that dir's SUMS
+    d77f6484 now fails on that file; the file stays as it is; record
+    runs/d110-deploy/NOTE-shell-slip.txt); 41-ra started about 7 s
+    late. Lesson: never source a released run dir's env in a new run.
+  - CLOSURE CHECKS (PM reading; the AE / QE confirm): F-584: its
+    condition (the default runs the patched build; native PW without
+    --developer per the AE's R2) is MET -> CLOSED pending the AE's
+    one-line confirmation. F-587: the default now runs #93; CLOSED
+    once the AE / QE confirm the F2 checks + the tell on this boot.
+    F-595: fixed + the default; the COLD power-on series still owed
+    (owner-gated); gig-ready only after it. US-183: this boot is
+    OPERATIONAL only (no R-A / R-B / R-C); closure needs a later boot
+    running the QE's form e142eb9a.
+  - F-613 AUDIT DONE (QE,
+    live/quality-engineer/qe-F613-skip-audit-35719367-r1.md,
+    226f018af7f8699e27d13dc7866efbd036081fe8e2437e3f0bb1ec13a1321518;
+    tree 35719367): 6 hits; only #1 (= F-612) swallows an assert; all
+    6 small, into WS-A part 3 (#1 = item G, #2-#6 = item H,
+    worker-10); F-613 closes with part 3. F-614 FILED (the 42
+    conditional skips). PART-3 B side effect: the F-608 O1 overlay
+    covered MUTE from 3 s of silence (a regression); the final ruling
+    UX r1
+    03c9d09cfa8c000220b9699e3e6c013ff4b156ae907ba774b5e4e6425e6bad57
+    (team-lead final, citing the owner's "mute and close gate always
+    working is a good idea"; AE released): the status-bar MUTE stays
+    CLICKABLE ABOVE THE OVERLAY, nothing else; r2 62b579ce (the banner
+    variant) VOID; worker-10 has it, with a test.
+  - OPEN TRACKING (v394; supersedes v393's line): WS-A part 3 (items
+    incl. G + H + the MUTE-above-overlay fix; row 24 docs gate home
+    amps-on on this build); the F-348 fix (worker-10, after part 3);
+    the AE / QE closure confirmations (F-584, F-587); the cold
+    power-on series; US-183 (a boot with form e142eb9a); F-614; OWNER
+    DECISIONS PENDING: the D-118 mock-up, the US-184 design, the
+    workflow model (incl. the human check and the venue-profile
+    refusal); F-602 upstream (worker-6). The amps-on state (header)
+    applies. Others as in v393.
 
 ## Reserved IDs
 
@@ -4852,6 +4912,8 @@ Next free (v392; supersedes the line above; F-612 and D-117 to D-120
 filed in this version): F-613, US-185, D-121, T66.
 Next free (v393; supersedes the line above; F-613 filed in this
 version): F-614, US-185, D-121, T66.
+Next free (v394; supersedes the line above; F-614 filed in this
+version): F-615, US-185, D-121, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -6188,6 +6250,13 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-584 / F-587 / F-595 STATUS (v394):** the Pi DEFAULT now runs
+  main 35719367 (D-110, boot c5b0208c). F-584: condition met -> CLOSED
+  pending the AE's confirmation. F-587: CLOSED once the AE / QE
+  confirm F2 + the tell on this boot. F-595: the default runs the fix;
+  OPEN (gig-blocking) until the cold power-on series on the default
+  boot passes, then the AE's P1-P9 before PA use.
 
 - **F-612** HIGH (QE; WS-A part 3 item G, worker-10; supersedes the P2
   entry under P2):
@@ -18898,6 +18967,14 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
     the AE's.
 
 ## P2
+
+- **F-614** P2 (QE owner; the F-613 follow-up): 42 CONDITIONAL skips
+  in 21 files (tests/e2e, tests/service-integration at 35719367). Each
+  one that fires in CI needs a QE ruling: legitimate
+  (environment-dependent, documented) or a hidden failure (convert to
+  FAIL / fix the precondition). Output: a ruling list file + sha.
+  Timing: the QE's call; not part 3. Dup check: F-362 covers
+  ImportError module skips only. Related: F-613, F-612, F-606, F-362.
 
 - **F-612** P2 (QE + worker-10):
   test_gate_closed_e2e.py::TestGateStartsClosed::test_gate_api_confirms_closed
