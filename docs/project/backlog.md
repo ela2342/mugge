@@ -42,6 +42,16 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- HARD ORDERING CONDITION (team-lead + the CM): amps-on row 24 (F-604)
+  must be in safety.md on MAIN before #93's build is used for ANY
+  amps-on session. It rides with WS-A part 3 (the TW commits it on
+  docs/wsa3-row24 from part 3's head af2f47cf; worker-10 merges it
+  into ws/A-part3), so the WS-A PART 3 PR MUST MERGE BEFORE the
+  owner's first amps-on session on #93's build. If the owner wants to
+  play on #93's build before part 3 is merged, the TW's row-24 commit
+  goes into a tiny docs-only PR FIRST. Until then safety.md on main
+  lacks row 24 (and the 20-row count) while the backlog has it (since
+  v389).
 - AMPS-ON LIST (v389): row 24 added (F-604, the on-Pi limiter-guard
   refusal test at the owner's first session on the #93 build); the
   list has 20 rows, 1-14 and 19-24. PI STATE: 1b boot 81fa2f99,
@@ -4267,6 +4277,28 @@ priority!"
     series; F-584 closes with the default switch; F-587 understanding;
     F-599; F-601; F-602 (draft); F-603; F-593 cables. The amps-on
     state (header) applies. Others as in v388.
+  - v389 PUSHED (CM): 10c3cee5770817c1bf377ce81e3737ed8f526c06. v390
+    bases on it and consumes PM addendum 199
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v390-add199-20261129.txt,
+    sha256
+    e0b99e8c3272a21e6a39593542940ee05345e77b1870e188f597621c6a177a57).
+    Built for AUDIO SAFETY: the row 24 ordering condition.
+  - HARD ORDERING CONDITION (team-lead + the CM): amps-on row 24
+    (F-604) must be in safety.md on MAIN before #93's build is used
+    for ANY amps-on session. It rides with WS-A part 3 (the TW commits
+    it on docs/wsa3-row24 from part 3's head af2f47cf; worker-10
+    merges it into ws/A-part3), so the WS-A PART 3 PR MUST MERGE
+    BEFORE the owner's first amps-on session on #93's build. If the
+    owner wants to play on #93's build before part 3 is merged, the
+    TW's row-24 commit goes into a tiny docs-only PR FIRST. Until then
+    safety.md on main lacks row 24 (and the 20-row count) while the
+    backlog has it (since v389).
+  - OPEN TRACKING (v390; supersedes v389's line): the WS-A part 3 PR
+    merge BEFORE any amps-on on #93's build (row 24 in safety.md on
+    main); #93 (CI, the Pi check); F-604 at the owner's first session
+    on the #93 build; the owner's morning decisions; the F-595 cold
+    series; F-584 closes with the default switch. The amps-on state
+    (header) applies. Others as in v389.
 
 ## Reserved IDs
 
@@ -7071,6 +7103,16 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      Count after it lands (AE-OK): "The list has 20 rows: 1-14 and
      19-24"; "rows 1-3, 5-14 and 19-24 must ALL hold"; the Gate rule
      "Pi 5 row (1-3, 5-14, 19-24)".
+     HARD ORDERING CONDITION (team-lead + the CM): amps-on row 24
+     (F-604) must be in safety.md on MAIN before #93's build is used
+     for ANY amps-on session. It rides with WS-A part 3 (the TW
+     commits it on docs/wsa3-row24 from part 3's head af2f47cf;
+     worker-10 merges it into ws/A-part3), so the WS-A PART 3 PR MUST
+     MERGE BEFORE the owner's first amps-on session on #93's build. If
+     the owner wants to play on #93's build before part 3 is merged,
+     the TW's row-24 commit goes into a tiny docs-only PR FIRST. Until
+     then safety.md on main lacks row 24 (and the 20-row count) while
+     the backlog has it (since v389).
   LEAD-IN AND GATE RULE (MIRRORED v316 from safety.md blob 4bec2343;
      SUPERSEDE every earlier lead-in and Gate rule text in this list).
      Lead-in, verbatim: "The list has 17 rows: 1-14 and 19-21 (rows
