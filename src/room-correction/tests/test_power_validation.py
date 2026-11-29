@@ -34,7 +34,9 @@ from validate_power_budget import (
 # ----- Project paths -------------------------------------------------------
 
 PROJECT_ROOT = _SCRIPTS_DIR.parent.parent
-PRODUCTION_CONFIG = PROJECT_ROOT / "configs" / "camilladsp" / "production" / "bose-home-chn50p.yml"
+# D-040: configs/camilladsp/ is removed (WS-B f45fd2eb); the reference
+# config is kept as a test fixture.
+PRODUCTION_CONFIG = Path(__file__).resolve().parent / "fixtures" / "camilladsp" / "bose-home-chn50p.yml"
 PROFILES_DIR = PROJECT_ROOT / "configs" / "speakers" / "profiles"
 IDENTITIES_DIR = PROJECT_ROOT / "configs" / "speakers" / "identities"
 
