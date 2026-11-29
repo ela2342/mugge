@@ -161,3 +161,55 @@ def test_local_demo_splice_from_its_own_firs(tmp_path, capsys):
     assert lc.main(["--fmax-json", str(fir)]) == 0
     fmax = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert fmax == {n: 24000.0 for n, *_ in lc.SLOTS}
+
+
+# -- F-348 (r2 §4 C3, add-3): boot th, caps, cap_source -----------------------
+
+def test_shipped_record_boots_every_limiter_at_the_lowest_ceiling(boot):
+    rec = lc.shipped_record(boot, lc.BOOT_PROFILE)
+    lowest = min(float(lc._fmt(v)) for v in lc.instance_th(boot).values())
+    assert {i: r["th"] for i, r in rec["instances"].items()} == dict.fromkeys(
+        ("limiter_mains", "limiter_sub1", "limiter_sub2"), lowest)
+    assert lowest == pytest.approx(lc._lin(-33.85), rel=1e-3)
+    clamp = float(lc._fmt(lowest * lc._lin(lc.BACKSTOP_DB)))
+    assert all(v == pytest.approx(clamp, rel=1e-5) for v in rec["backstop"].values())
+    assert len(rec["backstop"]) == 4
+    # The slots keep the shipped FIRs' own facts (board-guard, G2 seed meta).
+    assert rec["slots"]["combined_sub1_lp.wav"]["dbfs"] == -14.82
+
+
+def test_caps_per_channel_and_selector(boot):
+    rec = lc.shipped_record(boot, lc.BOOT_PROFILE)
+    assert rec["cap_source"] == "amp_chain"
+    caps = rec["caps"]
+    assert set(caps) == {"left_hp", "right_hp", "sub1_lp", "sub2_lp"}
+    for node in ("left_hp", "right_hp"):
+        assert caps[node]["amp_clip_k_isp_db"] == 3.0       # mains: the 3 dB cap
+        assert caps[node]["shipped_ceiling"] == pytest.approx(lc._lin(-33.85), rel=1e-3)
+        assert caps[node]["amp_clip_cap"] > caps[node]["shipped_ceiling"]
+    for node in ("sub1_lp", "sub2_lp"):
+        assert caps[node]["amp_clip_k_isp_db"] == round(lc.k_isp_db(lc.SUB_ROLE_F_MAX_HZ), 3)
+        # Today's subs are amp-clip limited: the cap equals them within 0.01 dB,
+        # so the default (amp_chain) does not refuse the shipped profile.
+        assert abs(lc._db(caps[node]["amp_clip_cap"] / caps[node]["shipped_ceiling"])) < 0.01
+
+
+def test_amp_clip_cap_is_speaker_independent(inputs):
+    p, i, amp, dac = inputs
+    loud = {k: {**v, "max_power_watts": 10_000} for k, v in i.items()}
+    a = lc.compute_ceilings(p, i, amp, dac, None)
+    b = lc.compute_ceilings(p, loud, amp, dac, None)
+    for n in a["slots"]:
+        assert a["slots"][n]["amp_clip_cap"] == b["slots"][n]["amp_clip_cap"]
+
+
+def test_cap_source_selector_is_checked(boot):
+    assert lc.shipped_record(boot, lc.BOOT_PROFILE, "shipped_speakers")["cap_source"] == "shipped_speakers"
+    with pytest.raises(ValueError):
+        lc.shipped_record(boot, lc.BOOT_PROFILE, "speaker")
+
+
+def test_boot_conf_block_uses_the_boot_th(boot):
+    block = lc.render_conf_block(lc.boot_result_for_conf(boot))
+    lowest = lc._fmt(lc.boot_th(boot))
+    assert block.count(f'"th" = {lowest} ') == 3

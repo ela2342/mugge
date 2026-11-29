@@ -2,8 +2,31 @@
  "backstop": {
   "clamp_left_hp": 0.0215061,
   "clamp_right_hp": 0.0215061,
-  "clamp_sub1_lp": 0.192276,
-  "clamp_sub2_lp": 0.192276
+  "clamp_sub1_lp": 0.0215061,
+  "clamp_sub2_lp": 0.0215061
+ },
+ "cap_source": "amp_chain",
+ "caps": {
+  "left_hp": {
+   "amp_clip_cap": 0.128847,
+   "amp_clip_k_isp_db": 3.0,
+   "shipped_ceiling": 0.0203031
+  },
+  "right_hp": {
+   "amp_clip_cap": 0.128847,
+   "amp_clip_k_isp_db": 3.0,
+   "shipped_ceiling": 0.0203031
+  },
+  "sub1_lp": {
+   "amp_clip_cap": 0.181511,
+   "amp_clip_k_isp_db": 0.023,
+   "shipped_ceiling": 0.18152
+  },
+  "sub2_lp": {
+   "amp_clip_cap": 0.181511,
+   "amp_clip_k_isp_db": 0.023,
+   "shipped_ceiling": 0.18152
+  }
  },
  "fir_sha256": {
   "combined_left_hp.wav": "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6",
@@ -52,7 +75,7 @@
    "plugin": "http://lsp-plug.in/plugins/lv2/limiter_mono",
    "rt": 20.0,
    "scp": 1.0,
-   "th": 0.18152
+   "th": 0.0203031
   },
   "limiter_sub2": {
    "alr": 0,
@@ -70,7 +93,7 @@
    "plugin": "http://lsp-plug.in/plugins/lv2/limiter_mono",
    "rt": 20.0,
    "scp": 1.0,
-   "th": 0.18152
+   "th": 0.0203031
   }
  },
  "k_cal_db": 1.0,
@@ -109,5 +132,5 @@
    "speaker": null
   }
  },
- "version": 1
+ "version": 2
 }

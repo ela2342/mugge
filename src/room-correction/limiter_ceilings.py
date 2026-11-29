@@ -39,6 +39,11 @@ SLOTS = (
 RATE = 48000
 NFFT = 65536
 K_ISP_CAP_DB = 3.0
+# F-348 (AE K_isp rule): the sub role's maximum f_max for amp_clip_cap. 1122.1 Hz
+# = the shipped sub1 FIR's f_max, so the shipped subs (amp-clip limited at
+# exactly this f_max) stay within the cap; a higher value would refuse them
+# (worker-10 fact to the AE, 2026-11-29). PENDING the AE's final number.
+SUB_ROLE_F_MAX_HZ = 1122.1
 K_CAL_DB = 1.0
 F_MAX_FLOOR_DB = -60.0
 Z_MIN_FACTOR = 0.8
@@ -142,6 +147,13 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
     for e in out.values():
         e["dbfs"] = round(_db(e["mult"]), 2)
     mains_th = min(out["combined_left_hp.wav"]["mult"], out["combined_right_hp.wav"]["mult"])
+    # F-348 add-3 (option B): the amp-chain cap per channel, independent of
+    # any speaker: V_amp_max / K_isp(role) / (V_dac x G_amp x K_cal). K_isp
+    # is the ROLE's worst case fixed here, never the generation's f_max (AE).
+    for name, _, kind, _ in SLOTS:
+        k = K_ISP_CAP_DB if kind == "highpass" else k_isp_db(SUB_ROLE_F_MAX_HZ)
+        out[name]["amp_clip_cap"] = v_amp / _lin(k) / full_scale_v
+        out[name]["amp_clip_k_isp_db"] = round(k, 3)
     return {"slots": out, "mains_th": mains_th, "k_cal_db": k_cal_db,
             "inputs": {"v_dac_fs": v_dac, "g_amp": g_amp, "v_amp_max": round(v_amp, 3)},
             "findings": findings}
@@ -218,6 +230,8 @@ def render_conf_block(result: dict, indent: str = " " * 16) -> str:
 
 
 def record(result: dict, profile_name: str) -> dict:
+    """The limiter record of one profile + FIR set: a generation's limiter.json
+    (F-348, written at publish) and the base of the shipped record."""
     th = instance_th(result)
     return {
         "version": 1,
@@ -231,6 +245,50 @@ def record(result: dict, profile_name: str) -> dict:
         "slots": {n: {k: e[k] for k in ("node", "speaker", "dbfs", "limit", "k_isp_db", "f_max_hz")}
                   for n, e in result["slots"].items()},
     }
+
+
+# F-348 add-3: the cap source GM applies at open_gate (the ONE selector).
+# "amp_chain" (option B, the default): each channel's amp_clip_cap;
+# "shipped_speakers" (option A): today's speakers' ceilings. Reversible by
+# changing this value and rebuilding; no code change.
+CAP_SOURCE = "amp_chain"
+CAP_SOURCES = ("amp_chain", "shipped_speakers")
+
+
+def boot_th(result: dict) -> float:
+    """F-348 r2 §4 C3 (AE): every limiter boots at the LOWEST shipped ceiling
+    (today the mains, -33.85 dBFS); GM writes the loaded generation's th at
+    open_gate."""
+    return min(float(_fmt(v)) for v in instance_th(result).values())
+
+
+def boot_result_for_conf(result: dict) -> dict:
+    """``result`` with every slot at the boot th, so the conf block and the
+    shipped record boot every limiter (and clamp) at the lowest ceiling."""
+    th = boot_th(result)
+    slots = {n: {**e, "mult": th} for n, e in result["slots"].items()}
+    return {**result, "slots": slots, "mains_th": th}
+
+
+def shipped_record(result: dict, profile_name: str, cap_source: str = CAP_SOURCE) -> dict:
+    """The root-owned record GM gets (configs/pipewire/limiter-record.json):
+    the boot settings (instances/backstop at the boot th), the shipped FIR
+    set (fir_sha256, slots), and per speaker channel the two caps plus the
+    selector (F-348 add-3)."""
+    if cap_source not in CAP_SOURCES:
+        raise ValueError(f"cap_source {cap_source!r} not in {CAP_SOURCES}")
+    rec = record(boot_result_for_conf(result), profile_name)
+    rec["version"] = 2
+    rec["slots"] = record(result, profile_name)["slots"]   # the shipped FIRs' own facts
+    th = instance_th(result)
+    inst_of = {n: inst for inst, (_, slots, _) in INSTANCES.items() for n in slots}
+    rec["caps"] = {
+        e["node"]: {"amp_clip_cap": float(_fmt(e["amp_clip_cap"])),
+                    "amp_clip_k_isp_db": e["amp_clip_k_isp_db"],
+                    "shipped_ceiling": float(_fmt(th[inst_of[n]]))}
+        for n, e in result["slots"].items()}
+    rec["cap_source"] = cap_source
+    return rec
 
 
 # The boot venue's profile and its committed FIR set (Q1 final, CM 2026-11-29).
@@ -291,8 +349,8 @@ def main(argv=None) -> int:
         print("FINDING:", f)
     conf_p = Path(a.conf) if a.conf else root / CONF
     rec_p = Path(a.record) if a.record else root / RECORD
-    new_conf = splice(conf_p.read_text(), render_conf_block(res))
-    new_rec = json.dumps(record(res, BOOT_PROFILE), indent=1, sort_keys=True) + "\n"
+    new_conf = splice(conf_p.read_text(), render_conf_block(boot_result_for_conf(res)))
+    new_rec = json.dumps(shipped_record(res, BOOT_PROFILE), indent=1, sort_keys=True) + "\n"
     outputs = [(conf_p, new_conf), (rec_p, new_rec)]
     if not a.record:
         outputs.append((root / GM_RECORD_COPY, new_rec))
