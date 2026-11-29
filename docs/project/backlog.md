@@ -42,6 +42,10 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- GIG-BLOCKING SAFETY BUG (v403; F-626, AE): in PipeWire 1.6.2 a NaN
+  sample becomes FULL SCALE at the f32 -> s32 output (S32_MIN), past
+  the clamp and the gain. Fix: a PW patch NaN -> 0 (worker-10 for
+  Sprint A; worker-9 carries it into 1.6.12 for Sprint B).
 - PROCESS (v401; D-125, owner): "From here on, the process for feature
   development, after writing and reviews, is local test, then commit
   to a PR. One PR for a bunch of changes, let's call them a sprint.
@@ -5054,6 +5058,40 @@ priority!"
     1; F-626 (the Architect's answer); F-580; the Mixxx upstream kit
     r10 -> handover. The amps-on state (header) applies. Others as in
     v401.
+  - v402 PUSHED (CM): 99384523eb07af171d8734320e9b705e7c3c13ea. v403
+    bases on it and consumes PM addendum 212
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v403-add212-20261129.txt,
+    sha256
+    627ca9bd395afb47d754b29a3d1082e4ab42e3328dd20c321d025542056bb535).
+    Built for AUDIO SAFETY: F-626 is a real gig-blocking bug; + F-625
+    closed, F-624 done.
+  - F-626 = a REAL BUG, GIG-BLOCKING (AE; supersedes v402's "P3
+    theoretical"): in PW 1.6.2 f32 -> s32 turns NaN into S32_MIN =
+    FULL SCALE (Architect abd33ca2), so an upstream NaN (Mixxx or a
+    FIR) passes the comparison-based clamp and the linear gain (0 x
+    NaN = NaN) to full scale on every channel. FIX (b): a PW PATCH:
+    NaN -> 0. AE CONDITIONS: ONLY NaN changes; a unit test covers NaN
+    / +-Inf / normal; a local-demo E2E checks all 8 channels for 0;
+    board-guard asserts the patch. worker-10 builds it for SPRINT A;
+    worker-9 carries it into 1.6.12 for SPRINT B. The PipeWire
+    upstream report kit is for the OWNER to file later.
+  - F-625 CLOSED in SPRINT A (team-lead, verbatim: "merge a285584d
+    into Sprint A and close F-625. Done, tested, safer."; supersedes
+    v402's "STAYS a P3 backlog item, not built"): worker-10's
+    a285584d: a silent slot = a HARD ZERO (gain Mult / Add 0 + clamp
+    0, read back at Open; the drift check expects 0). Sprint A at
+    002da4b2 (the limiter record still dd52a0ba). F-624 DONE: 311b09c8
+    merged into Sprint B (f95e42a5) and cherry-picked into Sprint A;
+    DRAFT pushes skip every suite and ci-gate FAILS on a draft (never
+    green); the one full run comes when a sprint PR is marked ready.
+    CHIP FACT: until D-123 lands, a silent slot's chip shows "Limiter
+    ready."; D-123's amber "L off" fixes that in Sprint A.
+  - OPEN TRACKING (v403; supersedes v402's line): F-626 (the PW NaN
+    patch, both sprints); Sprint A (D-123, F-626, then the pre-merge
+    Pi test + review round); Sprint B (F-626 into 1.6.12; Pi test;
+    review round); US-184 phase 1; F-580; the Mixxx upstream kit r10
+    -> handover; the PipeWire upstream kit (owner, later). The amps-on
+    state (header) applies. Others as in v402.
 
 ## Reserved IDs
 
@@ -6701,6 +6739,17 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-626 UPDATE (v403; supersedes "P3 theoretical" in the entry
+  below): GIG-BLOCKING, a real bug.** PW 1.6.2 f32 -> s32: NaN ->
+  S32_MIN (full scale) (Architect abd33ca2). Fix (b): a PW patch NaN
+  -> 0, with the AE's conditions (only NaN changes; unit test NaN /
+  +-Inf / normal; a local-demo E2E with all 8 channels at 0;
+  board-guard asserts the patch). worker-10 (Sprint A), worker-9
+  (1.6.12, Sprint B). Upstream report: the owner, later.
+
+- **F-625 CLOSED (v403):** built in Sprint A (a285584d; team-lead:
+  "Done, tested, safer."). The P3 entry below is history.
 
 - **F-626** P3 (theoretical; from the Architect; the AE decides;
   RE-RATE to a Sprint A bug fix if the read shows full scale): a NaN
