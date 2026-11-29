@@ -110,6 +110,9 @@
       # (written for 1.6.2), plus US-112 convolver-reload patch.
       patches = pwUnstablePkg.patches ++ [
         ../patches/pipewire-convolver-reload.patch
+        # F-626 (AE (b)): a NaN sample becomes 0 at the f32 -> int output
+        # conversion instead of negative full scale (FTOI in fmt-ops.h).
+        ../patches/pipewire-ftoi-nan.patch
       ];
     });
   })];

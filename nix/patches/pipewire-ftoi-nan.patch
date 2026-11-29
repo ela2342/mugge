@@ -1,0 +1,20 @@
+--- a/spa/plugins/audioconvert/fmt-ops.h
++++ b/spa/plugins/audioconvert/fmt-ops.h
+@@ -12,8 +12,16 @@
+ 
+ #define ITOF(type,v,scale,offs) \
+ 	(((type)(v)) * (1.0f / (scale)) - (offs))
++/* mugge F-626: a NaN sample becomes 0 (silence), not the clamp's lower
++ * bound: SPA_CLAMPF is fminf(fmaxf(v, min), max) and fmaxf(NaN, min)
++ * returns min, i.e. negative FULL SCALE at the output. +-Inf still clamp. */
++static inline float f32_nan_to_zero(float v)
++{
++	return isnan(v) ? 0.0f : v;
++}
++
+ #define FTOI(type,v,scale,offs,noise,min,max) \
+-	(type)f32_round(SPA_CLAMPF((v) * (scale) + (offs) + (noise), min, max))
++	(type)f32_round(SPA_CLAMPF(f32_nan_to_zero(v) * (scale) + (offs) + (noise), min, max))
+ 
+ #define FMT_OPS_MAX_ALIGN	32u
+ 
