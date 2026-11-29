@@ -26,25 +26,36 @@ pub struct GainLevel {
     pub add: Option<f64>,
 }
 
-/// True when all 8 `gain_*` builtins are present with Mult and Add exactly 0.
+/// True when EVERY discovered `gain_*` reads Mult and Add exactly 0 AND the
+/// 8 known names are among them (F-348 add-2 9fad423c: a missing known name
+/// is not closed; an unknown gain_*, e.g. gain_mid, counts like the others).
 pub fn all_zero(levels: &[GainLevel]) -> bool {
-    GAIN_PARAM_NAMES.iter().all(|want| {
-        levels
-            .iter()
-            .find(|l| l.name == *want)
-            .map(|l| l.mult == Some(0.0) && l.add == Some(0.0))
-            .unwrap_or(false)
-    })
+    let known_present = GAIN_PARAM_NAMES.iter().all(|want| levels.iter().any(|l| l.name == *want));
+    known_present && levels.iter().all(|l| l.mult == Some(0.0) && l.add == Some(0.0))
 }
 
-/// Names of the `gain_*` builtins that read Mult != 0 or Add != 0.
+/// Names of the discovered `gain_*` builtins that read Mult != 0 or Add != 0.
 pub fn nonzero(levels: &[GainLevel]) -> Vec<String> {
     levels
         .iter()
-        .filter(|l| GAIN_PARAM_NAMES.contains(&l.name.as_str()))
         .filter(|l| l.mult.map_or(false, |m| m != 0.0) || l.add.map_or(false, |a| a != 0.0))
         .map(|l| l.name.clone())
         .collect()
+}
+
+/// The gain stages to zero: the 8 known names first (written at once, the
+/// fast safety path), then every other discovered gain_* in name order.
+pub fn mute_names<'a>(discovered: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = GAIN_PARAM_NAMES.iter().map(|n| n.to_string()).collect();
+    let mut extra: Vec<String> = discovered
+        .into_iter()
+        .filter(|n| n.starts_with("gain_") && !GAIN_PARAM_NAMES.contains(n))
+        .map(|n| n.to_string())
+        .collect();
+    extra.sort();
+    extra.dedup();
+    out.extend(extra);
+    out
 }
 
 /// The operator's name for a gain builtin (UX: "<channel>").
@@ -104,8 +115,8 @@ enum Phase {
 /// What GM needs from the graph (a fake in the tests).
 pub trait GainPort {
     fn convolver_present(&self) -> bool;
-    /// Write Mult 0 and Add 0 on all 8 `gain_*`; false if a write failed.
-    fn write_zeros(&mut self) -> bool;
+    /// Write Mult 0 and Add 0 on each of `names`; false if a write failed.
+    fn write_zeros(&mut self, names: &[String]) -> bool;
     /// The convolver's gain values; Ok(None) when it is not in the graph.
     fn read_levels(&mut self) -> Result<Option<Vec<GainLevel>>, String>;
 }
@@ -158,8 +169,15 @@ impl GateZero {
                 if !port.convolver_present() {
                     return Tick::Idle;
                 }
+                // add-2: discover every gain_* first, then zero them all.
+                let names = match port.read_levels() {
+                    Ok(Some(levels)) => mute_names(levels.iter().map(|l| l.name.as_str())),
+                    Ok(None) => return Tick::ReadbackFailed(
+                        format!("{} not in the read", CONVOLVER_NODE_NAME)),
+                    Err(e) => return Tick::ReadbackFailed(e),
+                };
                 self.attempts += 1;
-                if !port.write_zeros() {
+                if !port.write_zeros(&names) {
                     return Tick::ReadbackFailed("a zero write failed".to_string());
                 }
                 self.phase = Phase::AwaitReadback;
@@ -221,11 +239,8 @@ pub fn parse_pw_dump_levels(json_str: &str) -> Result<Option<Vec<GainLevel>>, St
         Some(i) => i,
         None => return Ok(None),
     };
-    let mut levels: Vec<GainLevel> = GAIN_PARAM_NAMES
-        .iter()
-        .map(|n| GainLevel { name: n.to_string(), mult: None, add: None })
-        .collect();
-    let mut seen = vec![false; levels.len()];
+    // add-2: every gain_* on the node, the union of all Props entries.
+    let mut levels: Vec<GainLevel> = Vec::new();
     let props = info
         .get("params")
         .and_then(|p| p.get("Props"))
@@ -246,17 +261,23 @@ pub fn parse_pw_dump_levels(json_str: &str) -> Result<Option<Vec<GainLevel>>, St
                 Some(x) => x,
                 None => continue,
             };
-            if let Some(i) = GAIN_PARAM_NAMES.iter().position(|n| *n == name) {
-                seen[i] = true;
-                match ctl {
-                    "Mult" => levels[i].mult = val.as_f64(),
-                    "Add" => levels[i].add = val.as_f64(),
-                    _ => {}
+            if !name.starts_with("gain_") {
+                continue;
+            }
+            let i = match levels.iter().position(|l| l.name == name) {
+                Some(i) => i,
+                None => {
+                    levels.push(GainLevel { name: name.to_string(), mult: None, add: None });
+                    levels.len() - 1
                 }
+            };
+            match ctl {
+                "Mult" => levels[i].mult = val.as_f64(),
+                "Add" => levels[i].add = val.as_f64(),
+                _ => {}
             }
         }
     }
-    levels.retain(|l| seen[GAIN_PARAM_NAMES.iter().position(|n| *n == l.name).unwrap()]);
     Ok(Some(levels))
 }
 
@@ -302,9 +323,14 @@ mod tests {
         fn convolver_present(&self) -> bool {
             self.present
         }
-        fn write_zeros(&mut self) -> bool {
+        fn write_zeros(&mut self, names: &[String]) -> bool {
             self.writes += 1;
-            self.pending = Some(levels(0.0, 0.0));
+            let mut next = self.live.clone();
+            for l in next.iter_mut().filter(|l| names.contains(&l.name)) {
+                l.mult = Some(0.0);
+                l.add = Some(0.0);
+            }
+            self.pending = Some(next);
             true
         }
         fn read_levels(&mut self) -> Result<Option<Vec<GainLevel>>, String> {
@@ -356,19 +382,87 @@ mod tests {
     }
 
     #[test]
-    fn c1_failed_readback_retries_and_stays_unknown() {
+    fn c1_failed_reads_retry_and_stay_unknown() {
+        // The discovery read fails twice: no write, still unknown.
         let mut g = FakeGraph::with_live(0.3);
         g.fail_reads = 2;
         let mut z = GateZero::new();
-        assert_eq!(run(&mut z, &mut g), Tick::Wrote);
         assert!(matches!(run(&mut z, &mut g), Tick::ReadbackFailed(_)));
+        assert!(matches!(run(&mut z, &mut g), Tick::ReadbackFailed(_)));
+        assert_eq!(g.writes, 0);
         assert!(!z.confirmed());
         assert_eq!(run(&mut z, &mut g), Tick::Wrote);
+        // The read-back fails once: write again, still unknown.
+        g.fail_reads = 1;
         assert!(matches!(run(&mut z, &mut g), Tick::ReadbackFailed(_)));
         assert!(!z.confirmed());
         assert_eq!(run(&mut z, &mut g), Tick::Wrote);
         assert_eq!(run(&mut z, &mut g), Tick::Confirmed);
-        assert_eq!(g.writes, 3);
+        assert_eq!(g.writes, 2);
+    }
+
+    // -- add-2: N-way gain stages ------------------------------------------
+
+    fn with_mid(mid: f64) -> Vec<GainLevel> {
+        let mut lv = levels(0.0203, 0.0);
+        lv.push(GainLevel { name: "gain_mid".into(), mult: Some(mid), add: Some(0.0) });
+        lv
+    }
+
+    #[test]
+    fn c1_zeroes_an_unknown_gain_stage_too() {
+        let mut g = FakeGraph::with_live(0.0);
+        g.live = with_mid(0.02);
+        let mut z = GateZero::new();
+        assert_eq!(run(&mut z, &mut g), Tick::Wrote);
+        assert_eq!(run(&mut z, &mut g), Tick::Confirmed);
+        assert_eq!(g.live.len(), 9);
+        assert!(g.live.iter().all(|l| l.mult == Some(0.0) && l.add == Some(0.0)), "{:?}", g.live);
+    }
+
+    #[test]
+    fn closed_needs_every_discovered_stage_at_0() {
+        let mut lv = levels(0.0, 0.0);
+        lv.push(GainLevel { name: "gain_mid".into(), mult: Some(0.02), add: Some(0.0) });
+        assert!(!all_zero(&lv), "a live gain_mid must not read closed");
+        assert_eq!(nonzero(&lv), vec!["gain_mid".to_string()]);
+        lv[8].mult = Some(0.0);
+        assert!(all_zero(&lv));
+    }
+
+    #[test]
+    fn c2_finds_an_unknown_stage_behind_a_closed_gate() {
+        let mut lv = levels(0.0, 0.0);
+        lv.push(GainLevel { name: "gain_hf_1".into(), mult: Some(0.0), add: Some(0.01) });
+        assert!(closed_gate_gain_found(true, true, &lv));
+        assert_eq!(closed_gate_reason(&lv),
+                   "a gain was above 0 while muted; set back to 0 (gain_hf_1)");
+    }
+
+    #[test]
+    fn mute_names_known_first_then_discovered() {
+        let n = mute_names(["gain_mid", "gain_left_hp", "lim_x", "gain_hf_2", "gain_mid"]);
+        assert_eq!(&n[..8], &GAIN_PARAM_NAMES.iter().map(|s| s.to_string()).collect::<Vec<_>>()[..]);
+        assert_eq!(&n[8..], &["gain_hf_2".to_string(), "gain_mid".to_string()]);
+    }
+
+    #[test]
+    fn parse_discovers_every_gain_stage_across_props() {
+        let mut flat = Vec::new();
+        for n in GAIN_PARAM_NAMES {
+            flat.push(serde_json::json!(format!("{}:Mult", n)));
+            flat.push(serde_json::json!(0.0));
+            flat.push(serde_json::json!(format!("{}:Add", n)));
+            flat.push(serde_json::json!(0.0));
+        }
+        let dump = serde_json::json!([{"type": "PipeWire:Interface:Node",
+            "info": {"props": {"node.name": CONVOLVER_NODE_NAME},
+                     "params": {"Props": [{"params": flat},
+                                          {"params": ["gain_mid:Mult", 0.02, "gain_mid:Add", 0.0]}]}}}]);
+        let lv = parse_pw_dump_levels(&dump.to_string()).unwrap().unwrap();
+        assert_eq!(lv.len(), 9);
+        assert!(!all_zero(&lv));
+        assert_eq!(nonzero(&lv), vec!["gain_mid".to_string()]);
     }
 
     #[test]
@@ -453,7 +547,7 @@ mod tests {
         run(&mut z, &mut g);
         assert!(z.confirmed());
         g.live = levels(0.02, 0.0);
-        g.write_zeros();
+        g.write_zeros(&mute_names(std::iter::empty()));
         z.zeros_written_after_finding();
         assert!(!z.confirmed());
         g.apply();

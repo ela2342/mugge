@@ -661,10 +661,7 @@ fn dispatch_rpc_command(
             // Standby means "no audio" — gains must be zeroed.
             if mode == Mode::Standby && *gate_open.borrow() {
                 if let Some(convolver) = g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
-                    for name in watchdog::GAIN_PARAM_NAMES {
-                        let prefixed = format!("{}:Mult", name);
-                        reg_handle.set_node_param_mult(convolver.id, &prefixed, 0.0);
-                    }
+                    zero_every_gain(reg_handle, convolver.id);
                 }
                 *gate_open.borrow_mut() = false;
                 info!("D-063: Gate closed on standby transition");
@@ -918,13 +915,12 @@ fn dispatch_rpc_command(
 
         rpc::RpcCommand::CloseGate { reply } => {
             let g = graph.borrow();
-            if let Some(convolver) = g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
-                for name in watchdog::GAIN_PARAM_NAMES {
-                    let prefixed = format!("{}:Mult", name);
-                    reg_handle.set_node_param_mult(convolver.id, &prefixed, 0.0);
-                }
-            }
+            let convolver_id = g.node_by_name(watchdog::CONVOLVER_NODE_NAME).map(|c| c.id);
             drop(g);
+            if let Some(id) = convolver_id {
+                // add-2: every discovered gain_*, like the web UI's mute_all.
+                zero_every_gain(reg_handle, id);
+            }
 
             *gate_open.borrow_mut() = false;
             info!("D-063: Gate closed (all gains zeroed)");
@@ -1112,19 +1108,52 @@ fn gate_state_str(gate_zero: &gate_zero::GateZero, gate_open: bool) -> &'static 
     }
 }
 
-/// F-320 E: Mult 0 and Add 0 on all 8 gain builtins (the close_gate path,
-/// plus Add). False when the convolver is missing or a write failed.
+/// Mult 0 and Add 0 on each named gain builtin of the convolver node
+/// `convolver_id`. False if a write failed.
 #[cfg(feature = "pipewire-backend")]
-fn zero_all_gains(reg_handle: &registry::RegistryHandle, g: &graph::GraphState) -> bool {
-    let convolver = match g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
-        Some(c) => c,
-        None => return false,
-    };
+fn write_gain_zeros(reg_handle: &registry::RegistryHandle, convolver_id: u32, names: &[String]) -> bool {
     let mut ok = true;
-    for name in watchdog::GAIN_PARAM_NAMES {
+    for name in names {
         // set_node_param_mult sets any Float control by its prefixed name.
-        ok &= reg_handle.set_node_param_mult(convolver.id, &format!("{}:Mult", name), 0.0);
-        ok &= reg_handle.set_node_param_mult(convolver.id, &format!("{}:Add", name), 0.0);
+        ok &= reg_handle.set_node_param_mult(convolver_id, &format!("{}:Mult", name), 0.0);
+        ok &= reg_handle.set_node_param_mult(convolver_id, &format!("{}:Add", name), 0.0);
+    }
+    ok
+}
+
+/// F-320 E: zero the named gains on the convolver in `g`. False when the
+/// convolver is missing or a write failed.
+#[cfg(feature = "pipewire-backend")]
+fn zero_named_gains(reg_handle: &registry::RegistryHandle, g: &graph::GraphState, names: &[String]) -> bool {
+    match g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
+        Some(c) => write_gain_zeros(reg_handle, c.id, names),
+        None => false,
+    }
+}
+
+/// F-348 add-2 (9fad423c): every GM path that mutes (close_gate, standby,
+/// the watchdog, a gain-integrity violation) zeroes EVERY gain_* stage, as
+/// the web UI's mute_all does: the 8 known ones at once (the fast safety
+/// path), then every other gain_* a pw-dump discovers on the convolver.
+/// False if a write failed; a failed discovery read is logged (the 8 known
+/// stages are zeroed regardless).
+#[cfg(feature = "pipewire-backend")]
+pub(crate) fn zero_every_gain(reg_handle: &registry::RegistryHandle, convolver_id: u32) -> bool {
+    let known = gate_zero::mute_names(std::iter::empty());
+    let mut ok = write_gain_zeros(reg_handle, convolver_id, &known);
+    match run_pw_dump(PW_DUMP_TIMEOUT_OPEN_GATE).and_then(|j| gate_zero::parse_pw_dump_levels(&j)) {
+        Ok(Some(levels)) => {
+            let extra: Vec<String> = gate_zero::mute_names(levels.iter().map(|l| l.name.as_str()))
+                .into_iter()
+                .skip(known.len())
+                .collect();
+            if !extra.is_empty() {
+                log::warn!("zeroing {} more gain stage(s): {}", extra.len(), extra.join(", "));
+                ok &= write_gain_zeros(reg_handle, convolver_id, &extra);
+            }
+        }
+        Ok(None) => log::warn!("zero_every_gain: {} not in the pw-dump", watchdog::CONVOLVER_NODE_NAME),
+        Err(e) => log::warn!("zero_every_gain: discovery read failed: {} (the 8 known stages are zeroed)", e),
     }
     ok
 }
@@ -1141,8 +1170,8 @@ impl gate_zero::GainPort for LiveGains<'_> {
     fn convolver_present(&self) -> bool {
         self.graph.node_by_name(watchdog::CONVOLVER_NODE_NAME).is_some()
     }
-    fn write_zeros(&mut self) -> bool {
-        zero_all_gains(self.reg_handle, self.graph)
+    fn write_zeros(&mut self, names: &[String]) -> bool {
+        zero_named_gains(self.reg_handle, self.graph, names)
     }
     fn read_levels(&mut self) -> Result<Option<Vec<gate_zero::GainLevel>>, String> {
         run_pw_dump(PW_DUMP_TIMEOUT_GAIN_CHECK).and_then(|j| gate_zero::parse_pw_dump_levels(&j))
@@ -1240,7 +1269,8 @@ fn run_gain_integrity_check(
                 *close_reason.borrow_mut() = Some(reason.clone());
                 let _ = event_tx.send(rpc::GraphEvent::GateClosed { reason });
                 let g = graph.borrow();
-                if !zero_all_gains(reg_handle, &g) {
+                let names = gate_zero::mute_names(levels.iter().map(|l| l.name.as_str()));
+                if !zero_named_gains(reg_handle, &g, &names) {
                     log::error!("closed-gate gain found: a zero write failed; retrying on the next tick");
                 }
                 drop(g);
@@ -1277,16 +1307,14 @@ fn run_gain_integrity_check(
             // Set Mult=0.0 on all gain builtins inside the convolver node
             // using prefixed param names (e.g., "gain_left_hp:Mult").
             let g = graph.borrow();
-            if let Some(convolver) = g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
-                for name in watchdog::GAIN_PARAM_NAMES {
-                    let prefixed = format!("{}:Mult", name);
-                    log::error!("GAIN INTEGRITY: Muting {} (convolver node {}) via set_node_param_mult", prefixed, convolver.id);
-                    reg_handle.set_node_param_mult(convolver.id, &prefixed, 0.0);
-                }
+            let convolver_id = g.node_by_name(watchdog::CONVOLVER_NODE_NAME).map(|c| c.id);
+            drop(g);
+            if let Some(id) = convolver_id {
+                log::error!("GAIN INTEGRITY: zeroing every gain stage (convolver node {})", id);
+                zero_every_gain(reg_handle, id);
             } else {
                 log::error!("GAIN INTEGRITY: Convolver node not found — cannot mute gain params");
             }
-            drop(g);
 
             // D-063: Close the audio gate to keep state consistent.
             // After gain integrity mute, get_gate must report closed.
@@ -1601,8 +1629,9 @@ mod tests {
         let m = src.find(&meta).unwrap();
         assert!(d > gain_fn, "pw-dump spawn lives in run_pw_dump");
         let callers = count(&["run_pw", "_dump(PW_DUMP_TIMEOUT_"].concat());
-        assert_eq!(callers, 3,
-            "the gain check, the open_gate guard and the gate-zero read-back, each with a timeout");
+        assert_eq!(callers, 4,
+            "the gain check, the open_gate guard, the gate-zero read-back and zero_every_gain's \
+             discovery (F-348 add-2), each with a timeout");
         assert!(m > q_fn, "pw-metadata spawn lives in set_quantum_for_mode");
     }
 
