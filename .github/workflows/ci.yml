@@ -45,7 +45,12 @@
 # release workflow.
 #
 # Triggers:
-#   PR targeting main   — changes → nixos-eval → selected suites → ci-gate
+#   PR targeting main   — changes → nixos-eval → selected suites → ci-gate,
+#                         on opened / synchronize / reopened / ready_for_review.
+#                         DRAFT PRs run nothing but ci-gate, which FAILS on a
+#                         draft (F-624): pushes to a draft sprint PR start no
+#                         suites, a draft never shows a passing ci-gate, and
+#                         marking the PR ready fires the one full run.
 #   workflow_dispatch   — full: true (default) runs every suite regardless of
 #                         paths; run_e2e: false leaves E2E out.
 #
@@ -64,6 +69,7 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       full:
@@ -89,6 +95,8 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # F-624: no work on a draft PR (workflow_dispatch always runs).
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     permissions:
       contents: read
       pull-requests: read  # paths-filter lists PR files via the API
@@ -203,6 +211,7 @@ jobs:
   nixos-eval:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6 (= v6.1.0)
 
@@ -313,6 +322,14 @@ jobs:
     if: always()
     needs: [changes, nixos-eval, suite]
     steps:
+      # F-624: a draft PR runs no suites, so its ci-gate must not pass (a
+      # skipped required check would count as passed in branch protection).
+      - name: Draft PR - no CI run
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        run: |
+          echo "FAIL: draft PR, CI is not run on drafts (F-624). Mark the PR ready for review to run it."
+          exit 1
+
       - name: Check job results
         env:
           CHANGES: ${{ needs.changes.result }}

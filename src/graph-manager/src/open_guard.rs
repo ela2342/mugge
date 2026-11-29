@@ -368,6 +368,10 @@ pub fn plan_writes(shipped: &LimiterRecord, gen: &Generation, params: &BTreeMap<
             }
             writes.push(Write { key: format!("clamp_{}:Min", node), value: 0.0, kind: WriteKind::Level });
             writes.push(Write { key: format!("clamp_{}:Max", node), value: 0.0, kind: WriteKind::Level });
+            // AE (D-124): a HARD zero, not only the clamp: the slot's gain is
+            // forced to Mult 0 + Add 0 (never the venue gain) and read back.
+            writes.push(Write { key: format!("gain_{}:Mult", node), value: 0.0, kind: WriteKind::Level });
+            writes.push(Write { key: format!("gain_{}:Add", node), value: 0.0, kind: WriteKind::Level });
             let key = format!("delay_{}:Delay (s)", node);
             if params.contains_key(&key) {
                 writes.push(Write { key, value: gen.delays.get(node).copied().unwrap_or(0.0), kind: WriteKind::Delay });
@@ -441,6 +445,17 @@ pub fn check_drift_any(candidates: &[&[Write]], params: &BTreeMap<String, f64>) 
         }
     }
     last
+}
+
+/// The gain stages a plan forces silent (D-124): `gain_<node>` whose
+/// Mult is written 0 by the plan. open_gate and a hot venue switch never
+/// write the venue gain there.
+pub fn silent_gains(writes: &[Write]) -> Vec<String> {
+    writes
+        .iter()
+        .filter(|w| w.value == 0.0 && w.key.starts_with("gain_") && w.key.ends_with(":Mult"))
+        .map(|w| w.key.trim_end_matches(":Mult").to_string())
+        .collect()
 }
 
 /// The per-channel facts the web UI indicators use (the backstop-hit
@@ -566,6 +581,11 @@ mod tests {
     #[test]
     fn silent_slot_writes_clamp_0_and_reads_it_back_exactly() {
         let w = plan_writes(&shipped(), &seed_gen(), &running(true)).unwrap();
+        // D-124: the gain is forced to 0 too, and named for open_gate.
+        for k in ["gain_sub2_lp:Mult", "gain_sub2_lp:Add"] {
+            assert!(w.iter().any(|w| w.key == k && w.value == 0.0), "{}", k);
+        }
+        assert_eq!(silent_gains(&w), vec!["gain_sub2_lp".to_string()]);
         let min = w.iter().find(|w| w.key == "clamp_sub2_lp:Min").unwrap();
         let max = w.iter().find(|w| w.key == "clamp_sub2_lp:Max").unwrap();
         assert_eq!((min.value, max.value), (0.0, 0.0));
@@ -614,7 +634,8 @@ mod tests {
     fn c_the_shipped_profile_passes_both_cap_sources() {
         for src in ["amp_chain", "shipped_speakers"] {
             let w = plan_writes(&with_source(src), &seed_gen(), &running(false)).unwrap();
-            assert_eq!(w.len(), 3 + 8, "{}: {:?}", src, w);
+            // 3 th + 8 clamp Min/Max + the silent sub 2's gain Mult/Add (D-124).
+            assert_eq!(w.len(), 3 + 8 + 2, "{}: {:?}", src, w);
         }
     }
 

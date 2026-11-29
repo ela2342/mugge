@@ -241,8 +241,8 @@ def test_no_power_data_is_silent_with_a_warning(inputs):
     e = r["slots"]["combined_left_hp.wav"]
     assert e["limit"] == "no-data" and e["mult"] == lc.LSP_TH_MIN
     assert lc.backstop(r)["left_hp"] == 0.0
-    assert ("No power data for sat_left: this output stays silent until you enter its "
-            "power data or set its limiter.") in r["findings"]
+    assert ("No power data for sat_left: this speaker stays silent until you set its "
+            "limiter or enter its power data.") in r["findings"]
     assert r["slots"]["combined_sub1_lp.wav"]["limit"] == "amp"     # the others keep their own
 
 
