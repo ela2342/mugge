@@ -89,6 +89,10 @@ pub struct StateResponse {
     pub devices: HashMap<String, String>,
     /// US-123 AC #7: boot state fields.
     pub gate_open: bool,
+    /// F-320 E: "open", "closed" or "unknown" ("unknown" until GM has read
+    /// all 8 gains back at 0 since its start, or after a closed-gate gain
+    /// was found).
+    pub gate_state: String,
     pub venue_loaded: bool,
     pub persisted_venue: Option<String>,
     pub quantum: u32,
@@ -146,6 +150,10 @@ pub struct StateSnapshot {
     pub devices: HashMap<String, String>,
     /// US-123 AC #7: boot state fields.
     pub gate_open: bool,
+    /// F-320 E: "open", "closed" or "unknown" ("unknown" until GM has read
+    /// all 8 gains back at 0 since its start, or after a closed-gate gain
+    /// was found).
+    pub gate_state: String,
     pub venue_loaded: bool,
     pub persisted_venue: Option<String>,
     pub quantum: u32,
@@ -165,6 +173,7 @@ impl StateSnapshot {
             links: Vec::new(),
             devices,
             gate_open: false,
+            gate_state: "unknown".to_string(),
             venue_loaded: false,
             persisted_venue: None,
             quantum: 0,
@@ -323,6 +332,8 @@ impl GraphInfoSnapshot {
 #[derive(Debug, Clone, Serialize)]
 pub struct GateStatus {
     pub gate_open: bool,
+    /// F-320 E: "open", "closed" or "unknown" (see StateSnapshot).
+    pub gate_state: String,
     pub has_pending_gains: bool,
     pub venue: Option<String>,
 }
@@ -662,6 +673,7 @@ fn handle_get_state(
             links: snap.links,
             devices: snap.devices,
             gate_open: snap.gate_open,
+            gate_state: snap.gate_state,
             venue_loaded: snap.venue_loaded,
             persisted_venue: snap.persisted_venue,
             quantum: snap.quantum,
@@ -682,6 +694,7 @@ fn handle_get_state(
                 links: snap.links,
                 devices: snap.devices,
                 gate_open: snap.gate_open,
+                gate_state: snap.gate_state,
                 venue_loaded: snap.venue_loaded,
                 persisted_venue: snap.persisted_venue,
                 quantum: snap.quantum,
@@ -705,6 +718,7 @@ fn handle_get_state(
                 links: snap.links,
                 devices: snap.devices,
                 gate_open: snap.gate_open,
+                gate_state: snap.gate_state,
                 venue_loaded: snap.venue_loaded,
                 persisted_venue: snap.persisted_venue,
                 quantum: snap.quantum,
@@ -1182,6 +1196,7 @@ fn handle_get_gate(cmd_tx: &mpsc::Sender<RpcCommand>) -> HandleResult {
                 "cmd": "get_gate",
                 "ok": true,
                 "gate_open": false,
+                "gate_state": "unknown",
                 "has_pending_gains": false,
                 "venue": null,
             }))
@@ -1196,6 +1211,7 @@ fn handle_get_gate(cmd_tx: &mpsc::Sender<RpcCommand>) -> HandleResult {
                 "cmd": "get_gate",
                 "ok": true,
                 "gate_open": status.gate_open,
+                "gate_state": status.gate_state,
                 "has_pending_gains": status.has_pending_gains,
                 "venue": status.venue,
             }))
@@ -1207,6 +1223,7 @@ fn handle_get_gate(cmd_tx: &mpsc::Sender<RpcCommand>) -> HandleResult {
                 "cmd": "get_gate",
                 "ok": true,
                 "gate_open": false,
+                "gate_state": "unknown",
                 "has_pending_gains": false,
                 "venue": null,
             }))
@@ -1429,6 +1446,7 @@ pub fn handle_pw_command(cmd: RpcCommand, current_mode: &Mutex<String>, venues_d
         RpcCommand::GetGate { reply } => {
             let _ = reply.send(GateStatus {
                 gate_open: false,
+                gate_state: "closed".to_string(),
                 has_pending_gains: false,
                 venue: None,
             });
@@ -2634,12 +2652,14 @@ mod tests {
     fn gate_status_serializes() {
         let status = GateStatus {
             gate_open: true,
+            gate_state: "open".to_string(),
             has_pending_gains: true,
             venue: Some("test-venue".to_string()),
         };
         let json = serde_json::to_string(&status).unwrap();
         let v: Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["gate_open"], true);
+        assert_eq!(v["gate_state"], "open");
         assert_eq!(v["has_pending_gains"], true);
         assert_eq!(v["venue"], "test-venue");
     }

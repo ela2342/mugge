@@ -32,6 +32,7 @@
 
 // Pure-logic modules — compile on all platforms.
 mod gain_integrity;
+mod gate_zero;
 mod limiter_guard;
 mod subproc;
 mod graph;
@@ -249,6 +250,11 @@ fn run_pipewire(
     // Gate must be explicitly opened via `open_gate` RPC after loading a venue.
     let gate_open: Rc<RefCell<bool>> = Rc::new(RefCell::new(startup.gate_open));
     let pending_gains: Rc<RefCell<Vec<(String, f64)>>> = Rc::new(RefCell::new(startup.pending_gains));
+    // F-320 E c1: the convolver may still carry an open gate's gains after
+    // a GM-only restart, so the gate is "unknown" until GM has zeroed and
+    // read back all 8 gains (the gate-zero timer below).
+    let gate_zero: Rc<RefCell<gate_zero::GateZero>> =
+        Rc::new(RefCell::new(gate_zero::GateZero::new()));
 
     // US-140: Settlement epoch counters (deterministic reconciler settlement).
     // Both live on the PW main loop thread — Cell<u64> is sufficient (no sync needed).
@@ -350,6 +356,7 @@ fn run_pipewire(
         let pending_waiters = pending_waiters.clone();
         let limiter_record = limiter_record.clone();
         let coeffs = coeffs.clone();
+        let gate_zero = gate_zero.clone();
         move |_expirations| {
             // Drain all pending commands.
             while let Ok(cmd) = cmd_rx.try_recv() {
@@ -382,6 +389,7 @@ fn run_pipewire(
                     &pending_waiters,
                     &limiter_record,
                     &coeffs,
+                    &gate_zero,
                 );
             }
         }
@@ -435,6 +443,7 @@ fn run_pipewire(
         let event_tx = event_tx.clone();
         let graph = graph.clone();
         let gate_open = gate_open.clone();
+        let gate_zero = gate_zero.clone();
         move |_expirations| {
             run_gain_integrity_check(
                 &gain_integrity_state,
@@ -443,6 +452,7 @@ fn run_pipewire(
                 &event_tx,
                 &graph,
                 &gate_open,
+                &gate_zero,
             );
         }
     });
@@ -454,6 +464,27 @@ fn run_pipewire(
         .into_result()
         .expect("Failed to arm gain integrity timer");
     info!("Gain integrity timer armed (30s polling)");
+
+    // F-320 E: gate-zero timer. Until the gate state is confirmed (at GM
+    // start, or after a closed-gate gain was found) it zeroes Mult and Add
+    // on all 8 gains once the convolver is seen, and reads them back on the
+    // next tick. Idle once confirmed.
+    let _gate_zero_timer = mainloop.loop_().add_timer({
+        let graph = graph.clone();
+        let reg_handle = reg_handle.clone();
+        let gate_zero = gate_zero.clone();
+        move |_expirations| {
+            run_gate_zero_tick(&gate_zero, &graph, &reg_handle);
+        }
+    });
+    _gate_zero_timer
+        .update_timer(
+            Some(Duration::from_millis(GATE_ZERO_TICK_MS)),
+            Some(Duration::from_millis(GATE_ZERO_TICK_MS)),
+        )
+        .into_result()
+        .expect("Failed to arm gate-zero timer");
+    info!("F-320 E: gate state unknown until all 8 gains read back at 0");
 
     // Graph info from PipeWire EVENTS (F-549 R2, team-lead; Architect check):
     // bind the "settings" metadata and fill the cache from its property
@@ -554,6 +585,7 @@ fn dispatch_rpc_command(
     pending_waiters: &std::rc::Rc<std::cell::RefCell<Vec<rpc::PendingSettlementWaiter>>>,
     limiter_record: &Option<Result<limiter_guard::LimiterRecord, String>>,
     coeffs: &Option<(std::path::PathBuf, std::path::PathBuf)>,
+    gate_zero: &std::rc::Rc<std::cell::RefCell<gate_zero::GateZero>>,
 ) {
     use rpc::{DeviceStatus, GraphEvent, LinkSnapshot, RpcResult};
 
@@ -646,6 +678,7 @@ fn dispatch_rpc_command(
             let mut snap = build_state_snapshot(&g, mode, &reg);
             // US-123 AC #7: populate boot state fields.
             snap.gate_open = is_gate_open;
+            snap.gate_state = gate_state_str(&gate_zero.borrow(), is_gate_open).to_string();
             snap.venue_loaded = venue.is_some();
             snap.persisted_venue = venue;
             snap.quantum = if gi_cache.force_quantum > 0 {
@@ -780,6 +813,15 @@ fn dispatch_rpc_command(
         }
 
         rpc::RpcCommand::OpenGate { reply } => {
+            // F-320 E c1/c2: refused while the gate state is unknown (the
+            // gains not yet read back at 0), before any Mult write.
+            if !gate_zero.borrow().confirmed() {
+                let e = GATE_UNKNOWN_REFUSAL.to_string();
+                log::warn!("open_gate refused: {}", e);
+                let _ = reply.send(RpcResult::Error(e));
+                return;
+            }
+
             // F-320 D: refused while the watchdog is latched, before any
             // other check and before any Mult write.
             if let Err(e) = watchdog::open_gate_allowed(&watchdog_state.borrow()) {
@@ -882,8 +924,10 @@ fn dispatch_rpc_command(
         }
 
         rpc::RpcCommand::GetGate { reply } => {
+            let is_gate_open = *gate_open.borrow();
             let _ = reply.send(rpc::GateStatus {
-                gate_open: *gate_open.borrow(),
+                gate_open: is_gate_open,
+                gate_state: gate_state_str(&gate_zero.borrow(), is_gate_open).to_string(),
                 has_pending_gains: !pending_gains.borrow().is_empty(),
                 venue: active_venue.borrow().clone(),
             });
@@ -1011,6 +1055,93 @@ const PW_DUMP_TIMEOUT_OPEN_GATE: std::time::Duration = std::time::Duration::from
 #[cfg(feature = "pipewire-backend")]
 const PW_DUMP_TIMEOUT_GAIN_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// F-320 E: the gate-zero tick period. The write and its read-back are one
+/// tick apart, so the gate reads "closed" about 2 ticks after the convolver
+/// appears.
+#[cfg(feature = "pipewire-backend")]
+const GATE_ZERO_TICK_MS: u64 = 1000;
+
+/// F-320 E: open_gate's refusal while the gate state is unknown.
+#[cfg(feature = "pipewire-backend")]
+const GATE_UNKNOWN_REFUSAL: &str = "gate state unknown: GraphManager has not yet \
+read all gains back at 0 (after its start or a closed-gate gain); try again in a few seconds";
+
+/// "open", "closed" or "unknown" for get_state / get_gate (F-320 E).
+#[cfg(feature = "pipewire-backend")]
+fn gate_state_str(gate_zero: &gate_zero::GateZero, gate_open: bool) -> &'static str {
+    if !gate_zero.confirmed() {
+        "unknown"
+    } else if gate_open {
+        "open"
+    } else {
+        "closed"
+    }
+}
+
+/// F-320 E: Mult 0 and Add 0 on all 8 gain builtins (the close_gate path,
+/// plus Add). False when the convolver is missing or a write failed.
+#[cfg(feature = "pipewire-backend")]
+fn zero_all_gains(reg_handle: &registry::RegistryHandle, g: &graph::GraphState) -> bool {
+    let convolver = match g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
+        Some(c) => c,
+        None => return false,
+    };
+    let mut ok = true;
+    for name in watchdog::GAIN_PARAM_NAMES {
+        // set_node_param_mult sets any Float control by its prefixed name.
+        ok &= reg_handle.set_node_param_mult(convolver.id, &format!("{}:Mult", name), 0.0);
+        ok &= reg_handle.set_node_param_mult(convolver.id, &format!("{}:Add", name), 0.0);
+    }
+    ok
+}
+
+/// The live graph for the gate-zero state machine.
+#[cfg(feature = "pipewire-backend")]
+struct LiveGains<'a> {
+    graph: &'a graph::GraphState,
+    reg_handle: &'a registry::RegistryHandle,
+}
+
+#[cfg(feature = "pipewire-backend")]
+impl gate_zero::GainPort for LiveGains<'_> {
+    fn convolver_present(&self) -> bool {
+        self.graph.node_by_name(watchdog::CONVOLVER_NODE_NAME).is_some()
+    }
+    fn write_zeros(&mut self) -> bool {
+        zero_all_gains(self.reg_handle, self.graph)
+    }
+    fn read_levels(&mut self) -> Result<Option<Vec<gate_zero::GainLevel>>, String> {
+        run_pw_dump(PW_DUMP_TIMEOUT_GAIN_CHECK).and_then(|j| gate_zero::parse_pw_dump_levels(&j))
+    }
+}
+
+/// One gate-zero tick (F-320 E c1, and the read-back after a c2 finding).
+#[cfg(feature = "pipewire-backend")]
+fn run_gate_zero_tick(
+    gate_zero: &std::rc::Rc<std::cell::RefCell<gate_zero::GateZero>>,
+    graph: &std::rc::Rc<std::cell::RefCell<graph::GraphState>>,
+    reg_handle: &registry::RegistryHandle,
+) {
+    if gate_zero.borrow().confirmed() {
+        return;
+    }
+    let g = graph.borrow();
+    let mut port = LiveGains { graph: &g, reg_handle };
+    let mut z = gate_zero.borrow_mut();
+    match z.tick(&mut port) {
+        gate_zero::Tick::Idle => {}
+        gate_zero::Tick::Wrote => {
+            info!("F-320 E: Mult 0 + Add 0 written on all 8 gains (write {}); reading back", z.attempts());
+        }
+        gate_zero::Tick::Confirmed => {
+            info!("F-320 E: all 8 gains read back at 0; gate state confirmed (closed)");
+        }
+        gate_zero::Tick::ReadbackFailed(e) => {
+            log::warn!("F-320 E: gate state stays unknown: {}; writing 0 again", e);
+        }
+    }
+}
+
 /// Run one cycle of the gain integrity check (T-044-5).
 ///
 /// Spawns `pw-dump` as a subprocess, parses gain node Mult values,
@@ -1027,7 +1158,10 @@ fn run_gain_integrity_check(
     event_tx: &std::sync::mpsc::Sender<rpc::GraphEvent>,
     graph: &std::rc::Rc<std::cell::RefCell<graph::GraphState>>,
     gate_open: &std::rc::Rc<std::cell::RefCell<bool>>,
+    gate_zero: &std::rc::Rc<std::cell::RefCell<gate_zero::GateZero>>,
 ) {
+    // F-320 E c2: the gate state when the read starts.
+    let closed_at_read_start = !*gate_open.borrow();
     let json = match run_pw_dump(PW_DUMP_TIMEOUT_GAIN_CHECK) {
         Ok(j) => j,
         Err(e) => {
@@ -1037,6 +1171,28 @@ fn run_gain_integrity_check(
         }
     };
     let json_str = json.as_str();
+
+    // F-320 E c2: a closed gate (closed at read start and still closed)
+    // with Mult != 0 or Add != 0 on any gain: write 0 on all 8, the gate
+    // stays closed and reads "unknown" until the read-back. Only while the
+    // startup zeroing is confirmed (before that, c1 owns the gains). Never
+    // a non-zero write.
+    if gate_zero.borrow().confirmed() {
+        if let Ok(Some(levels)) = gate_zero::parse_pw_dump_levels(json_str) {
+            if gate_zero::closed_gate_gain_found(closed_at_read_start, !*gate_open.borrow(), &levels) {
+                log::error!(
+                    "closed-gate gain found: {} not 0 with the gate closed; writing 0 on all 8",
+                    gate_zero::nonzero(&levels).join(", "),
+                );
+                let g = graph.borrow();
+                if !zero_all_gains(reg_handle, &g) {
+                    log::error!("closed-gate gain found: a zero write failed; retrying on the next tick");
+                }
+                drop(g);
+                gate_zero.borrow_mut().zeros_written_after_finding();
+            }
+        }
+    }
 
     let gains = match gain_integrity::parse_pw_dump_gains(json_str) {
         Ok(g) => g,
@@ -1362,8 +1518,10 @@ mod tests {
     // F-549 R2 (team-lead, Architect): no graph-info polling. GM spawns
     // pw-dump in ONE place (run_pw_dump), called by the 30-s gain-integrity
     // check (TS child, Architect: follow-up to events) and on demand by the
-    // limiter gate guard on open_gate; pw-metadata only to set the quantum on
-    // a mode change; there is no graph-info timer any more.
+    // limiter gate guard on open_gate, and by the F-320 E gate-zero
+    // read-back (only until the gate state is confirmed, then idle);
+    // pw-metadata only to set the quantum on a mode change; there is no
+    // graph-info timer any more.
     #[test]
     fn no_graph_info_polling_subprocesses() {
         let src = include_str!("main.rs");
@@ -1383,7 +1541,8 @@ mod tests {
         let m = src.find(&meta).unwrap();
         assert!(d > gain_fn, "pw-dump spawn lives in run_pw_dump");
         let callers = count(&["run_pw", "_dump(PW_DUMP_TIMEOUT_"].concat());
-        assert_eq!(callers, 2, "the gain check + the open_gate guard, each with a timeout");
+        assert_eq!(callers, 3,
+            "the gain check, the open_gate guard and the gate-zero read-back, each with a timeout");
         assert!(m > q_fn, "pw-metadata spawn lives in set_quantum_for_mode");
     }
 

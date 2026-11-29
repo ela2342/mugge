@@ -134,6 +134,11 @@ class FilterChainCollector:
             return "unknown"
         if time.monotonic() - self._state_time > GATE_STATE_MAX_AGE_S:
             return "unknown"
+        # F-320 E: GM reports "unknown" until it has read all 8 gains back
+        # at 0 since its start (or after a closed-gate gain). An older GM
+        # without the field falls back to gate_open.
+        if self._state.get("gate_state") == "unknown":
+            return "unknown"
         return "open" if self._state.get("gate_open") is True else "closed"
 
     def notify_mode_change(self, mode: str) -> None:
