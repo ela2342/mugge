@@ -5013,6 +5013,47 @@ priority!"
     Architect); F-624; the Mixxx upstream handover; the owner note
     with the defaults list. The amps-on state (header) applies. Others
     as in v400.
+  - v401 PUSHED (CM): 890a5a3205f5e7756e14a1efef14077d22b0a5aa. v402
+    bases on it and consumes PM addendum 211
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v402-add211-20261129.txt,
+    sha256
+    1e36c79da18c13a88f3f4d0ce0628c98f173b74337baa546a56ffed707ba588b).
+    Built at MILESTONE: the Mixxx exact-upstream warm series (a Pi
+    result) + the D-124 fix in Sprint A.
+  - PI RESULT: the Mixxx EXACT-UPSTREAM WARM SERIES = 10 / 10 CLEAN: 5
+    warm boots (1a4083e2, db04760b, b1a55981, 0549ff66, 5a834f9c) + 5
+    Mixxx-only restarts on boot 5; build r488pjwb, with --developer,
+    quantum 256, the gate closed and 16/16 = 0 throughout; USBStreamer
+    ERR +2 per Mixxx restart (the F-549 pattern). The reboot back to
+    the default 7b61698i under way. worker-6 updates the upstream kit
+    to r10 with these counts (D-119; the owner files).
+  - SPRINT A: the D-124 fix b3997bfc (worker-10) merged (ws/A-part3
+    4cd1dc14; limiter record dd52a0ba): mains th 0.0203031, clamp
+    +-0.0215061; sub1 th 0.180444, clamp +-0.191136; sub2
+    "no-speaker", SILENT: th at the LSP minimum, clamp 0; the shared
+    boot, the floor and the borrows REMOVED; the AE fact check CORRECT
+    (the clamp at 0 as the last stage is enough; keep the exact
+    read-back). Then 573d4040 (+ the TW's D-123 chip rows f5c428fe).
+    Routed: worker-6 sets local-demo (backend.py) to ch 3 = sub 2
+    SILENT after Open, removes the dead 5b chip, merges 4cd1dc14 into
+    D-123; the TW updates venue-setup l.334. F-624 NOW (worker-9
+    first: ci.yml skips draft PRs, runs on ready_for_review; merged
+    into both sprints; both sprint PRs are drafts). US-184 phase 1
+    (worker-9, after F-624): the backend + a standalone front-end
+    module in new files only; phase 2 (mount + dialogs) after D-123 is
+    in Sprint A.
+  - NEW ITEMS: F-625 (a second independent zero for silent slots;
+    team-lead first ruled both zeros, then WITHDREW it: the AE and the
+    Architect say the clamp at 0 is enough; it STAYS a P3 backlog
+    item, not built). F-626 (a NaN in the AUDIO SIGNAL passes the
+    clamp and the linear gain; the Architect reads PW 1.6.2's
+    float-to-int conversion NOW: full scale -> a Sprint A bug fix;
+    silence -> a backlog note).
+  - OPEN TRACKING (v402; supersedes v401's line): Sprint A (D-123, the
+    pre-merge Pi test + review round); Sprint B; F-624; US-184 phase
+    1; F-626 (the Architect's answer); F-580; the Mixxx upstream kit
+    r10 -> handover. The amps-on state (header) applies. Others as in
+    v401.
 
 ## Reserved IDs
 
@@ -5322,6 +5363,8 @@ Next free (v400; supersedes the line above; F-623 and D-123 filed in
 this version): F-624, US-185, D-124, T66.
 Next free (v401; supersedes the line above; F-624, D-124 and D-125
 filed in this version): F-625, US-185, D-126, T66.
+Next free (v402; supersedes the line above; F-625 and F-626 filed in
+this version): F-627, US-185, D-126, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -6658,6 +6701,15 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-626** P3 (theoretical; from the Architect; the AE decides;
+  RE-RATE to a Sprint A bug fix if the read shows full scale): a NaN
+  from UPSTREAM (Mixxx or a FIR) passes BOTH a builtin clamp
+  (comparison-based) and a linear gain (0 x NaN = NaN), on every
+  channel. Task: PipeWire 1.6.2's f32 -> s32 output conversion: does
+  NaN become SILENCE or FULL SCALE? (the Architect reads it now). Dup
+  check: F-352 / F-355 are NaNs in CONTROL values, not the signal.
+  Related: F-352, F-355, D-124.
 
 - **F-580 RE-OPENED (v400):** test_mute_click_closes_gate failed on 3
   branches after #92's green run (worker-6: a flake). Open question to
@@ -20040,6 +20092,13 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-625** P3 (defence in depth, NOT a bug; the Architect's proposal;
+  the AE + Architect: the clamp at 0 is enough; team-lead withdrew a
+  "both zeros" ruling): a SECOND independent zero for a silent slot:
+  at open_gate write its gain_* Mult / Add 0 (instead of the venue
+  value) and read it back; the drift check expects 0. Not built. Dup
+  check: no item. Related: D-124, D-123.
 
 - **F-623** P3 (D-040 cleanup):
   src/room-correction/validate_power_budget.py still DEFAULTS to
