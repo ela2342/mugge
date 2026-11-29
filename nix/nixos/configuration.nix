@@ -90,21 +90,30 @@
         echo $opencl/lib/libRusticlOpenCL.so > $opencl/etc/OpenCL/vendors/rusticl.icd
       '';
     });
-
-    # PipeWire 1.6.12 (US-128, F-554): source (audio-pins.nix) + recipe/patches
-    # from nixos-26.11 (pwUnstablePkg, flake.nix mkPipewire; the name is
-    # historical), plus the US-112 convolver-reload patch. Bluetooth and
-    # libcamera off. The same builder gives the Rust services their libpipewire.
-    pipewire = import ../pkgs/pipewire-system.nix {
-      inherit (prev) lib;
-      base = prev.pipewire;
-      recipe = pwUnstablePkg;
-    };
-
-    # WS-B: WirePlumber 0.5.19 is nixos-26.11's own package (no override; the
-    # same version and hash as audio-pins.nix); it builds against the PipeWire
-    # above via final.pipewire.
   })];
+
+  # PipeWire 1.6.12 + WirePlumber 0.5.19 (US-128, F-554) for the SYSTEM
+  # audio stack only, not as a global overlay: an overlay re-based every
+  # package that links libpipewire (sdl3, ffmpeg, libadwaita, zenity, ...)
+  # onto 1.6.12, a mass rebuild with nothing in any cache (PR #97 Pi build
+  # 46292733882 failed in libadwaita's test suite). The desktop libraries keep
+  # the cached stock PipeWire; the daemon, the Rust services (flake.nix
+  # rustPwArgs, the same builder), Mixxx (dj-autostart.nix) and the tools on
+  # GM's and the web UI's PATH use this one. libpipewire is ABI-stable across
+  # 1.x, and the daemon is the one that matters.
+  # PipeWire: source (audio-pins.nix) + recipe/patches from nixos-26.11
+  # (pwUnstablePkg, flake.nix mkPipewire; the name is historical), build deps
+  # from the base nixpkgs, plus the US-112 convolver-reload patch. Bluetooth
+  # and libcamera off.
+  services.pipewire.package = import ../pkgs/pipewire-system.nix {
+    inherit lib;
+    base = pkgs.pipewire;
+    recipe = pwUnstablePkg;
+  };
+  # WS-B: WirePlumber 0.5.19 is nixos-26.11's own package (the same version
+  # and hash as audio-pins.nix), built against the PipeWire above.
+  services.pipewire.wireplumber.package =
+    pkgs.wireplumber.override { pipewire = config.services.pipewire.package; };
 
   # Allow specific unfree packages (Reaper DAW)
   nixpkgs.config.allowUnfreePredicate = pkg:
