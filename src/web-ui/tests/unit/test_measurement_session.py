@@ -810,16 +810,16 @@ class TestMeasureOnlyRun:
         # Spies around the real functions. The defaults were bound at
         # import, so the temp dirs are passed explicitly.
         real_filters = rc_deploy.deploy_filters
-        real_conf = rc_deploy.deploy_pw_config
+        # F-348: deploy_pw_config is gone; a spy on the name still proves
+        # nothing calls it (raising=False adds the attribute for the test).
         spies = {
             "deploy_filters": MagicMock(side_effect=lambda *a, **kw: real_filters(
                 *a, **{**kw, "coeffs_dir": str(coeffs)})),
-            "deploy_pw_config": MagicMock(side_effect=lambda *a, **kw: real_conf(
-                *a, **{**kw, "pw_conf_dir": str(conf)})),
+            "deploy_pw_config": MagicMock(),
             "reload_convolver": MagicMock(return_value=True),
         }
         for name, spy in spies.items():
-            monkeypatch.setattr(rc_deploy, name, spy)
+            monkeypatch.setattr(rc_deploy, name, spy, raising=False)
         return {"out": out, "coeffs": coeffs, "conf": conf, "spies": spies}
 
     @staticmethod

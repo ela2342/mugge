@@ -1363,7 +1363,7 @@ class MeasurementSession:
     def _deploy_sync(self, fg_result: dict) -> dict:
         """Run deployment synchronously (called in thread pool)."""
         _ensure_rc_path()
-        from room_correction.deploy import deploy_filters, deploy_pw_config
+        from room_correction.deploy import deploy_filters
 
         self._check_abort("CP-6a")
 
@@ -1390,14 +1390,8 @@ class MeasurementSession:
             "message": f"Deployed {len(deployed_wavs)} WAV files, installing PW config",
         })
 
-        # Deploy PW filter-chain .conf
-        pw_conf_content = fg_result.get("pw_conf_content", "")
+        # F-348: no PipeWire conf is written (deploy_pw_config is gone).
         pw_conf_path = ""
-        if pw_conf_content:
-            pw_conf_path = deploy_pw_config(
-                conf_content=pw_conf_content,
-                dry_run=dry_run,
-            )
 
         # Reload PipeWire convolver so it picks up the new coefficients.
         # Destroy the convolver node; PipeWire re-reads .conf.d/ and recreates

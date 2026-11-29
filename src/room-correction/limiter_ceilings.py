@@ -302,14 +302,33 @@ RECORD = "configs/pipewire/limiter-record.json"
 GM_RECORD_COPY = "src/graph-manager/tests/fixtures/limiter-record.json"
 
 
-def boot_result(root: Path, fir_dir: Path | None = None) -> dict:
+HW_AMP = "amp-mcgrey-pa4504.yml"
+HW_DAC = "dac-behringer-ada8200.yml"
+
+
+def hardware(hw_dir: Path) -> tuple[dict, dict]:
+    """The amp and DAC ``specs`` from a configs/hardware dir (the files the
+    shipped ceilings use)."""
     import yaml
+    amp = yaml.safe_load((Path(hw_dir) / HW_AMP).read_text())["specs"]
+    dac = yaml.safe_load((Path(hw_dir) / HW_DAC).read_text())["specs"]
+    return amp, dac
+
+
+def profile_record(profile_name: str, profile: dict, identities: dict, hw_dir: Path,
+                   firs: dict[str, str]) -> dict:
+    """F-348 r2 §3 C1: a generation's limiter.json, computed by THE function
+    from the profile's identities, the hardware and the generation's FIRs."""
+    amp, dac = hardware(hw_dir)
+    return record(compute_ceilings(profile, identities, amp, dac, firs), profile_name)
+
+
+def boot_result(root: Path, fir_dir: Path | None = None) -> dict:
     from config_generator import load_profile_with_identities
     profile, identities = load_profile_with_identities(
         BOOT_PROFILE, profiles_dir=str(root / "configs/speakers/profiles"),
         identities_dir=str(root / "configs/speakers/identities"))
-    amp = yaml.safe_load((root / "configs/hardware/amp-mcgrey-pa4504.yml").read_text())["specs"]
-    dac = yaml.safe_load((root / "configs/hardware/dac-behringer-ada8200.yml").read_text())["specs"]
+    amp, dac = hardware(root / "configs/hardware")
     fir_dir = fir_dir or root / BOOT_FIR_DIR
     firs = {n: str(fir_dir / n) for n, *_ in SLOTS} if fir_dir.is_dir() else None
     return compute_ceilings(profile, identities, amp, dac, firs)

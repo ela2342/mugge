@@ -386,3 +386,69 @@ class TestGraphFromLoadedConf:
         names = re.findall(r'filename\s*=\s*"([^"]+)"', CONF.read_text())
         assert sorted(set(names)) == sorted(
             f"/var/lib/mugge/coeffs/current/{n}" for n in cs.NAMES)
+
+
+class TestRecordsF348:
+    """F-348 r2 §3: a deploy publishes the generation's own limiter.json
+    (recomputed, C1) and delays.json (seconds, C5), both in SHA256SUMS."""
+
+    def _deploy(self, store, tmp_path, monkeypatch):
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        out = tmp_path / "output"
+        monkeypatch.setattr(filter_routes, "DEFAULT_OUTPUT_DIR", str(out))
+        res = filter_routes._run_deploy(filter_routes.FilterDeployRequest(output_dir=str(make_run(out))))
+        assert res["deployed"], res
+        return store / res["generation"]
+
+    def test_records_are_listed_and_equal_the_recomputation(self, store, tmp_path, monkeypatch):
+        import json
+        from limiter_ceilings import profile_record
+        g = self._deploy(store, tmp_path, monkeypatch)
+        sums = dict(l.split("  ", 1)[::-1] for l in (g / "SHA256SUMS").read_text().splitlines())
+        assert {"limiter.json", "delays.json"} <= set(sums)
+        assert cs.check_generation(g.name, store)
+        profile, ids = load_profile_with_identities(
+            PROFILE, profiles_dir=str(REPO / "configs/speakers/profiles"),
+            identities_dir=str(REPO / "configs/speakers/identities"))
+        want = profile_record(PROFILE, profile, ids, REPO / "configs/hardware",
+                              {n: str(g / n) for n, *_ in cs.SLOTS})
+        assert json.loads((g / "limiter.json").read_text()) == want
+        # The record's FIR shas are this generation's (GM's G2).
+        for n, *_ in cs.SLOTS:
+            assert want["fir_sha256"][n] == sums[n]
+        assert json.loads((g / "delays.json").read_text()) == {
+            "left_hp": 0.0, "right_hp": 0.0, "sub1_lp": 0.0, "sub2_lp": 0.0}
+
+    def test_a_handed_in_wrong_record_is_refused(self):
+        import copy
+        from limiter_ceilings import profile_record
+        profile, ids = load_profile_with_identities(
+            PROFILE, profiles_dir=str(REPO / "configs/speakers/profiles"),
+            identities_dir=str(REPO / "configs/speakers/identities"))
+        files = full_set()
+        good = profile_record(PROFILE, profile, ids, REPO / "configs/hardware", files)
+        assert cs.records_for(files, PROFILE, profile, ids, REPO / "configs/hardware", good)
+        bad = copy.deepcopy(good)
+        bad["instances"]["limiter_sub1"]["th"] *= 2
+        with pytest.raises(cs.StoreError, match="does not match its recomputation"):
+            cs.records_for(files, PROFILE, profile, ids, REPO / "configs/hardware", bad)
+
+    @pytest.mark.parametrize("ms,ok", [(0, True), (12.5, True), (50, True), (50.1, False),
+                                       (-1, False), (float("nan"), False), ("x", False)])
+    def test_delays_c5(self, ms, ok):
+        prof = {"speakers": {"sub1": {"channel": 2, "delay_ms": ms}}}
+        if ok:
+            assert cs.delays_from_profile(prof)["sub1_lp"] == pytest.approx(ms / 1000)
+        else:
+            with pytest.raises(cs.StoreError):
+                cs.delays_from_profile(prof)
+
+    def test_generation_with_one_record_file_is_damaged(self, store):
+        gen = cs.publish(full_set(), {}, records={"limiter.json": b"{}", "delays.json": b"{}"})
+        assert cs.check_generation(gen, store)
+        d = store / gen
+        sums = (d / "SHA256SUMS").read_text().splitlines()
+        os.chmod(d, 0o755)
+        os.chmod(d / "SHA256SUMS", 0o644)
+        (d / "SHA256SUMS").write_text("\n".join(l for l in sums if "delays.json" not in l) + "\n")
+        assert not cs.check_generation(gen, store)

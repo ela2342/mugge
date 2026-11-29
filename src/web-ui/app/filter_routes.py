@@ -69,6 +69,11 @@ def _profiles_dir() -> Path:
 def _identities_dir() -> Path:
     return _speakers_base() / "identities"
 
+
+def _hardware_dir() -> Path:
+    """configs/hardware next to configs/speakers (the cfgroot view on the Pi)."""
+    return _speakers_base().parent / "hardware"
+
 # Default directories (overridable via env vars for testing)
 DEFAULT_OUTPUT_DIR = os.environ.get(
     "PI4AUDIO_FILTER_OUTPUT_DIR",
@@ -540,11 +545,20 @@ def _run_deploy(req: FilterDeployRequest) -> dict:
     # same function the conf's limiter thresholds were computed with.
     from limiter_ceilings import fir_f_max
     f_max = {n: fir_f_max(files[n]) for n in slots}
+    # F-348 C1/C5: the generation's limiter.json recomputed for these FIRs
+    # and this profile, and its delays.json; GM applies them at open_gate.
+    try:
+        records = cs.records_for(files, manifest["profile"], profile, identities,
+                                 _hardware_dir())
+    except cs.StoreError as exc:
+        return {"deployed": False, "reason": "records_refused",
+                "detail": f"Deployment refused: {exc}", "verification": findings}
     gen = cs.publish(files, {
         "profile": manifest["profile"], "timestamp": manifest.get("timestamp"),
         "source_run": os.path.realpath(run_dir), "speakers": labels,
         "slots": {n: s["speaker"] for n, s in slots.items()},
-        "f_max_hz": {n: None if v is None else round(v, 1) for n, v in f_max.items()}})
+        "f_max_hz": {n: None if v is None else round(v, 1) for n, v in f_max.items()}},
+        records=records)
     return {
         "deployed": True,
         "dry_run": False,
