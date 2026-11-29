@@ -43,10 +43,10 @@ def _probe_server(url: str) -> bool:
 
 
 @pytest.fixture(scope="module")
-def local_demo_url():
+def local_demo_url(require_stack):
     url = os.environ.get("LOCAL_DEMO_URL", "http://localhost:8080")
     if not _probe_server(url):
-        pytest.skip(
+        require_stack(
             f"Local-demo server not reachable at {url}. "
             f"Start it with: nix run .#local-demo")
     return url
@@ -146,8 +146,11 @@ class TestGainRowsPopulated:
         count = rows.count()
         if count == 0:
             # GM may not be connected in local-demo — skip gracefully
-            pytest.skip(
-                "No gain rows populated — GM may not be connected")
+            # F-614 (QE e2988620, kind D): GM always runs on the real
+            # stack, so no gain rows is a defect, never a skip.
+            pytest.fail(
+                "No gain rows populated — GM may not be connected",
+                pytrace=False)
         # With a standard 4-channel filter-chain, expect 4 gain rows
         assert count >= 1, f"Expected gain rows, got {count}"
 
@@ -158,7 +161,7 @@ class TestGainRowsPopulated:
 
         rows = config_page.locator(".cfg-gain-row")
         if rows.count() == 0:
-            pytest.skip("No gain rows — GM may not be connected")
+            pytest.fail("No gain rows — GM may not be connected", pytrace=False)
 
         for i in range(rows.count()):
             row = rows.nth(i)
@@ -174,7 +177,7 @@ class TestGainRowsPopulated:
 
         rows = config_page.locator(".cfg-gain-row")
         if rows.count() == 0:
-            pytest.skip("No gain rows — GM may not be connected")
+            pytest.fail("No gain rows — GM may not be connected", pytrace=False)
 
         for i in range(rows.count()):
             row = rows.nth(i)
