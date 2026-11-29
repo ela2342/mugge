@@ -80,9 +80,31 @@ Generated from the per-item files in `decisions/` (the source of truth). Do NOT 
 | [D-077](decisions/D-077.md) | 2026-11-28 | The gen-6 fallback is given up early |
 | [D-078](decisions/D-078.md) | 2026-11-28 | Data-based digital gain limits replace level cap H for the supervised home-lab session (amends D-070) |
 | [D-079](decisions/D-079.md) | 2026-11-28 | US-172 stays open until F-549 is fixed |
+| [D-080](decisions/D-080.md) | 2026-11-28 | Mixxx moves to a main-branch build with native PipeWire |
 | [D-081](decisions/D-081.md) | 2026-11-28 | D-065 rejected; the D-043 split is binding again |
 | [D-082](decisions/D-082.md) | 2026-11-28 | T3 runs for releases only |
 | [D-085](decisions/D-085.md) | 2026-11-28 | Workstream PRs instead of many small PRs |
 | [D-086](decisions/D-086.md) | 2026-11-28 | Mac disk stop line at 5 GiB |
 | [D-087](decisions/D-087.md) | 2026-11-28 | The whole graph syncs to the USBStreamer clock |
 | [D-088](decisions/D-088.md) | 2026-11-28 | FIR length stays 16,384 taps |
+| [D-089](decisions/D-089.md) | 2026-11-28 | Pi-first testing |
+| [D-090](decisions/D-090.md) | 2026-11-28 | ReplayGain off in Mixxx |
+| [D-091](decisions/D-091.md) | 2026-11-28 | Skip the qcow2 compaction |
+| [D-092](decisions/D-092.md) | 2026-11-28 | Test as is, without active cooling, for now |
+| [D-093](decisions/D-093.md) | 2026-11-28 | Mixxx library integrations off |
+| [D-094](decisions/D-094.md) | 2026-11-28 | Hide the Mixxx top menu bar |
+| [D-095](decisions/D-095.md) | 2026-11-28 | No AAC/M4A for now |
+| [D-096](decisions/D-096.md) | 2026-11-28 | Defer the USB stick test |
+| [D-097](decisions/D-097.md) | 2026-11-28 | Rename pi4audio to mugge |
+| [D-098](decisions/D-098.md) | 2026-11-28 | Web UI on port 443 only |
+| [D-099](decisions/D-099.md) | 2026-11-28 | Nix cleanup and GitHub-runner builds are a go |
+| [D-100](decisions/D-100.md) | 2026-11-28 | No advisor sets rules on how the owner uses the UI or the browser |
+| [D-101](decisions/D-101.md) | 2026-11-28 | A limiter protecting each speaker channel |
+| [D-102](decisions/D-102.md) | 2026-11-28 | Build the per-speaker limiter, design r4 |
+| [D-103](decisions/D-103.md) | 2026-11-28 | A working Mixxx first |
+| [D-104](decisions/D-104.md) | 2026-11-28 | Fix the filter gaps while waiting |
+| [D-105](decisions/D-105.md) | 2026-11-28 | Security conditions must be proportional |
+| [D-106](decisions/D-106.md) | 2026-11-28 | The simple filter deploy |
+| [D-107](decisions/D-107.md) | 2026-11-28 | Stay on 1c-native while the Mixxx build is fixed |
+| [D-108](decisions/D-108.md) | 2026-11-29 | One quantum of 256 for all modes on the Pi 5 |
+| [D-109](decisions/D-109.md) | 2026-11-29 | Resume the per-speaker limiter |

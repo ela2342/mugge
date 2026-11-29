@@ -676,7 +676,7 @@ and the operator should investigate -- but the archived data never drives the
 live system.
 
 The per-venue fresh measurement policy (D-008) means the filter WAV files in
-`/etc/pi4audio/coeffs/` are runtime-generated artifacts, never
+`/var/lib/mugge/coeffs/` (on the Pi 5, F-581) are runtime-generated artifacts, never
 version-controlled. The measurement pipeline scripts and their parameters
 (calibration files, target curves, crossover settings) are the
 version-controlled source of truth.

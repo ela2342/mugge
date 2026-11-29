@@ -579,10 +579,11 @@ frequency resolution. This translates to 6.8 complete cycles at 20 Hz --
 enough for solid correction at the very bottom of the audible range -- and
 10.2 cycles at 30 Hz, where most subwoofer activity occurs.
 
-The files are deployed to `/etc/pi4audio/coeffs/` on the Pi. PipeWire's
-filter-chain convolver references them by path in its configuration. When
-the files are updated and the filter-chain is reloaded (via a GraphManager
-mode transition), the new corrections take effect immediately.
+On the Pi 5 the files are published as a generation under
+`/var/lib/mugge/coeffs/` (F-581), and PipeWire's filter-chain convolver
+reads them through the `current` link by fixed names. New corrections take
+effect at the next PipeWire restart (Apply, with the gate closed), not
+immediately. Older generations are kept for rollback.
 
 
 ### The minimum-phase guarantee

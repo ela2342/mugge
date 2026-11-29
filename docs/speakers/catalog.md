@@ -14,6 +14,15 @@ confirmation. See [Research Gaps](#research-gaps) for a summary.
 to drive FIR filter generation and gain staging. Each catalog entry notes
 whether a corresponding identity/profile exists or needs to be created.
 
+**Identity convention (AE, `ae-sub-DVC-impedance-and-per-coil-facts-r1.txt`):** every
+electrical value in an identity (`impedance_ohm`, Re, `max_power_watts`) describes the driver
+AS WIRED for that identity, at its terminals, and the identity's header comment names the
+wiring. Example: the UMII18-22 identity is the dual-voice-coil 2 x 2 ohm driver with the
+coils in series, so `impedance_ohm: 4`, Re = 2 x the per-coil Re, and `max_power_watts: 1200`
+for the whole driver. Wiring each coil to its own amp channel would be a separate identity
+(2 ohm, about 600 W per coil, with identical signal, filters and a linked limiter on both
+channels). Amp figures are RMS: the PA4504's 42.4 V is sqrt(450 W x 4 ohm), an RMS value.
+
 ---
 
 ## 1. HOQS Designs
