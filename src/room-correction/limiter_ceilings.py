@@ -230,7 +230,7 @@ CONF = "configs/pipewire/30-filter-chain-convolver.conf"
 RECORD = "configs/pipewire/limiter-record.json"
 
 
-def boot_result(root: Path) -> dict:
+def boot_result(root: Path, fir_dir: Path | None = None) -> dict:
     import yaml
     from config_generator import load_profile_with_identities
     profile, identities = load_profile_with_identities(
@@ -238,7 +238,7 @@ def boot_result(root: Path) -> dict:
         identities_dir=str(root / "configs/speakers/identities"))
     amp = yaml.safe_load((root / "configs/hardware/amp-mcgrey-pa4504.yml").read_text())["specs"]
     dac = yaml.safe_load((root / "configs/hardware/dac-behringer-ada8200.yml").read_text())["specs"]
-    fir_dir = root / BOOT_FIR_DIR
+    fir_dir = fir_dir or root / BOOT_FIR_DIR
     firs = {n: str(fir_dir / n) for n, *_ in SLOTS} if fir_dir.is_dir() else None
     return compute_ceilings(profile, identities, amp, dac, firs)
 
@@ -254,15 +254,29 @@ def main(argv=None) -> int:
     import json
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", default=str(Path(__file__).resolve().parents[2]))
+    ap.add_argument("--conf", help="the conf to splice (default: the shipped one)")
+    ap.add_argument("--record", help="the record to write (default: the shipped one)")
+    ap.add_argument("--fir-dir", help="the FIR set the th is computed from (default: the boot venue's)")
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--write", action="store_true", help="rewrite the conf block and the record")
     g.add_argument("--check", action="store_true", help="exit 1 if they are not current")
+    g.add_argument("--fmax-json", metavar="DIR",
+                   help="print the 4 speaker slots' f_max of DIR as JSON (a generation's meta)")
     a = ap.parse_args(argv)
+    if a.fmax_json:
+        d = Path(a.fmax_json)
+        out = {}
+        for n, *_ in SLOTS:
+            v = fir_f_max(str(d / n))
+            out[n] = None if v is None else round(v, 1)
+        print(json.dumps(out, sort_keys=True))
+        return 0
     root = Path(a.root)
-    res = boot_result(root)
+    res = boot_result(root, Path(a.fir_dir) if a.fir_dir else None)
     for f in res["findings"]:
         print("FINDING:", f)
-    conf_p, rec_p = root / CONF, root / RECORD
+    conf_p = Path(a.conf) if a.conf else root / CONF
+    rec_p = Path(a.record) if a.record else root / RECORD
     new_conf = splice(conf_p.read_text(), render_conf_block(res))
     new_rec = json.dumps(record(res, BOOT_PROFILE), indent=1, sort_keys=True) + "\n"
     if a.write:

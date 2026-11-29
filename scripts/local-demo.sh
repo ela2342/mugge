@@ -139,6 +139,16 @@ setup_pw_env() {
     export WIREPLUMBER_MODULE_DIR="$WP_STORE/lib/wireplumber-0.5"
     unset PIPEWIRE_CONFIG_DIR 2>/dev/null || true
     export PATH="$PW_STORE/bin:$WP_STORE/bin:$PATH"
+    # The convolver's per-speaker limiters are LSP LV2 plugins (parity with
+    # production); without them the filter-chain does not load.
+    if [ -z "${LOCAL_DEMO_LV2_PATH:-}" ]; then
+        LOCAL_DEMO_LV2_PATH="$(nix eval --raw nixpkgs#lsp-plugins.outPath 2>/dev/null)/lib/lv2" || true
+    fi
+    if [ ! -d "${LOCAL_DEMO_LV2_PATH:-/nonexistent}" ]; then
+        echo "[local-demo] ERROR: no lsp-plugins LV2 dir (LOCAL_DEMO_LV2_PATH); run via nix run .#local-demo" >&2
+        exit 1
+    fi
+    export LV2_PATH="$LOCAL_DEMO_LV2_PATH"
 }
 
 # ---- Create PW/WP config files ----
@@ -436,7 +446,10 @@ install_configs() {
         done
         (cd "$COEFFS_STORE/g1" && sha256sum combined_left_hp.wav combined_right_hp.wav \
             combined_sub1_lp.wav combined_sub2_lp.wav dirac.wav > SHA256SUMS)
-        echo '{"generation": "g1", "source": "local-demo seed (passthrough)", "speakers": {}}' \
+        # Limiter guard G2: the seed's per-channel f_max (the function the
+        # limiter thresholds below are computed with).
+        _fmax=$("$PYTHON" "$REPO_DIR/src/room-correction/limiter_ceilings.py" --fmax-json "$COEFFS_STORE/g1")
+        echo "{\"generation\": \"g1\", \"source\": \"local-demo seed (passthrough)\", \"speakers\": {}, \"f_max_hz\": $_fmax}" \
             > "$COEFFS_STORE/g1/meta.json"
         ln -sfn g1 "$COEFFS_STORE/current"
     fi
@@ -446,7 +459,13 @@ install_configs() {
     sed "s|COEFFS_DIR|$COEFFS_STORE/current|g" \
         "$REPO_DIR/configs/local-demo/convolver.conf" \
         > "$PW_CONF_DIR/30-convolver.conf"
-    echo "[local-demo] Convolver config installed (coefficients in $COEFFS_STORE/current)"
+    # Per-speaker limiters (Arch: local-demo parity): thresholds from the
+    # boot profile + local-demo's OWN coefficients, the same function as the
+    # shipped conf; the record goes to GM's gate guard.
+    "$PYTHON" "$REPO_DIR/src/room-correction/limiter_ceilings.py" --write \
+        --root "$REPO_DIR" --conf "$PW_CONF_DIR/30-convolver.conf" \
+        --record "$DEMO_BASE_DIR/limiter-record.json" --fir-dir "$COEFFS_STORE/current"
+    echo "[local-demo] Convolver config installed (coefficients in $COEFFS_STORE/current, limiters on)"
 
     # Remove stale deploy-generated convolver config from previous measurement sessions.
     rm -f "$PW_CONF_DIR/30-filter-chain-convolver.conf"
@@ -480,7 +499,9 @@ start_services() {
     echo ""
     echo "[local-demo] Starting GraphManager (standby mode)..."
     "$GM_BIN" --listen "tcp:127.0.0.1:${PORT_GM}" --mode standby --log-level info \
-        --port-file "$PORT_FILE_DIR/gm" &
+        --port-file "$PORT_FILE_DIR/gm" \
+        --limiter-record "$DEMO_BASE_DIR/limiter-record.json" \
+        --coeffs-dir "$DEMO_BASE_DIR/coeffs-store" --coeffs-loaded "$DEMO_BASE_DIR/coeffs-loaded" &
     PIDS+=($!)
     maybe_disown $!
     PORT_GM=$(_wait_port_file "$PORT_FILE_DIR/gm") || exit 1

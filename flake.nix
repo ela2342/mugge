@@ -727,6 +727,7 @@
               export LOCAL_DEMO_PW_JACK="${pipewire-patched.jack}/bin/pw-jack"
               export LOCAL_DEMO_REPO_DIR="${repoSrc}"
               export PW_STORE="${pipewire-patched}"
+              export LOCAL_DEMO_LV2_PATH="${pkgs.lsp-plugins}/lib/lv2"  # limiter parity (Arch)
               export PATH="${pkgs.ffmpeg-headless}/bin:${testPython}/bin:$PATH"
               exec ${pkgs.bash}/bin/bash ${./scripts/local-demo.sh} "$@"
             ''}";
@@ -749,6 +750,7 @@
               export LOCAL_DEMO_SH="${./scripts/local-demo.sh}"
               export LOCAL_DEMO_BASH="${pkgs.bash}/bin/bash"
               export PW_STORE="${pipewire-patched}"
+              export LOCAL_DEMO_LV2_PATH="${pkgs.lsp-plugins}/lib/lv2"  # limiter parity (Arch)
               export PATH="${testPython}/bin:$PATH"
               exec ${pkgs.bash}/bin/bash ${./scripts/test-integration.sh} "$@"
             ''}";
@@ -772,6 +774,7 @@
               export LOCAL_DEMO_SH="${./scripts/local-demo.sh}"
               export LOCAL_DEMO_BASH="${pkgs.bash}/bin/bash"
               export PW_STORE="${pipewire-patched}"
+              export LOCAL_DEMO_LV2_PATH="${pkgs.lsp-plugins}/lib/lv2"  # limiter parity (Arch)
               export PLAYWRIGHT_BROWSERS_PATH="${pkgs.playwright-driver.browsers}"
               export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
               export PATH="${pkgs.curl}/bin:${pkgs.ffmpeg-headless}/bin:${e2ePython}/bin:${testPython}/bin:$PATH"
@@ -817,6 +820,7 @@
               export LOCAL_DEMO_E2E_PYTHON="${e2ePython}/bin/python"
               export LOCAL_DEMO_REPO_DIR="${repoSrc}"
               export PW_STORE="${pipewire-patched}"
+              export LOCAL_DEMO_LV2_PATH="${pkgs.lsp-plugins}/lib/lv2"  # limiter parity (Arch)
               export PLAYWRIGHT_BROWSERS_PATH="${pkgs.playwright-driver.browsers}"
               export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
               export PATH="${e2ePython}/bin:${testPython}/bin:$PATH"

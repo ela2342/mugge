@@ -138,6 +138,19 @@ def _reviewed_run(ts: str) -> str:
     return str(run)
 
 
+@pytest.fixture(autouse=True)
+def _restore_loaded_generation(api_get, api_post):
+    """A deploy publishes a new generation without restarting PipeWire, so
+    GM's limiter guard (G1) would keep the gate closed for every later test
+    ("filters changed, restart needed"). Put `current` back on the generation
+    PipeWire runs after each test."""
+    _, before = api_get("/api/v1/filters/active")
+    loaded = before.get("loaded_generation")
+    yield
+    if loaded:
+        api_post("/api/v1/filters/rollback", {"version_timestamp": loaded}, timeout=30.0)
+
+
 def _ts() -> str:
     return time.strftime("%Y%m%d_%H%M%S") + f"{time.monotonic_ns() % 1000:03d}"
 

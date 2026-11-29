@@ -129,3 +129,30 @@ def test_shipped_conf_and_record_are_current():
     (run `python3 src/room-correction/limiter_ceilings.py --write` after a
     data change)."""
     assert lc.main(["--root", str(ROOT), "--check"]) == 0
+
+
+def test_local_demo_splice_from_its_own_firs(tmp_path, capsys):
+    """Arch (local-demo parity): local-demo.sh splices the block into its
+    installed conf from local-demo's own (dirac) coefficients and writes
+    the record GM gets."""
+    import json
+    import shutil
+    fir = tmp_path / "current"
+    fir.mkdir()
+    for n, *_ in lc.SLOTS:
+        shutil.copy(ROOT / "configs/coeffs/dirac.wav", fir / n)
+    conf = tmp_path / "30-convolver.conf"
+    conf.write_text((ROOT / "configs/local-demo/convolver.conf").read_text())
+    rec = tmp_path / "limiter-record.json"
+    assert lc.main(["--root", str(ROOT), "--write", "--conf", str(conf),
+                    "--record", str(rec), "--fir-dir", str(fir)]) == 0
+    text = conf.read_text()
+    for inst in ("limiter_mains", "limiter_sub1", "limiter_sub2"):
+        assert f"name    = {inst}" in text
+    r = json.loads(rec.read_text())
+    # dirac = full band on every slot: the 3 dB cap everywhere
+    assert all(s["k_isp_db"] == 3.0 for s in r["slots"].values())
+    assert r["slots"]["combined_sub1_lp.wav"]["dbfs"] == pytest.approx(-17.8, abs=0.05)
+    assert lc.main(["--fmax-json", str(fir)]) == 0
+    fmax = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert fmax == {n: 24000.0 for n, *_ in lc.SLOTS}
