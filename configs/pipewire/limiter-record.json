@@ -22,6 +22,8 @@
    "at": 2.0,
    "boost": 0,
    "dith": 0,
+   "enabled": 1,
+   "extsc": 0,
    "g_in": 1.0,
    "g_out": 1.0,
    "knee": 1.0,
@@ -30,6 +32,8 @@
    "ovs": 0,
    "plugin": "http://lsp-plug.in/plugins/lv2/limiter_stereo",
    "rt": 20.0,
+   "scp": 1.0,
+   "slink": 100.0,
    "th": 0.0203031
   },
   "limiter_sub1": {
@@ -37,6 +41,8 @@
    "at": 2.0,
    "boost": 0,
    "dith": 0,
+   "enabled": 1,
+   "extsc": 0,
    "g_in": 1.0,
    "g_out": 1.0,
    "knee": 1.0,
@@ -45,6 +51,7 @@
    "ovs": 0,
    "plugin": "http://lsp-plug.in/plugins/lv2/limiter_mono",
    "rt": 20.0,
+   "scp": 1.0,
    "th": 0.18152
   },
   "limiter_sub2": {
@@ -52,6 +59,8 @@
    "at": 2.0,
    "boost": 0,
    "dith": 0,
+   "enabled": 1,
+   "extsc": 0,
    "g_in": 1.0,
    "g_out": 1.0,
    "knee": 1.0,
@@ -60,6 +69,7 @@
    "ovs": 0,
    "plugin": "http://lsp-plug.in/plugins/lv2/limiter_mono",
    "rt": 20.0,
+   "scp": 1.0,
    "th": 0.18152
   }
  },

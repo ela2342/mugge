@@ -117,7 +117,12 @@ def test_record_pins_r2_parameters_and_fir_shas(boot):
         r = rec["instances"][inst]
         assert {k: r[k] for k in lc.PINNED} == {
             "ovs": 0, "lk": 2.0, "at": 2.0, "rt": 20.0, "mode": 1, "knee": 1.0,
-            "boost": 0, "alr": 0, "g_in": 1.0, "g_out": 1.0, "dith": 0}
+            "boost": 0, "alr": 0, "g_in": 1.0, "g_out": 1.0, "dith": 0,
+            "enabled": 1, "extsc": 0, "scp": 1.0}  # F-607
+    # F-607: stereo link on the stereo (mains) instance only.
+    assert rec["instances"]["limiter_mains"]["slink"] == 100.0
+    assert "slink" not in rec["instances"]["limiter_sub1"]
+    assert "slink" not in rec["instances"]["limiter_sub2"]
     assert rec["fir_sha256"]["combined_left_hp.wav"] == (
         "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6")
     for n, b in rec["backstop"].items():

@@ -155,8 +155,13 @@ LSP_MONO = "http://lsp-plug.in/plugins/lv2/limiter_mono"
 LSP_STEREO = "http://lsp-plug.in/plugins/lv2/limiter_stereo"
 # r2 section 3, all pinned (LSP defaults differ: boost/alr ON, lk/at/rt 5 ms).
 # mode 1 = "Herm Wide"; ovs 0 = None (sample peak); dith 0 = None.
+# F-607: also pinned, so the gate guard catches a change: enabled (0 =
+# bypassed), extsc (external sidechain), scp (sidechain preamp, it shifts
+# the effective threshold); stereo only: slink (stereo link, %).
 PINNED = {"ovs": 0, "lk": 2.0, "at": 2.0, "rt": 20.0, "mode": 1, "knee": 1.0,
-          "boost": 0, "alr": 0, "g_in": 1.0, "g_out": 1.0, "dith": 0}
+          "boost": 0, "alr": 0, "g_in": 1.0, "g_out": 1.0, "dith": 0,
+          "enabled": 1, "extsc": 0, "scp": 1.0}
+PINNED_STEREO = {"slink": 100.0}
 BACKSTOP_DB = 0.5
 # instance -> (plugin, the slots it limits, its ports per slot)
 INSTANCES = {
@@ -165,6 +170,11 @@ INSTANCES = {
     "limiter_sub1": (LSP_MONO, ("combined_sub1_lp.wav",), (("in", "out"),)),
     "limiter_sub2": (LSP_MONO, ("combined_sub2_lp.wav",), (("in", "out"),)),
 }
+
+
+def pinned(plugin: str) -> dict:
+    """The pinned controls of one instance (PINNED, plus slink if stereo)."""
+    return {**PINNED, **(PINNED_STEREO if plugin == LSP_STEREO else {})}
 BEGIN = "# BEGIN limiter_ceilings (generated: python3 src/room-correction/limiter_ceilings.py --write; do not edit)"
 END = "# END limiter_ceilings"
 
@@ -194,7 +204,7 @@ def render_conf_block(result: dict, indent: str = " " * 16) -> str:
     th = instance_th(result)
     lines = [BEGIN]
     for inst, (plugin, slots, _) in INSTANCES.items():
-        ctl = " ".join(f'"{k}" = {_fmt(v)}' for k, v in {"th": th[inst], **PINNED}.items())
+        ctl = " ".join(f'"{k}" = {_fmt(v)}' for k, v in {"th": th[inst], **pinned(plugin)}.items())
         dbfs = round(_db(float(_fmt(th[inst]))), 2)
         lines += [f"# {inst}: th {dbfs} dBFS ({', '.join(result['slots'][n]['limit'] for n in slots)})",
                   "{", "    type    = lv2", f"    name    = {inst}", f'    plugin  = "{plugin}"',
@@ -214,7 +224,7 @@ def record(result: dict, profile_name: str) -> dict:
         "profile": profile_name,
         "k_cal_db": result["k_cal_db"],
         "inputs": result["inputs"],
-        "instances": {inst: {"plugin": plugin, "th": float(_fmt(th[inst])), **PINNED}
+        "instances": {inst: {"plugin": plugin, "th": float(_fmt(th[inst])), **pinned(plugin)}
                       for inst, (plugin, _, _) in INSTANCES.items()},
         "backstop": {f"clamp_{n}": float(_fmt(v)) for n, v in backstop(result).items()},
         "fir_sha256": {n: e["fir_sha256"] for n, e in result["slots"].items()},

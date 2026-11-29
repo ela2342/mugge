@@ -7,7 +7,8 @@
 //! - a missing instance (no `<instance>:th` param on the convolver node):
 //!   "limiter missing" (AE indicator fact S2);
 //! - `th` differs from the record by more than 0.01 dB, or a pinned setting
-//!   (ovs, lk, at, rt, mode, knee, boost, alr, g_in, g_out, dith) differs:
+//!   (ovs, lk, at, rt, mode, knee, boost, alr, g_in, g_out, dith, and since
+//!   F-607 enabled, extsc, scp, and slink on the stereo mains) differs:
 //!   "limiter mismatch" (S3).
 //! GM never writes `th` (r2 §4). The check runs once per open_gate request,
 //! on the convolver node's Props params (the same `pw-dump` source as the
@@ -316,6 +317,35 @@ mod tests {
         assert!(e.starts_with("limiter mismatch: limiter_mains th"), "{}", e);
         let v = with(good(), "limiter_mains:th", 1.0); // LSP default
         assert!(check(&r, &v).is_err());
+    }
+
+    /// F-607: the SHIPPED record pins enabled, extsc, scp (all 3 instances)
+    /// and slink (the stereo mains), so a bypassed limiter is refused.
+    #[test]
+    fn shipped_record_pins_enabled_extsc_scp_slink() {
+        let r = LimiterRecord::parse(include_str!("../../../configs/pipewire/limiter-record.json"))
+            .unwrap();
+        for inst in ["limiter_mains", "limiter_sub1", "limiter_sub2"] {
+            let c = &r.instances[inst];
+            assert_eq!((c["enabled"], c["extsc"], c["scp"]), (1.0, 0.0, 1.0), "{}", inst);
+        }
+        assert_eq!(r.instances["limiter_mains"]["slink"], 100.0);
+        // The running graph as recorded passes; each of the 4 changed is refused.
+        let live: Vec<(String, f64)> = r
+            .instances
+            .iter()
+            .flat_map(|(i, c)| c.iter().map(move |(k, v)| (format!("{}:{}", i, k), *v)))
+            .collect();
+        assert_eq!(check(&r, &live), Ok(()));
+        let e = check(&r, &with(live.clone(), "limiter_sub1:enabled", 0.0)).unwrap_err();
+        assert_eq!(e, "limiter mismatch: limiter_sub1 enabled 0 vs record 1");
+        for (key, bad) in [("limiter_mains:extsc", 1.0), ("limiter_sub2:scp", 0.5),
+                           ("limiter_mains:slink", 0.0)] {
+            let e = check(&r, &with(live.clone(), key, bad)).unwrap_err();
+            assert!(e.starts_with("limiter mismatch: "), "{}: {}", key, e);
+        }
+        let no_enabled: Vec<_> = live.into_iter().filter(|(k, _)| k != "limiter_mains:enabled").collect();
+        assert!(check(&r, &no_enabled).unwrap_err().contains("enabled not readable"));
     }
 
     #[test]
