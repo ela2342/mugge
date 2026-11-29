@@ -42,6 +42,11 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- PM ID CORRECTION (v380): the header line below and v379's changelog
+  name the limiter resume "D-108"; it is D-109. D-108 = the owner's
+  SINGLE QUANTUM 256 decision ("I think I am very happy with the 256
+  here. We can keep it."): one quantum of 256 for all modes on the Pi
+  5, DJ included.
 - DISK STOP (2026-11-29): the Mac has 3.8 GiB free, below the 5 GiB
   stop line (D-086): all Mac nix work on HOLD, NO deletes; freeing is
   the owner's call. HOLDS CHANGED (D-108): the D-102 per-speaker
@@ -3613,6 +3618,56 @@ priority!"
     F-589 / F-584 sentence into the next WS-A PR; F-582; the
     profile-activation owner question; the AC13 restatement (PO). The
     amps-on state (header) applies. Others as in v378.
+  - v379 PUSHED (CM): 835fafeff1676b8bdb2bcbe8306a15b884b80827. v380
+    bases on it and consumes PM addendum 189
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v380-add189-20261129.txt,
+    sha256
+    085ccc2fe9f1dfcce4d8d95ca698cb9f33cb74f663d31ded7777a95bfb81f90d).
+    Built for the PM ID CORRECTION (D-108 / D-109).
+  - PM CORRECTION (ID clash; team-lead): v379 used D-108 for the
+    limiter resume, but team-lead had already sent the earlier owner
+    decision on the quantum to the CM as D-108. Chronological order
+    fixes it: D-108 = the single quantum 256; D-109 = the limiter
+    resume. Every v379 mention of "D-108" for the limiter reads as
+    D-109.
+  - D-108 (owner, 2026-11-28/29, verbatim via team-lead, BEFORE the
+    limiter resume): "I think I am very happy with the 256 here. We
+    can keep it." = a SINGLE QUANTUM of 256 for ALL modes on the Pi 5,
+    DJ included. Supersedes the "SINGLE QUANTUM (owner statement, not
+    yet a decision)" entry and its "takes the next free number" line,
+    and the PM answer to the TW recorded in v379 ("NO D-ID makes q256
+    the DJ quantum"; the TW is told). Consequences: CLAUDE.md design
+    decision 2 (Dual Quantum 1024 / 256) is superseded on the Pi 5
+    (TW; F-589 point (6)); US-172 AC2 / AC13 are restated at q256 (PO;
+    the AD A1 / QE N-1 story text); deploy.sh --mode dj forcing 1024
+    (F-578 point (1)) conflicts with it. The CPU fallback order after
+    D-088 (display settings, 2 decks, core placement, single quantum
+    512, then a DJ / live split) stays recorded as a fallback only.
+  - D-109 (owner, via team-lead; recorded in v379 as "D-108"): RESUME
+    the D-102 per-speaker limiter r4 (6edb243d); the D-103 hold is
+    lifted for it. Q1 final = team-lead's settled version (subs -14.8
+    dBFS), worker-10. The error indicators: UX + AE proposal to the
+    OWNER before building (OWNER DECISION PENDING). LIMITER GUARD
+    AFTER F-581 (Architect ruling d5131c54; with worker-10): G1 the
+    loaded filter generation is the record; G2 a per-channel f_max
+    check at Open Gate, NO runtime threshold writes; note (b)
+    obsolete.
+  - F-587: the Architect adds local-demo parity (drop node.passive
+    there too, for the F-587 E2E). Commits (all local): worker-10
+    5b8f1c99 (part 1, node.passive; board-guard 295) on eb41fba3;
+    worker-6 4931e602 (part 2, the bridge / signal-gen units; eval
+    pending; Mac nix on the disk hold).
+  - PI EVENT: a crash after the owner touched a cable; worker-5's
+    read-only capture is running (OBSERVE grant 5039d94b). PM records
+    the readings only; F-ID after the capture and a dup check (F-373 /
+    F-575 / F-576 class).
+  - OPEN TRACKING (v380; supersedes v379's line): the cable-touch
+    crash capture (worker-5); the DISK STOP (owner); #92 merge on CI;
+    F-587 (worker-10 + worker-6); the limiter (worker-10, D-109; the
+    error indicators to the owner); F-589 / the F-584 sentence into
+    the next WS-A PR; F-582; the profile-activation owner question;
+    the AC13 restatement at q256 (PO, D-108). The amps-on state
+    (header) applies. Others as in v379.
 
 ## Reserved IDs
 
@@ -3893,6 +3948,9 @@ Next free (v376; supersedes the line above; F-584 to F-588 filed in
 this version): F-589, US-184, D-108, T66.
 Next free (v379; supersedes the line above; F-589 to F-592 and D-108
 filed in this version): F-593, US-184, D-109, T66.
+Next free (v380; supersedes the line above; D-108 re-assigned to the
+single quantum, D-109 to the limiter resume): F-593, US-184, D-110,
+T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
