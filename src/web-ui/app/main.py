@@ -363,6 +363,12 @@ try:
 except ImportError:
     pass  # hardware_routes not yet available (pre-commit)
 
+try:
+    from .setup_view_routes import router as setup_view_router
+    app.include_router(setup_view_router)
+except ImportError:
+    pass  # US-184 setup view
+
 if AUTH_ENABLED:
     from .auth.routes import router as auth_router
     app.include_router(auth_router)
