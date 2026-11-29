@@ -549,10 +549,12 @@ The gate stays closed and every gain stays at 0 until the owner opens the gate.
   Mixxx preference is kept. No level, gain, volume, EQ or crossfader key is managed (AE).
 - **Menus.** Mixxx runs full-screen with its menu bar hidden (D-094), so Preferences and Quit
   need the keyboard: Alt shows the menu bar.
-- **Library database.** Mixxx main migrates `~/.mixxx/mixxxdb.sqlite` to a newer schema that
-  Mixxx 2.5.3 cannot read. Before going back to a Mixxx 2.5 generation, move that file (and
-  its `-wal`/`-shm` files) aside; Mixxx 2.5 then starts on a fresh database (rollback to #88,
-  2026-11-29).
+- **Library database.** Since D-110 (2026-11-29) the default boot runs Mixxx main on a fresh
+  library (`~/.mixxx/mixxxdb.sqlite`). The Mixxx 2.5 library was not migrated: it is kept,
+  unchanged, as `~/.mixxx/mixxxdb.sqlite.2.5-live-20261129`. Mixxx main uses a newer database
+  schema that Mixxx 2.5.3 cannot read. Before going back to a Mixxx 2.5 generation, with Mixxx
+  stopped, move `mixxxdb.sqlite` and its `-wal`/`-shm`/`-journal` files aside (rename, do not
+  delete), then rename the `.2.5-live-20261129` files back to `mixxxdb.sqlite`.
 - **Restarts.** Restart Mixxx with `systemctl --user restart mixxx`. After 3 starts within
   120 s the unit stays failed (crash-loop guard); find the cause before you reset it. The
   unit is bound to PipeWire: `systemctl --user restart pipewire` restarts Mixxx too, and if
