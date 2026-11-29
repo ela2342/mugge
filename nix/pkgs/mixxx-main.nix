@@ -15,6 +15,9 @@
 # client and server match.
 { mixxx, fetchFromGitHub, pipewire, kdePackages, glib }:
 
+let
+  noCheck = p: p.overrideAttrs { doCheck = false; };
+in
 mixxx.overrideAttrs (old: {
   version = "2.7.0-alpha-unstable-2026-11-28";
   src = fetchFromGitHub {
@@ -41,8 +44,14 @@ mixxx.overrideAttrs (old: {
   # without replying") failed. Mixxx's own libsecret is built without its test
   # suite (which also drops gjs, a check-only input). Scoped to Mixxx's
   # buildInputs only; everything else keeps the stock libsecret.
+  # F-554: with PipeWire 1.6.12 the runner also rebuilds the libsecret of
+  # Mixxx's qtkeychain (PR #97 CI 46289296475, the same test-collection
+  # SIGTRAP), so qtkeychain gets the same no-check libsecret (the same drv as
+  # Mixxx's own).
   buildInputs = map
-    (p: if (p.pname or "") == "libsecret" then p.overrideAttrs { doCheck = false; } else p)
+    (p: if (p.pname or "") == "libsecret" then noCheck p
+        else if (p.pname or "") == "qtkeychain" then p.override (a: { libsecret = noCheck a.libsecret; })
+        else p)
     old.buildInputs
     ++ [ pipewire kdePackages.qtshadertools glib ];
   cmakeFlags = old.cmakeFlags ++ [
