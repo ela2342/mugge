@@ -564,7 +564,7 @@ The gate stays closed and every gain stays at 0 until the owner opens the gate.
   gain and the limiters cap their level. Closing the gate before restarting Mixxx avoids
   them.
 - **F-595.** On main `b58e1368` (2026-11-29) Mixxx main hung at start (splash screen,
-  the links never finished connecting). Fixed in #94; clean on 5 warm restarts and 5
+  the links never finished connecting). Fixed in #94; clean on 5 warm test boots and 5
   Mixxx restarts (QE C2); real power-on starts not yet tested. F-595 stays open until a
   cold-boot series on the default boot has passed.
 - Safety (AE): the D-063 gate and the ±1.0 clamp do NOT protect a direct Mixxx -> USBStreamer link; such a link would bypass every gain node. With Mixxx on native PipeWire (D-080), three things prevent it: Mixxx makes no links of its own ([App] pipewire_patchbay_sync = 1, a pinned managed key, drift-tested); its node is set node.autoconnect = false by the 85-mugge-mixxx-never-driver client rule, so the PipeWire client library does not auto-link it; and WirePlumber links nothing (F-551), with the null sink, not the USBStreamer, as the default sink. GraphManager's stray-link removal only mitigates (it removes such a link, with an unmeasured delay). The JACK policy jack.self-connect-mode = ignore-external (F-318) still covers any JACK client, including the Mixxx 2.5 + pw-jack fallback. The gig-blocking item F-545 / US-175 remains open.
