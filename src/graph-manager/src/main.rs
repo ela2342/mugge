@@ -421,6 +421,7 @@ fn run_pipewire(
                     &close_reason,
                     &pending_open,
                     &limiter_gen,
+                    &last_writes,
                 );
             }
             // F-348 (e)+(f): a pending open_gate's read-back.
@@ -633,6 +634,7 @@ fn dispatch_rpc_command(
     close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
     pending_open: &std::rc::Rc<std::cell::RefCell<Option<PendingOpen>>>,
     limiter_gen: &std::rc::Rc<std::cell::RefCell<Option<open_guard::Generation>>>,
+    last_writes: &std::rc::Rc<std::cell::RefCell<Option<(u32, Vec<open_guard::Write>)>>>,
 ) {
     use rpc::{DeviceStatus, GraphEvent, LinkSnapshot, RpcResult};
 
@@ -846,7 +848,10 @@ fn dispatch_rpc_command(
                 let g = graph.borrow();
                 if let Some(convolver) = g.node_by_name(watchdog::CONVOLVER_NODE_NAME) {
                     let mut applied = 0usize;
-                    for (param_name, mult) in &gains {
+                    // D-124: never a venue gain on a silent slot.
+                    let silent = last_writes.borrow().as_ref()
+                        .map(|(_, w)| open_guard::silent_gains(w)).unwrap_or_default();
+                    for (param_name, mult) in gains.iter().filter(|(n, _)| !silent.contains(n)) {
                         let prefixed = format!("{}:Mult", param_name);
                         if reg_handle.set_node_param_mult(convolver.id, &prefixed, *mult as f32) {
                             info!("set_venue (hot): {} = {:.6}", prefixed, mult);
@@ -1261,7 +1266,13 @@ fn poll_pending_open(
     *limiter_check.borrow_mut() = Some(Ok(()));
     *limiter_gen.borrow_mut() = Some(p.plan.gen.clone());
     *last_writes.borrow_mut() = Some((p.convolver_id, p.plan.writes.clone()));
-    write_gains_and_open(reg_handle, p.convolver_id, &p.gains, gate_open, close_reason, active_venue, event_tx);
+    // D-124: a silent slot (no speaker / no power data) keeps gain 0.
+    let silent = open_guard::silent_gains(&p.plan.writes);
+    if !silent.is_empty() {
+        info!("D-124: silent (no own speaker + amp data): {}", silent.join(", "));
+    }
+    let gains: Vec<(String, f64)> = p.gains.iter().filter(|(n, _)| !silent.contains(n)).cloned().collect();
+    write_gains_and_open(reg_handle, p.convolver_id, &gains, gate_open, close_reason, active_venue, event_tx);
     let _ = p.reply.send(rpc::RpcResult::Ok);
 }
 

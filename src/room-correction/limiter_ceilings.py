@@ -151,8 +151,9 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
             findings.append(f"No speaker on {e['node']}: this output stays silent.")
         else:
             e["limit"] = "no-data"
-            findings.append(f"No power data for {e['speaker']}: this output stays silent until you "
-                            f"enter its power data or set its limiter.")
+            # UX D-123 r4 addendum ade8f7c7, verbatim.
+            findings.append(f"No power data for {e['speaker']}: this speaker stays silent until you "
+                            f"set its limiter or enter its power data.")
     for e in out.values():
         e["dbfs"] = round(_db(e["mult"]), 2)
     mains_th = min(out["combined_left_hp.wav"]["mult"], out["combined_right_hp.wav"]["mult"])
