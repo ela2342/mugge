@@ -8,6 +8,7 @@ window.__limiterOverride to show the other states.
 """
 
 import json
+import pathlib
 import re
 
 import pytest
@@ -122,6 +123,24 @@ class TestLimiterChips:
         expect(_chip(pg, "S1")).to_have_class(RED)
         expect(_chip(pg, "L")).to_have_text("L")
 
+    def test_shipped_record_shows_sub2_off(self, open_page):
+        """team-lead: on the shipped profile sub 2 has no speaker, so it is
+        silent and shows amber "S2 off"; the others are ready (grey)."""
+        rec = json.loads((pathlib.Path(__file__).resolve().parents[4]
+                          / "configs/pipewire/limiter-record.json").read_text())
+        channels = {e["node"]: {"node": e["node"], "dbfs": e["dbfs"], "limit": e["limit"],
+                                "backstop": rec["backstop"][f"clamp_{e['node']}"]}
+                    for e in rec["slots"].values()}
+        pg = open_page(li.chips({"record": "ok", "checked": True, "ok": True, "reason": None,
+                                 "failsafe": False, "channels": channels}, None))
+        expect(_chip(pg, "S2")).to_have_text("S2 off", timeout=UI_TIMEOUT_MS)
+        expect(_chip(pg, "S2")).to_have_class(AMBER)
+        expect(_chip(pg, "S2")).to_have_attribute(
+            "title", "No speaker on Sub 2: this output stays silent.")
+        for chip in ("L", "R", "S1"):
+            expect(_chip(pg, chip)).to_have_text(chip)
+            expect(_chip(pg, chip)).to_have_class(GREY)
+
     def test_no_data_off_and_user_set_amber(self, open_page):
         """D-123: amber "L off" (no power data, silent; UX ade8f7c7) and amber
         "S1 ✎" (set by the owner; UX r4: never grey, never "ready")."""
@@ -140,7 +159,7 @@ class TestLimiterChips:
         expect(_chip(pg, "S1")).to_have_class(AMBER)
         expect(_chip(pg, "S1")).to_have_attribute(
             "title", "Limiter set by you: -20.00 dBFS. Your value, not checked against this speaker.")
-        expect(_chip(pg, "S2")).to_have_text("S2")
+        expect(_chip(pg, "S2")).to_have_text("S2")   # no limit key here: ready
 
     def test_peak_click_clears(self, open_page):
         pg = open_page(section(peaks={"S2": 2}))

@@ -28,8 +28,10 @@ def states(section):
 class TestChips:
 
     def test_normal(self):
+        """The shipped record: sub 2 has no speaker, so it is silent: "S2 off"
+        (team-lead), with GM's no-speaker text."""
         out = li.chips(gm(), li.BackstopDetector())
-        assert states(out) == dict.fromkeys(li.CHIPS, "normal")
+        assert states(out) == {"L": "normal", "R": "normal", "S1": "normal", "S2": "off"}
         assert out["chips"]["L"]["words"] == "Limiter ready."
         assert out["chips"]["S2"]["words"] == "No speaker on Sub 2: this output stays silent."
 
@@ -46,7 +48,7 @@ class TestChips:
 
     def test_missing_names_the_channels(self):
         out = li.chips(gm(ok=False, reason="limiter missing: limiter_mains (not in the running convolver)"), None)
-        assert states(out) == {"L": "missing", "R": "missing", "S1": "normal", "S2": "normal"}
+        assert states(out) == {"L": "missing", "R": "missing", "S1": "normal", "S2": "off"}
         assert out["chips"]["L"]["words"] == out["chips"]["R"]["words"] == (
             "Gate not opened: the mains limiter (Left and Right) is missing, so "
             "Left and Right are not protected.")
@@ -62,7 +64,7 @@ class TestChips:
         out = li.chips(gm(ok=False, reason=(
             "these filters need a limiter update (rebuild): combined_sub1_lp.wav "
             "f_max Some(2000.0) Hz > built Some(1122.1) Hz")), None)
-        assert states(out) == {"L": "normal", "R": "normal", "S1": "mismatch", "S2": "normal"}
+        assert states(out) == {"L": "normal", "R": "normal", "S1": "mismatch", "S2": "off"}
         assert out["chips"]["S1"]["words"].endswith("doesn't match the loaded filters.")
 
     def test_mismatch_filters_all(self):

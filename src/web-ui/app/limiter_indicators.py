@@ -7,10 +7,11 @@ worst current state (most serious first):
     missing   2  the limiter is missing (red "L ✕"); GM keeps the gate closed
     mismatch  3  the limiter does not match the profile or filters (red "L ≠")
     unknown   7  grey "L ?": the limiter state can't be read
-    off       D-123: no power data, the channel is silent (amber "L off")
+    off       D-123/D-124: the channel is silent (amber "L off"): no power
+              data for its speaker, or no speaker on it (team-lead: the
+              shipped sub 2 shows "S2 off")
     user_set  D-123: the owner set this channel's limiter (amber "L ✎")
-    normal    6  grey "L" (a channel with no speaker is silent; its
-                 tooltip says so)
+    normal    6  grey "L"
 
 The old 5b fail-safe state ("Safe but quieter") is gone: since the owner's
 rule in #99 there is no fail-safe ceiling (GM always sends failsafe false).
@@ -171,7 +172,7 @@ def chips(gm_limiter: dict | None, detector: BackstopDetector | None,
             state, what = fault[0], fault[2]
         elif not known:
             state, what = "unknown", None
-        elif (channels.get(node) or {}).get("limit") == "no-data":
+        elif (channels.get(node) or {}).get("limit") in ("no-data", "no-speaker"):
             state, what = "off", None
         elif (channels.get(node) or {}).get("limit") == "user-set":
             state, what = "user_set", None
@@ -182,7 +183,7 @@ def chips(gm_limiter: dict | None, detector: BackstopDetector | None,
                                     what=what,
                                     speaker=(speakers or {}).get(chip) or name,
                                     value=_fmt_dbfs((channels.get(node) or {}).get("dbfs")))
-        if state == "normal" and known and (channels.get(node) or {}).get("limit") == "no-speaker":
+        if state == "off" and (channels.get(node) or {}).get("limit") == "no-speaker":
             words = NO_SPEAKER.format(name=name)
         if state == "missing" and fault[1] == {"L", "R"}:
             words = MAINS_MISSING
