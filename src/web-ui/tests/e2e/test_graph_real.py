@@ -339,11 +339,13 @@ class TestConvolverInternalExpansion:
             None,
         )
         if convolver_node is None:
-            pytest.skip("No pi4audio-convolver node in topology")
+            # F-614 (QE e2988620, kind D): the real stack always has the
+            # convolver and its internal topology; missing data FAILS.
+            pytest.fail("No pi4audio-convolver node in topology", pytrace=False)
 
         internal = convolver_node.get("internal")
         if internal is None:
-            pytest.skip("Convolver has no internal topology data")
+            pytest.fail("Convolver has no internal topology data", pytrace=False)
 
         # Count expected internal nodes from API
         api_internal_nodes = internal.get("nodes", [])
@@ -377,7 +379,7 @@ class TestConvolverInternalExpansion:
             None,
         )
         if convolver_node is None or "internal" not in convolver_node:
-            pytest.skip("No convolver internal topology")
+            pytest.fail("No convolver internal topology", pytrace=False)
 
         api_internal_links = convolver_node["internal"].get("links", [])
 

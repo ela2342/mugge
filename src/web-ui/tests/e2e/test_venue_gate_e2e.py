@@ -122,7 +122,8 @@ class TestVenueSelection:
                 found = True
                 break
         if not found:
-            pytest.skip("No venue options available")
+            # F-614 (QE e2988620, kind D): the stack ships venue profiles.
+            pytest.fail("No venue options available", pytrace=False)
 
         config_page.wait_for_timeout(500)
         apply_btn = config_page.locator("#venue-apply-btn")
