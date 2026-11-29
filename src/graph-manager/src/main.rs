@@ -33,6 +33,7 @@
 // Pure-logic modules — compile on all platforms.
 mod gain_integrity;
 mod limiter_guard;
+mod subproc;
 mod graph;
 mod lifecycle;
 mod link_audit;
@@ -800,7 +801,7 @@ fn dispatch_rpc_command(
                     .as_ref()
                     .map_err(|e| format!("limiter record unreadable: {}", e))
                     .and_then(|r| {
-                        run_pw_dump()
+                        run_pw_dump(PW_DUMP_TIMEOUT_OPEN_GATE)
                             .and_then(|j| limiter_guard::parse_pw_dump_params(&j))
                             .and_then(|p| limiter_guard::check(r, &p))
                             .and_then(|_| match coeffs {
@@ -994,18 +995,21 @@ fn check_pending_waiters(
 
 /// One `pw-dump` snapshot as text: the ONLY pw-dump spawn in GM. Used by the
 /// 30-s gain-integrity check and, on demand, by the limiter gate guard on
-/// open_gate (no graph-info polling, F-549 R2).
+/// open_gate (no graph-info polling, F-549 R2). F-590: bounded by `timeout`
+/// (the child is killed at the deadline), so a wedged pw-dump can never
+/// freeze the main loop; callers fail closed on the error.
 #[cfg(feature = "pipewire-backend")]
-fn run_pw_dump() -> Result<String, String> {
-    let out = std::process::Command::new("pw-dump")
-        .arg("--no-colors")
-        .output()
-        .map_err(|e| format!("pw-dump failed to execute: {}", e))?;
-    if !out.status.success() {
-        return Err(format!("pw-dump exited {}", out.status));
-    }
-    String::from_utf8(out.stdout).map_err(|_| "pw-dump output not UTF-8".to_string())
+fn run_pw_dump(timeout: std::time::Duration) -> Result<String, String> {
+    let out = subproc::output_with_timeout("pw-dump", &["--no-colors"], timeout)?;
+    String::from_utf8(out).map_err(|_| "pw-dump output not UTF-8".to_string())
 }
+
+/// F-590: the open_gate guard's read (the operator waits on it) and the
+/// 30-s gain check's read.
+#[cfg(feature = "pipewire-backend")]
+const PW_DUMP_TIMEOUT_OPEN_GATE: std::time::Duration = std::time::Duration::from_secs(2);
+#[cfg(feature = "pipewire-backend")]
+const PW_DUMP_TIMEOUT_GAIN_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Run one cycle of the gain integrity check (T-044-5).
 ///
@@ -1024,7 +1028,7 @@ fn run_gain_integrity_check(
     graph: &std::rc::Rc<std::cell::RefCell<graph::GraphState>>,
     gate_open: &std::rc::Rc<std::cell::RefCell<bool>>,
 ) {
-    let json = match run_pw_dump() {
+    let json = match run_pw_dump(PW_DUMP_TIMEOUT_GAIN_CHECK) {
         Ok(j) => j,
         Err(e) => {
             log::warn!("Gain integrity: {}", e);
@@ -1365,9 +1369,11 @@ mod tests {
         let src = include_str!("main.rs");
         let count = |needle: &str| src.matches(needle).count();
         // Each needle is split so this test's own text does not match.
-        let dump = ["Command::new(", "\"pw-dump\")"].concat();
+        let dump = ["output_with_timeout(", "\"pw-dump\""].concat();
         let meta = ["Command::new(", "\"pw-metadata\")"].concat();
         assert_eq!(count(&dump), 1, "one pw-dump spawn site (run_pw_dump)");
+        // F-590: never an unbounded pw-dump spawn.
+        assert_eq!(count(&["Command::new(", "\"pw-dump\")"].concat()), 0);
         assert_eq!(count(&meta), 1, "only set_quantum_for_mode's pw-metadata");
         assert_eq!(count(&["fn ", "update_graph_info_cache"].concat()), 0);
         assert_eq!(count(&["_graph_info", "_timer"].concat()), 0);
@@ -1376,8 +1382,8 @@ mod tests {
         let d = src.find(&dump).unwrap();
         let m = src.find(&meta).unwrap();
         assert!(d > gain_fn, "pw-dump spawn lives in run_pw_dump");
-        let callers = count(&["run_pw", "_dump()"].concat());
-        assert_eq!(callers, 3, "the definition + the gain check + the open_gate guard");
+        let callers = count(&["run_pw", "_dump(PW_DUMP_TIMEOUT_"].concat());
+        assert_eq!(callers, 2, "the gain check + the open_gate guard, each with a timeout");
         assert!(m > q_fn, "pw-metadata spawn lives in set_quantum_for_mode");
     }
 
