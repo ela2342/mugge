@@ -161,7 +161,7 @@ def test_set_limiter_on_the_active_profile_publishes_with_the_restart_prompt(pag
 def test_user_set_line_with_change(page):
     _route_active(page, S218)
     text = ("Limiter for Wideband Self-Built v1 (Left, Right) set by you: -30.00 dBFS. "
-            "Your value, not checked against this speaker.")
+            "Not checked against this speaker (no power data).")
     page.route(f"**/api/v1/speakers/profiles/{S218}/limiter-preview", lambda route: route.fulfill(
         status=200, content_type="application/json", body=json.dumps({
             "profile": S218, "slots": {}, "findings": [], "notices": [{
@@ -206,8 +206,8 @@ def test_activate_result_lists_the_no_data_speakers(page):
     _route_active(page, None)
     notices = [
         {"kind": "no_power_data", "text": NODATA_TEXT, "chips": ["L", "R"]},
-        {"kind": "user_set", "text": "Limiter for S218 (Sub 1) set by you: -20.00 dBFS. "
-                                     "Your value, not checked against this speaker.",
+        {"kind": "user_set", "text": "Limiter for S218 (Sub 1) set by you: -20.00 dBFS "
+                                     "(from speaker data: -14.87 dBFS).",
          "chips": ["S1"]}]
     page.route("**/api/v1/speakers/profiles/*/activate", lambda route: route.fulfill(
         status=200, content_type="application/json", body=json.dumps({

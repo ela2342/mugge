@@ -49,8 +49,8 @@ def test_user_set_with_data_shows_both_and_the_cap():
     n = [x for x in ln.notices(SLOTS, PROFILE, IDENTITIES) if x["kind"] == "user_set"]
     assert len(n) == 1 and n[0]["chips"] == ["S1"] and n[0]["clamped"] is True
     assert n[0]["text"] == (
-        "Limiter for S218 (Sub 1) set by you (you: -2.90 dBFS; from data: -14.87 dBFS). "
-        "Your value, not checked against this speaker. Set to the amp limit, -2.90 dBFS.")
+        "Limiter for S218 (Sub 1) set by you: -2.90 dBFS (from speaker data: -14.87 dBFS). "
+        "Set to the amp limit, -2.90 dBFS.")
     assert n[0]["field_note"] is None    # it has data: the no-data sentence is not true
 
 
@@ -60,7 +60,7 @@ def test_user_set_without_data():
                                       "amp_clip_cap_dbfs": -4.2}}
     n = ln.notices(slots, PROFILE, IDENTITIES)
     assert n[0]["text"] == ("Limiter for Wideband Self-Built v1 (Left) set by you: -25.00 dBFS. "
-                            "Your value, not checked against this speaker.")
+                            "Not checked against this speaker (no power data).")
     assert n[0]["field_note"].startswith("No power data for this speaker")
 
 
