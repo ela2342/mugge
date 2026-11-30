@@ -82,6 +82,12 @@ def _recreate_chain():
         assert _gm("watchdog_unlatch").get("ok"), "watchdog_unlatch failed"
 
 
+# The capture records from its links on: ~0.3 s (Capture.__enter__) + 1.0 s
+# of the tone with the gate open before anything changes. This window of it
+# is the same-capture positive control (QE 5a385b5b (1)).
+HEAD = slice(RATE // 4, RATE)
+
+
 def _dbfs(v: int) -> str:
     return "0" if v == 0 else f"{20 * np.log10(abs(v) / 2**31):.1f} dBFS"
 
@@ -104,16 +110,24 @@ def test_nan_reaches_the_sink_as_exactly_zero(local_demo_url, gate):
         peak = np.abs(live.astype(np.int64)).max(axis=0)
         print(f"F-626 control peaks per channel: {peak.tolist()}")
         assert peak[:2].max() > 0, f"no signal on the mains with the gate open: {peak}"
-        if gate == "closed":
-            _api_post(local_demo_url, "/api/v1/venue/gate/close")
-            time.sleep(0.5)
 
-        # NaN into all 8 inputs: exactly 0 on all 8 outputs.
+        # ONE capture (QE 5a385b5b (1)): first the tone with the gate open on
+        # this very recorder, so a dead or empty capture cannot pass; then
+        # (closed case) the gate closes; then NaN into all 8 inputs.
         with Capture("f626-cap-nan", fmt="s32") as cap:
-            time.sleep(0.5)
+            time.sleep(1.0)
+            if gate == "closed":
+                _api_post(local_demo_url, "/api/v1/venue/gate/close")
+                time.sleep(0.5)
             with Source("f626-nan", np.nan, 3.0):
                 time.sleep(1.5)
             data = cap.read(min_frames=RATE)
+        head = data[HEAD]
+        head_peak = np.abs(head.astype(np.int64)).max(axis=0)
+        print(f"F-626 gate {gate}: same-capture tone peaks before the NaN: {head_peak.tolist()}")
+        assert head_peak[:2].max() > 0, (
+            f"the NaN capture shows no tone on the mains before the NaN: {head_peak} "
+            f"(a dead capture would read 0 and pass)")
         tail = data[-RATE // 2:]                # while the NaN plays
         bad = {ch: int(np.count_nonzero(tail[:, ch])) for ch in range(CH)}
         lo = {ch: _dbfs(int(tail[:, ch].min())) for ch in range(CH)}
@@ -147,17 +161,20 @@ def test_inf_is_bounded_by_the_clamp_and_recovers(local_demo_url, gate, sign):
         assert status == 200 and body.get("ok") is True, f"Open Gate failed: {status} {body}"
         time.sleep(0.5)
         limit = clamp_max()
-        if gate == "closed":
-            _api_post(local_demo_url, "/api/v1/venue/gate/close")
-            time.sleep(0.5)
         with Capture("f626-cap-inf", fmt="s32") as cap:
-            time.sleep(0.5)
+            time.sleep(1.0)
+            if gate == "closed":
+                _api_post(local_demo_url, "/api/v1/venue/gate/close")
+                time.sleep(0.5)
             with Source("f626-inf", sign * np.inf, 2.0):
                 time.sleep(1.0)
             stop_t = time.monotonic()
             time.sleep(1.0)
             end_t = time.monotonic()
             data = cap.read(min_frames=2 * RATE)
+        head = data[HEAD]
+        assert np.abs(head.astype(np.int64)).max(axis=0)[:2].max() > 0, (
+            "the Inf capture shows no tone on the mains before the Inf (dead capture)")
         x = data.astype(np.float64) / FS
         # The capture ends ~1 s after the Inf stopped (the stop is right after end_t).
         tail_from = len(x) - int((end_t - stop_t) * RATE)
