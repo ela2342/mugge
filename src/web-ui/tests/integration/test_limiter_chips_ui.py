@@ -192,7 +192,13 @@ class TestOpenRefusalLine:
         pg.route("**/api/v1/venue/current", lambda route: route.fulfill(
             status=200, content_type="application/json",
             body=json.dumps({"venue": "test", "gate_open": False, "has_pending_gains": False})))
-        # F-609: the refusal shows in the status-bar Apply confirm.
+        # F-609: the refusal shows in the status-bar Apply confirm, which
+        # reads the venue's levels at the press.
+        pg.route("**/api/v1/venue/detail*", lambda route: route.fulfill(
+            status=200, content_type="application/json",
+            body=json.dumps({"name": "test", "description": "", "channels": [
+                {"key": "1_sat_l", "gain_node": "gain_left_hp", "gain_db": -35.0,
+                 "gain_mult": 0.0178, "delay_ms": 0.0, "coefficients": "x"}]})))
         btn = pg.locator('[data-testid="panic-button"]')
         expect(btn).to_have_text("MUTED · Apply venue levels…", timeout=UI_TIMEOUT_MS)
         code, text = li.refusal_message("limiter missing: limiter_sub1 (x)")

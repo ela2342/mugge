@@ -439,7 +439,7 @@
 
                 if (resp.status === 200 && resp.body.deployed) {
                     setDeployStatus("Filters stored as " + (resp.body.generation || "a new version") +
-                        ". Gate closed. They take effect after the audio engine restart.", "c-safe");
+                        ". Outputs muted. They take effect after the audio engine restart.", "c-safe");
                     deployedButNotReloaded = true;
 
                     // Show deployed paths
@@ -506,7 +506,7 @@
         var btn = $("fir-reload-btn");
         if (btn) btn.disabled = true;
         setReloadSpinner(true);
-        setReloadStatus("Closing the gate and restarting the audio engine...", "c-warning");
+        setReloadStatus("Muting and restarting the audio engine...", "c-warning");
 
         fetch(API_RELOAD, {
             method: "POST",
@@ -532,7 +532,7 @@
                 } else if (resp.status === 503) {
                     setReloadStatus("Restart unavailable: " + (resp.body.detail || "systemctl not found"), "c-warning");
                 } else if (resp.status === 409) {
-                    setReloadStatus("Not restarted: " + (resp.body.detail || "the gate did not close"), "c-danger");
+                    setReloadStatus("Not restarted: " + (resp.body.detail || "the outputs could not be muted"), "c-danger");
                 } else {
                     setReloadStatus("Reload failed: " + (resp.body.detail || resp.body.error || "unknown"), "c-danger");
                 }

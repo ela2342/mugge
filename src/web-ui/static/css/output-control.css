@@ -1,14 +1,21 @@
 /* F-609 (UX r1 0fa7ae34): the one output control, its confirm and the
    F-320 E re-zero notice (UX partC r2 (b)). Uses the style.css variables. */
 
-/* The muted state: grey, with the way back named on the button. */
+/* The muted state: grey, with the way back named on the button. The label
+   wraps onto two lines ("MUTED · Apply" / "venue levels…") so the status bar
+   still fits 1280 px (test_status_bar.py test_full_layout_1280). */
 .sb-panic-btn.oc-muted {
     background: var(--bg-elevated);
     border-color: var(--border);
     color: var(--text);
     text-transform: none;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
     animation: none;
+    white-space: normal;
+    max-width: 104px;
+    font-size: 9px;
+    line-height: 1.15;
+    padding: 2px 6px;
 }
 
 .sb-panic-btn.oc-muted:hover {
