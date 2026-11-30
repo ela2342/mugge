@@ -106,8 +106,9 @@ class TestFullPipelineE2E:
             assert len(ir) > 0
             assert np.all(np.isfinite(ir))
 
-    def test_time_alignment_computed(self, client):
-        """GAP-1/GAP-3: Time alignment delays are computed and stored."""
+    def test_time_alignment_not_measured(self, client):
+        """F-636: no timing reference, so the delays are "not measured":
+        none computed, none stored for a filter/delay set."""
         resp = client.post("/api/v1/measurement/start",
                            json=TWO_WAY_START_BODY)
         assert resp.status_code == 200
@@ -118,13 +119,8 @@ class TestFullPipelineE2E:
         session = mm.last_completed_session or mm.measurement_session
         assert session is not None
 
-        # With 2 channels, time alignment should produce delays for both.
-        delays = session._time_alignment_delays
-        assert len(delays) >= 1
-        # All delays should be non-negative floats.
-        for name, delay in delays.items():
-            assert isinstance(delay, float)
-            assert delay >= 0.0
+        assert session._time_alignment_delays == {}
+        assert session.delays_status == "not measured"
 
     def test_delays_yaml_saved(self, client):
         """GAP-1: delays.yml saved to output directory."""
@@ -143,8 +139,9 @@ class TestFullPipelineE2E:
 
         with open(delays_path) as f:
             data = yaml.safe_load(f)
-        assert "delays_ms" in data
-        assert "delays_samples" in data
+        # F-636: the file says "not measured" and carries no delay values.
+        assert data["status"] == "not measured", data
+        assert "delays_ms" not in data and "delays_samples" not in data, data
 
     def test_speaker_key_irs_saved(self, client):
         """GAP-6: IRs saved with speaker-key naming for filter_routes."""

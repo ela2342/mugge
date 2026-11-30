@@ -52,6 +52,14 @@ def _ensure_rc_path() -> None:
 # Profile used for filter generation when the session names none.
 _DEFAULT_PROFILE_NAME = "2way-80hz-sealed"
 
+# F-636: the speaker delays are "not measured" (the user-facing word) until
+# a timing reference exists in the same recording; never offered for a
+# filter/delay set meanwhile.
+DELAYS_NOT_MEASURED = "not measured"
+DELAYS_NOT_MEASURED_REASON = (
+    "no timing reference in the recording: the capture start varies, so "
+    "the speaker delays can't be measured yet")
+
 # F-348 (PO c06db0a8 item 2): a session run is measure only. It stops after
 # filter generation into the output dir; deploy and verify are skipped with
 # this message. There is no opt-in; re-enabling is US-174d's deploy gate.
@@ -420,6 +428,8 @@ class MeasurementSession:
         self._impulse_responses: Dict[str, np.ndarray] = {}
         # Time alignment delays computed from impulse responses (seconds).
         self._time_alignment_delays: Dict[str, float] = {}
+        # F-636: "not measured" until a timing reference exists.
+        self.delays_status: str = DELAYS_NOT_MEASURED
 
         self._broadcast_queue: asyncio.Queue = asyncio.Queue(maxsize=256)
         self._watchdog = MeasurementWatchdog(
@@ -1062,39 +1072,24 @@ class MeasurementSession:
             mn._sd_override = None
         log.info("Sweep phase complete: %d sweeps", count)
 
-        # GAP-1 fix: compute time alignment delays from deconvolved IRs.
-        # Uses one representative IR per channel (position 0) — same approach
-        # as runner.py stage 3.
+        # F-636 (AE 3b69ca69 (2), team-lead): the speaker delays are NOT
+        # MEASURED. The capture start jitters by ~1 s per recording and the
+        # IR is windowed around its own direct sound, so neither an absolute
+        # arrival nor the difference between two separately recorded
+        # channels is a delay. Until a timing reference exists in the same
+        # recording, no delay is computed, stored or offered for a
+        # filter/delay set; delays.yml says so.
+        self._time_alignment_delays = {}
+        self.delays_status = DELAYS_NOT_MEASURED
         if self._impulse_responses:
-            _ensure_rc_path()
-            from room_correction import time_align
-            repr_irs: Dict[str, np.ndarray] = {}
-            for ch in self._config.channels:
-                ir_key = f"ch{ch.index}_pos0"
-                if ir_key in self._impulse_responses:
-                    repr_irs[ch.name] = self._impulse_responses[ir_key]
-            if repr_irs:
-                self._time_alignment_delays = time_align.compute_delays(
-                    repr_irs, sr=self._config.sample_rate)
-                delay_samples = time_align.delays_to_samples(
-                    self._time_alignment_delays, sr=self._config.sample_rate)
-                for name, delay_s in self._time_alignment_delays.items():
-                    log.info("Time align %s: %.2fms (%d samples)",
-                             name, delay_s * 1000, delay_samples[name])
-                # Save delays to output dir for deployment.
-                import yaml as _yaml
-                delays_path = os.path.join(self.run_dir, "delays.yml")
-                with open(delays_path, "w") as f:
-                    _yaml.dump({
-                        "delays_ms": {
-                            k: float(round(v * 1000, 3))
-                            for k, v in self._time_alignment_delays.items()
-                        },
-                        "delays_samples": {
-                            k: int(v) for k, v in delay_samples.items()
-                        },
-                    }, f, default_flow_style=False)
-                log.info("Saved time alignment to %s", delays_path)
+            import yaml as _yaml
+            delays_path = os.path.join(self.run_dir, "delays.yml")
+            with open(delays_path, "w") as f:
+                _yaml.dump({"status": DELAYS_NOT_MEASURED,
+                            "reason": DELAYS_NOT_MEASURED_REASON},
+                           f, default_flow_style=False)
+            log.info("Time alignment: %s (%s); wrote %s",
+                     DELAYS_NOT_MEASURED, DELAYS_NOT_MEASURED_REASON, delays_path)
 
     # -- Spatial averaging ---------------------------------------------------
 

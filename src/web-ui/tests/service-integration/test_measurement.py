@@ -27,6 +27,9 @@ import pytest
 IR_PEAK_FLOOR_DBFS = -120.0
 IR_SNR_MIN_DB = 40.0        # AE: peak >= 40 dB above the tail RMS
 IR_TAIL_FRACTION = 0.25     # AE: the tail = the last 25 % of the IR
+# F-636: the session's IR window starts this long before the direct sound
+# (room_correction.deconvolution.PRE_PEAK_MS).
+IR_PRE_PEAK_MS = 5.0
 # An empty filter: its PASSBAND gain (max |H(f)|) below this. Not the peak
 # sample: an 80 Hz low-pass FIR at unity gain peaks at about 2*fc/fs
 # (-49.5 dB), so a sample floor flagged correct sub filters (the session's
@@ -338,6 +341,17 @@ class TestLocalDemoPostHocValidation:
             f"is only {snr_db:.1f} dB above the RMS of its last "
             f"{IR_TAIL_FRACTION:.0%} (need >= {IR_SNR_MIN_DB} dB): no real capture")
 
+        # F-636 regression (QE dd16f10c): the direct sound is INSIDE the IR
+        # window with margin: the session windows from IR_PRE_PEAK_MS before
+        # it, so it sits there (or sooner), far from the window's end.
+        margin = int(round(IR_PRE_PEAK_MS * 1e-3 * sr))
+        assert peak_idx <= margin, (
+            f"IR {path}: direct sound at {peak_idx / sr * 1000:.1f} ms, not at the "
+            f"{IR_PRE_PEAK_MS} ms window margin (F-636: the window missed it?)")
+        assert len(data) - peak_idx >= sr // 2, (
+            f"IR {path}: direct sound {peak_idx} samples into a {len(data)}-sample "
+            f"window: too close to the end")
+
         energy_ratio = peak_energy / total_energy
         assert energy_ratio < 0.95, (
             f"IR looks like a dirac ({energy_ratio:.4f} energy in one sample) "
@@ -421,6 +435,12 @@ class TestLocalDemoPostHocValidation:
         delays_path = os.path.join(meas_dir, "delays.yml")
         assert os.path.isfile(delays_path), (
             f"delays.yml not found at {delays_path}")
+        import yaml
+        with open(delays_path) as f:
+            data = yaml.safe_load(f)
+        # F-636: no timing reference yet: "not measured", no delay values.
+        assert data.get("status") == "not measured", data
+        assert "delays_ms" not in data, data
 
     def test_session_status_has_results(self, local_demo_url,
                                         completed_session):
