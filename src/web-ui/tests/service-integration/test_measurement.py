@@ -363,11 +363,16 @@ class TestLocalDemoPostHocValidation:
                 f"D-009 violation in {fname}: peak {peak_db:.2f} dB > 0 dB")
 
     def test_pw_convolver_config_generated(self, meas_lookup):
-        """PW filter-chain convolver config was generated."""
+        """PW filter-chain convolver config was generated.
+
+        F-348 (676b5c4c): the session writes it as a REFERENCE conf
+        (filter_routes.REFERENCE_CONF_NAME, "....conf.reference"); the one
+        shipped conf loads the coefficient store, so no live conf is written.
+        """
         meas_dir, why = meas_lookup
         assert meas_dir, f"No run dir from the API ({why})"
         conf_path = os.path.join(meas_dir,
-                                 "30-filter-chain-convolver.conf")
+                                 "30-filter-chain-convolver.conf.reference")
         assert os.path.isfile(conf_path), (
             f"PW convolver config not found at {conf_path}")
 

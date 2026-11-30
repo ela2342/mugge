@@ -16,6 +16,8 @@ import urllib.request
 import pytest
 from playwright.sync_api import expect
 
+from fixtures.backend import SILENT_AFTER_OPEN_GAIN_NODES
+
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 VENUE_NAME = "local-demo"
@@ -230,6 +232,11 @@ class TestGateOpenShowsVenueGains:
                     for ch in detail["channels"]}
         assert expected and all(v != "-INF dB" for v in expected.values()), (
             f"local-demo venue has no finite gains: {expected}")
+        # D-124: a slot without its own speaker + amp data stays silent after
+        # Open Gate (gain 0), whatever the venue says.
+        for node in SILENT_AFTER_OPEN_GAIN_NODES:
+            assert node in expected, (node, expected)
+            expected[node] = "-INF dB"
 
         config_page.wait_for_function(
             "(v) => !!document.querySelector("
