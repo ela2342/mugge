@@ -377,6 +377,24 @@
         onHide: function () {}
     });
 
+    // The gains go live AFTER the open_gate reply: GM writes the limiters,
+    // reads them back, then ramps the venue gains (F-348 (e)+(f)), and only
+    // then reports the gate open. So the read on "pi-audio-gains-changed"
+    // can see mid-ramp values; re-read once more when the server's gate
+    // state turns to "open" (CI 46395192296, test_venue_gate_e2e).
+    var lastGateState = null;
+    PiAudio.registerGlobalConsumer("config-gate-reread", {
+        onSystem: function (data) {
+            var gate = data && data.gate;
+            var st = gate && gate.state;
+            if (!st) return;
+            if (st === "open" && lastGateState !== null && lastGateState !== "open") {
+                fetchConfig();
+            }
+            lastGateState = st;
+        }
+    });
+
     PiAudio.registerGlobalConsumer("config-quantum", {
         onSystem: function (data) {
             var pw = data && data.pipewire;
