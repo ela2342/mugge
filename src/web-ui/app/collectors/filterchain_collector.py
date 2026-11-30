@@ -398,6 +398,7 @@ class FilterChainCollector:
             try:
                 if not await self._ensure_connected():
                     continue
+                _t0 = time.monotonic()   # SCRATCH F-580
 
                 # Query link topology.
                 links_resp = await self._send_command({"cmd": "get_links"})
@@ -406,9 +407,14 @@ class FilterChainCollector:
 
                 # Query full state (mode, nodes, devices).
                 state_resp = await self._send_command({"cmd": "get_state"})
+                _t_state = time.monotonic() - _t0   # SCRATCH F-580
                 if state_resp and state_resp.get("ok"):
                     self._state = state_resp
                     self._state_time = time.monotonic()
+                    _k = (state_resp.get("gate_open"), state_resp.get("gate_state"))
+                    if _k != getattr(self, "_diag_last", None):
+                        self._diag_last = _k
+                        log.warning("F580DIAG poll state gate_open=%s gate_state=%s", *_k)
 
                 # Query safety status (F-072: watchdog + gain integrity).
                 wd_resp = await self._send_command(
@@ -421,6 +427,9 @@ class FilterChainCollector:
                 if gi_resp and gi_resp.get("ok"):
                     self._gain_integrity = gi_resp
 
+                _dt = time.monotonic() - _t0   # SCRATCH F-580
+                if _dt > 1.0:
+                    log.warning("F580DIAG slow poll cycle %.2fs (to get_state %.2fs)", _dt, _t_state)
                 await asyncio.sleep(0.5)
             except asyncio.CancelledError:
                 raise

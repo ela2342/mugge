@@ -135,8 +135,11 @@ def _gate_section(cdsp_col) -> dict:
     if latched or in_progress:
         state = "unknown"  # never MUTED before a verified mute (Arch R3, D5)
     gm_state = cdsp_col.get_gm_state() if cdsp_col else None
+    _st = getattr(cdsp_col, "_state_time", None) if cdsp_col else None   # SCRATCH F-580
+    _age = None if _st is None else round(time.monotonic() - _st, 3)
     if gm_state:
         return {
+            "diag_state_age_s": _age, "diag_gm_gate_open": gm_state.get("gate_open"),
             "gate_open": state == "open",
             "venue": gm_state.get("persisted_venue"),
             "venue_loaded": gm_state.get("venue_loaded", False),

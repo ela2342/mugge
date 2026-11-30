@@ -234,6 +234,7 @@ async def _sweep() -> MuteResult:
         return MuteResult(False, MUTE_UNVERIFIED,
                           detail=f"sweep: {type(exc).__name__}: {exc}")
     _mute_unverified = not result.ok
+    log.warning("F580DIAG sweep end ok=%s", result.ok)   # SCRATCH F-580
     if result.ok:
         log.info("Muted: gate closed, %d gains at 0", len(result.zeroed))
     else:

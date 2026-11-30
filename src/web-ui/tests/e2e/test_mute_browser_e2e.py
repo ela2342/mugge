@@ -23,6 +23,7 @@ import os
 import re
 import socket
 import tempfile
+import time
 import urllib.request
 
 import pytest
@@ -111,6 +112,46 @@ DIAG_JS = """() => {
 }"""
 
 
+# SCRATCH F-580: a timeline of every /ws/system gate frame, the panic
+# button's text and the clicks (wall-clock ms, to line up with the stack log).
+GATE_LOG_JS = """
+(() => {
+    window.__f580 = [];
+    const push = (e) => { e.t = new Date().toISOString(); window.__f580.push(e);
+                          if (window.__f580.length > 400) window.__f580.shift(); };
+    const desc = Object.getOwnPropertyDescriptor(WebSocket.prototype, "onmessage");
+    Object.defineProperty(WebSocket.prototype, "onmessage", {
+        configurable: true,
+        get() { return desc.get.call(this); },
+        set(fn) {
+            if (!fn || !this.url.includes("/ws/system")) { desc.set.call(this, fn); return; }
+            desc.set.call(this, function (ev) {
+                try {
+                    const d = JSON.parse(ev.data);
+                    const g = d.gate || {};
+                    push({k: "frame", state: g.state, mip: g.mute_in_progress, mu: g.mute_unverified,
+                          age: g.diag_state_age_s, gm_open: g.diag_gm_gate_open, stale: !!d.stale});
+                } catch (e) {}
+                return fn.call(this, ev);
+            });
+        }
+    });
+    document.addEventListener("DOMContentLoaded", () => {
+        const btn = document.querySelector('[data-testid="panic-button"]');
+        if (!btn) return;
+        let last = btn.textContent;
+        push({k: "btn", text: last});
+        new MutationObserver(() => { if (btn.textContent !== last) { last = btn.textContent;
+            push({k: "btn", text: last}); } }).observe(btn, {childList: true, characterData: true, subtree: true});
+        btn.addEventListener("click", () => push({k: "click", text: btn.textContent}), true);
+    });
+    const ov = () => document.getElementById("reconnect-overlay");
+    setInterval(() => { const o = ov(); if (o && o.className !== window.__f580ov) {
+        window.__f580ov = o.className; push({k: "overlay", cls: o.className}); } }, 100);
+})();
+"""
+
+
 def _write_diagnostics(request, page, context, requests_seen) -> None:
     name = re.sub(r"[^A-Za-z0-9_.-]", "_", request.node.nodeid)
     os.makedirs(DIAG_DIR, exist_ok=True)
@@ -121,6 +162,10 @@ def _write_diagnostics(request, page, context, requests_seen) -> None:
     except Exception as exc:
         facts["page_error"] = repr(exc)
     facts["requests"] = list(requests_seen)
+    try:   # SCRATCH F-580
+        facts["timeline"] = page.evaluate("() => window.__f580 || []")
+    except Exception as exc:
+        facts["timeline"] = repr(exc)
     for what, fn in (("screenshot", lambda: page.screenshot(path=base + ".png", full_page=True)),
                      ("trace", lambda: context.tracing.stop(path=base + "-trace.zip"))):
         try:
@@ -139,15 +184,18 @@ def demo_page(browser, local_demo_url, request):
     """Fresh browser page navigated to the local-demo server."""
     context = browser.new_context()
     context.tracing.start(screenshots=True, snapshots=True)
+    context.add_init_script(script=GATE_LOG_JS)   # SCRATCH F-580
     pg = context.new_page()
     # Every API request of the test (F-580: which frames sent what).
     requests_seen: list[str] = []
-    pg.on("request", lambda r: requests_seen.append(f"{r.method} {r.url}")
+    pg.on("request", lambda r: requests_seen.append(
+        f"{time.strftime('%H:%M:%S')}.{int(time.time() * 1000) % 1000:03d} {r.method} {r.url}")
           if "/api/" in r.url else None)
     pg.goto(local_demo_url)
     yield pg
     rep = getattr(request.node, "rep_call", None)
-    if rep is not None and rep.failed:
+    # SCRATCH F-580: the mute test prints its timeline on a pass too.
+    if rep is not None and (rep.failed or "TestMuteClosesGate" in request.node.nodeid):
         _write_diagnostics(request, pg, context, requests_seen)
     else:
         try:
