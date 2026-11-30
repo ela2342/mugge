@@ -133,33 +133,21 @@ class TestVenueSelection:
 
 
 class TestGateControls:
-    """Verify gate open/close controls work through the browser."""
+    """The output state through the browser (F-609: the Config tab shows a
+    read-only Output line; the control is the status-bar button)."""
 
     def test_gate_starts_closed(self, config_page):
-        """Gate indicator shows CLOSED on initial load."""
+        """The Output line shows MUTED on initial load."""
         _wait_for_ws_data(config_page)
-        indicator = config_page.locator("#gate-indicator")
-        expect(indicator).to_be_attached()
-        text = indicator.text_content().strip().upper()
-        assert "CLOSED" in text, (
-            f"Expected gate indicator to show CLOSED, got '{text}'")
-
-    def test_gate_open_requires_venue(self, config_page):
-        """OPEN GATE button is disabled when no venue is loaded."""
-        _wait_for_ws_data(config_page)
-        open_btn = config_page.locator("#gate-open-btn")
-        expect(open_btn).to_be_attached()
-        # Without a loaded venue, the button should be disabled
-        is_disabled = open_btn.is_disabled()
-        # This may or may not be disabled depending on stack state
-        # Just verify the button exists and is interactive
-        assert open_btn.is_visible()
+        line = config_page.locator("#cfg-output-line")
+        expect(line).to_contain_text("MUTED", timeout=GATE_TIMEOUT_MS)
+        assert line.text_content().startswith("MUTED"), line.text_content()
 
     def test_gate_open_close_via_api_reflected_in_browser(
             self, config_page, local_demo_url):
         """Gate state changes via API are reflected in the browser UI.
 
-        A REAL check (no skip): the Config tab's indicator follows the gate
+        A REAL check (no skip): the Config tab's Output line follows the gate
         state on /ws/system, so a change made elsewhere (here: the API) shows
         within seconds (the QE #93 C1 item; it skipped before because
         venue.js only reacted to gate events that never arrive)."""
@@ -178,8 +166,8 @@ class TestGateControls:
         try:
             config_page.wait_for_function(
                 """() => {
-                    const el = document.getElementById('gate-indicator');
-                    return el && el.textContent.trim().toUpperCase().includes('OPEN');
+                    const el = document.getElementById('cfg-output-line');
+                    return el && el.textContent.startsWith('PLAYING');
                 }""",
                 timeout=10_000,
             )
@@ -190,7 +178,7 @@ class TestGateControls:
                 _api_post(local_demo_url, "/api/v1/venue/gate/close")
             except Exception:
                 pass
-            pytest.fail("the Config tab's gate indicator did not show OPEN "
+            pytest.fail("the Config tab's Output line did not show PLAYING "
                         "within 10 s of an API-made Open Gate")
 
         # Close gate via API
@@ -202,13 +190,13 @@ class TestGateControls:
         try:
             config_page.wait_for_function(
                 """() => {
-                    const el = document.getElementById('gate-indicator');
-                    return el && el.textContent.trim().toUpperCase().includes('CLOSED');
+                    const el = document.getElementById('cfg-output-line');
+                    return el && el.textContent.startsWith('MUTED');
                 }""",
                 timeout=10_000,
             )
         except Exception:
-            pytest.fail("the Config tab's gate indicator did not show CLOSED "
+            pytest.fail("the Config tab's Output line did not show MUTED "
                         "within 10 s of an API-made Close Gate")
 
 
@@ -229,12 +217,13 @@ def _mult_to_db_text(mult):
 
 
 class TestGateOpenShowsVenueGains:
-    """F-566 QE (b): after Open Gate on local-demo, the Config tab's gain
-    readouts equal the venue's values (never a stale -INF)."""
+    """F-566 QE (b): after applying the venue levels on local-demo (F-609:
+    the status-bar "MUTED · Apply venue levels…" + its confirm), the Config
+    tab's gain readouts equal the venue's values (never a stale -INF)."""
 
     def test_open_gate_displays_venue_gains(self, config_page, local_demo_url):
         # Start from a closed gate whatever an earlier test left behind; the
-        # venue select then reports gate_open false and enables Open Gate.
+        # venue select then reports gate_open false.
         _api_post(local_demo_url, "/api/v1/venue/gate/close")
         _wait_for_ws_data(config_page)
         detail = _api_get(local_demo_url,
@@ -255,14 +244,23 @@ class TestGateOpenShowsVenueGains:
             arg=VENUE_NAME, timeout=WS_DATA_TIMEOUT_MS)
         config_page.locator("#venue-select").select_option(VENUE_NAME)
         config_page.locator("#venue-apply-btn").click()
-        open_btn = config_page.locator("#gate-open-btn")
-        expect(open_btn).to_be_enabled(timeout=GATE_TIMEOUT_MS)
-
-        config_page.once("dialog", lambda d: d.accept())
-        open_btn.click()
+        expect(config_page.locator("#venue-status")).to_contain_text(
+            "loaded", timeout=GATE_TIMEOUT_MS)
+        btn = config_page.locator('[data-testid="panic-button"]')
+        expect(btn).to_have_text("MUTED · Apply venue levels…",
+                                 timeout=GATE_TIMEOUT_MS)
+        btn.click()
+        dialog = config_page.locator('[data-testid="apply-levels-dialog"]')
+        expect(dialog).to_contain_text("Venue: " + VENUE_NAME,
+                                       timeout=GATE_TIMEOUT_MS)
+        confirm = config_page.locator('[data-testid="apply-levels-confirm"]')
+        expect(confirm).to_be_enabled(timeout=GATE_TIMEOUT_MS)
+        confirm.click()
         try:
-            expect(config_page.locator("#gate-indicator")).to_have_text(
-                re.compile(r"OPEN", re.I), timeout=GATE_TIMEOUT_MS)
+            expect(dialog).to_have_count(0, timeout=GATE_TIMEOUT_MS)
+            expect(btn).to_have_text("MUTE", timeout=GATE_TIMEOUT_MS)
+            expect(config_page.locator("#cfg-output-line")).to_contain_text(
+                "PLAYING", timeout=GATE_TIMEOUT_MS)
             config_page.wait_for_function(
                 """(exp) => Object.entries(exp).every(([n, t]) => {
                     const el = document.getElementById('cfg-gain-value-' + n);

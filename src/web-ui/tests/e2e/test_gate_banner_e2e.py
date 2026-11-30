@@ -128,8 +128,8 @@ class TestGateBannerWhenClosed:
         banner_text = demo_page_gate_closed.locator(".gate-banner-text")
         if banner_text.count() > 0:
             text = banner_text.text_content().upper()
-            assert "GATE" in text or "CLOSED" in text, (
-                f"Expected gate/closed in banner text, got '{text}'")
+            assert text.startswith("MUTED"), (  # F-609
+                f"Expected MUTED in banner text, got '{text}'")
 
     @pytest.mark.parametrize("tab", ["system", "graph", "config", "measure"])
     def test_gate_banner_visible_on_all_tabs(

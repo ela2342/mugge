@@ -24,9 +24,11 @@ pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 WS_DATA_TIMEOUT_MS = 15_000
 
-PANIC_TITLE_MUTE = "Mute all outputs now (closes the audio gate)"
-PANIC_TITLE_MUTED = ("All outputs muted: the audio gate is closed. To play "
-                     "again, use OPEN GATE in the Audio Gate section.")
+# F-609 (UX r1 0fa7ae34): the one output control.
+LABEL_MUTED = "MUTED · Apply venue levels…"
+PANIC_TITLE_MUTE = "Mute all outputs now"
+PANIC_TITLE_MUTED = ("All outputs are muted. Press to apply the venue levels "
+                     "(asks first).")
 
 
 # ---------------------------------------------------------------------------
@@ -167,10 +169,11 @@ class TestPanicButton:
         expect(btn).to_be_visible()
 
     def test_panic_button_has_text(self, demo_page):
-        """Panic button shows 'MUTED': GM starts with the gate closed (F-439)."""
+        """The button reads MUTED · Apply venue levels…: GM starts with the
+        gate closed (F-439, F-609)."""
         _wait_for_ws_data(demo_page)
         btn = demo_page.locator('[data-testid="panic-button"]')
-        expect(btn).to_have_text("MUTED")
+        expect(btn).to_have_text(LABEL_MUTED)
         expect(btn).to_have_attribute("title", PANIC_TITLE_MUTED)
 
     def test_panic_button_gate_open_reads_mute(self, virtual_gate_open, demo_page):

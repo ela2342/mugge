@@ -97,6 +97,12 @@ pub struct StateResponse {
     /// gain was above 0 while muted; set back to 0 (Left)"; cleared when
     /// the gate opens. null when there is none.
     pub close_reason: Option<String>,
+    /// F-609 (Arch OK): the machine-readable form of close_reason. code
+    /// "rezero" for a c2 re-zero; channels = the labels set back to 0;
+    /// at_ms = when (Unix ms), new per event. null / [] when there is none.
+    pub close_reason_code: Option<String>,
+    pub close_reason_channels: Vec<String>,
+    pub close_reason_at_ms: Option<u64>,
     pub venue_loaded: bool,
     pub persisted_venue: Option<String>,
     pub quantum: u32,
@@ -165,6 +171,12 @@ pub struct StateSnapshot {
     /// gain was above 0 while muted; set back to 0 (Left)"; cleared when
     /// the gate opens. null when there is none.
     pub close_reason: Option<String>,
+    /// F-609 (Arch OK): the machine-readable form of close_reason. code
+    /// "rezero" for a c2 re-zero; channels = the labels set back to 0;
+    /// at_ms = when (Unix ms), new per event. null / [] when there is none.
+    pub close_reason_code: Option<String>,
+    pub close_reason_channels: Vec<String>,
+    pub close_reason_at_ms: Option<u64>,
     pub venue_loaded: bool,
     pub persisted_venue: Option<String>,
     pub quantum: u32,
@@ -189,6 +201,9 @@ impl StateSnapshot {
             gate_open: false,
             gate_state: "unknown".to_string(),
             close_reason: None,
+            close_reason_code: None,
+            close_reason_channels: Vec::new(),
+            close_reason_at_ms: None,
             venue_loaded: false,
             persisted_venue: None,
             quantum: 0,
@@ -691,6 +706,9 @@ fn handle_get_state(
             gate_open: snap.gate_open,
             gate_state: snap.gate_state,
             close_reason: snap.close_reason,
+            close_reason_code: snap.close_reason_code,
+            close_reason_channels: snap.close_reason_channels,
+            close_reason_at_ms: snap.close_reason_at_ms,
             venue_loaded: snap.venue_loaded,
             persisted_venue: snap.persisted_venue,
             quantum: snap.quantum,
@@ -714,6 +732,9 @@ fn handle_get_state(
                 gate_open: snap.gate_open,
                 gate_state: snap.gate_state,
                 close_reason: snap.close_reason,
+                close_reason_code: snap.close_reason_code,
+                close_reason_channels: snap.close_reason_channels,
+                close_reason_at_ms: snap.close_reason_at_ms,
                 venue_loaded: snap.venue_loaded,
                 persisted_venue: snap.persisted_venue,
                 quantum: snap.quantum,
@@ -740,6 +761,9 @@ fn handle_get_state(
                 gate_open: snap.gate_open,
                 gate_state: snap.gate_state,
                 close_reason: snap.close_reason,
+                close_reason_code: snap.close_reason_code,
+                close_reason_channels: snap.close_reason_channels,
+                close_reason_at_ms: snap.close_reason_at_ms,
                 venue_loaded: snap.venue_loaded,
                 persisted_venue: snap.persisted_venue,
                 quantum: snap.quantum,
@@ -2765,6 +2789,24 @@ mod tests {
         assert_eq!(v["gate_state"], "open");
         assert_eq!(v["has_pending_gains"], true);
         assert_eq!(v["venue"], "test-venue");
+    }
+
+    #[test]
+    fn f609_state_snapshot_close_reason_fields_serialize() {
+        let mut snap = StateSnapshot::empty();
+        let v = serde_json::to_value(&snap).unwrap();
+        assert_eq!(v["close_reason_code"], Value::Null);
+        assert_eq!(v["close_reason_channels"], serde_json::json!([]));
+        assert_eq!(v["close_reason_at_ms"], Value::Null);
+        snap.close_reason = Some("a gain was above 0 while muted; set back to 0 (Left)".into());
+        snap.close_reason_code = Some("rezero".into());
+        snap.close_reason_channels = vec!["Left".into()];
+        snap.close_reason_at_ms = Some(1234);
+        let v = serde_json::to_value(&snap).unwrap();
+        assert_eq!(v["close_reason"], "a gain was above 0 while muted; set back to 0 (Left)");
+        assert_eq!(v["close_reason_code"], "rezero");
+        assert_eq!(v["close_reason_channels"], serde_json::json!(["Left"]));
+        assert_eq!(v["close_reason_at_ms"], 1234);
     }
 
     #[test]

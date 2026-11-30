@@ -6,8 +6,8 @@ every 1 s):
     - O1: shows the "Connection lost" overlay; the F-134 force-close and
       reconnect stay at 10 s, so the socket is not closed at 3 s;
     - O3: sends one synthetic gate "unknown" to the gate consumers, so the
-      gate banner, the status-bar MUTE and the Config indicator show their
-      existing UNKNOWN states (MUTE then runs the real mute).
+      gate banner, the status-bar MUTE and the Config Output line (F-609)
+      show their existing UNKNOWN states (MUTE then runs the real mute).
 The first fresh frame restores all of them.
 
 The socket stays open while its frames are dropped by an init script
@@ -23,7 +23,8 @@ pytestmark = pytest.mark.browser
 
 UI_TIMEOUT_MS = 5_000
 
-BANNER_CLOSED = "AUDIO GATE CLOSED — No audio output"
+BANNER_CLOSED = "MUTED — no audio output"  # F-609
+LABEL_MUTED = "MUTED · Apply venue levels…"
 BANNER_UNKNOWN = ("AUDIO STATE UNKNOWN: outputs may be live. Press MUTE. If "
                   "that fails, turn the amps and IEM/headphone feeds off.")
 
@@ -91,15 +92,15 @@ def pg(browser, mock_server):
 def _displays(page):
     return (page.locator("#gate-banner .gate-banner-text"),
             page.locator('[data-testid="panic-button"]'),
-            page.locator("#gate-indicator"),
+            page.locator("#cfg-output-line"),
             page.locator("#reconnect-overlay"))
 
 
 def _expect_closed(page):
     banner, panic, ind, overlay = _displays(page)
     expect(banner).to_have_text(BANNER_CLOSED, timeout=UI_TIMEOUT_MS)
-    expect(panic).to_have_text("MUTED", timeout=UI_TIMEOUT_MS)
-    expect(ind).to_have_text("CLOSED", timeout=UI_TIMEOUT_MS)
+    expect(panic).to_have_text(LABEL_MUTED, timeout=UI_TIMEOUT_MS)
+    expect(ind).to_contain_text("MUTED", timeout=UI_TIMEOUT_MS)
     expect(overlay).not_to_have_class(_VISIBLE_RE, timeout=UI_TIMEOUT_MS)
 
 
@@ -129,8 +130,8 @@ class TestSilentSystemSocket:
             f"overlay {lost_after} ms after the last frame, not 3-4 s")
         expect(banner).to_have_text(BANNER_UNKNOWN, timeout=500)
         expect(panic).to_have_text("MUTE", timeout=500)
-        expect(panic).not_to_have_class(re.compile(r"\bmuted\b"))
-        expect(ind).to_have_text("UNKNOWN", timeout=500)
+        expect(panic).not_to_have_class(re.compile(r"\boc-muted\b"))
+        expect(ind).to_contain_text("UNKNOWN", timeout=500)
         expect(ind).to_have_class(re.compile(r"\bc-danger\b"))
 
         _pause(pg, False)

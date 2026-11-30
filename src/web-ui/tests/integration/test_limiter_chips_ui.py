@@ -116,7 +116,7 @@ class TestLimiterChips:
             expect(_chip(pg, chip)).to_have_class(RED)
         expect(_chip(pg, "S1")).to_have_text("S1")
         expect(_chip(pg, "R")).to_have_attribute(
-            "title", "Gate not opened: the mains limiter (Left and Right) is missing, "
+            "title", "Not applied: the mains limiter (Left and Right) is missing, "
                      "so Left and Right are not protected.")
         _set(pg, section(ok=False, reason="limiter mismatch: limiter_sub1 th 1 vs record 0.18"))
         expect(_chip(pg, "S1")).to_have_text("S1 ≠", timeout=UI_TIMEOUT_MS)
@@ -192,18 +192,27 @@ class TestOpenRefusalLine:
         pg.route("**/api/v1/venue/current", lambda route: route.fulfill(
             status=200, content_type="application/json",
             body=json.dumps({"venue": "test", "gate_open": False, "has_pending_gains": False})))
-        pg.on("dialog", lambda d: d.accept())
-        pg.locator('.nav-tab[data-view="config"]').click()
-        expect(pg.locator("#gate-open-btn")).to_be_enabled(timeout=UI_TIMEOUT_MS)
+        # F-609: the refusal shows in the status-bar Apply confirm, which
+        # reads the venue's levels at the press.
+        pg.route("**/api/v1/venue/detail*", lambda route: route.fulfill(
+            status=200, content_type="application/json",
+            body=json.dumps({"name": "test", "description": "", "channels": [
+                {"key": "1_sat_l", "gain_node": "gain_left_hp", "gain_db": -35.0,
+                 "gain_mult": 0.0178, "delay_ms": 0.0, "coefficients": "x"}]})))
+        btn = pg.locator('[data-testid="panic-button"]')
+        expect(btn).to_have_text("MUTED · Apply venue levels…", timeout=UI_TIMEOUT_MS)
         code, text = li.refusal_message("limiter missing: limiter_sub1 (x)")
         pg.route("**/api/v1/venue/gate/open", lambda route: route.fulfill(
             status=409, content_type="application/json",
             body=json.dumps({"ok": False, "error": code, "detail": text})))
-        pg.locator("#gate-open-btn").click()
-        status = pg.locator("#gate-status")
+        btn.click()
+        apply = pg.locator('[data-testid="apply-levels-confirm"]')
+        expect(apply).to_be_enabled(timeout=UI_TIMEOUT_MS)
+        apply.click()
+        status = pg.locator('[data-testid="apply-levels-refusal"]')
         expect(status).to_have_text(
-            "Gate not opened: the Sub 1 limiter is missing, so Sub 1 is not protected.",
+            "Not applied: the Sub 1 limiter is missing, so Sub 1 is not protected.",
             timeout=UI_TIMEOUT_MS)
         expect(status).to_have_class(RED)
-        expect(pg.locator("#gate-open-btn")).to_be_enabled()
+        expect(apply).to_be_hidden()
 

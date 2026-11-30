@@ -50,7 +50,7 @@ class TestChips:
         out = li.chips(gm(ok=False, reason="limiter missing: limiter_mains (not in the running convolver)"), None)
         assert states(out) == {"L": "missing", "R": "missing", "S1": "normal", "S2": "off"}
         assert out["chips"]["L"]["words"] == out["chips"]["R"]["words"] == (
-            "Gate not opened: the mains limiter (Left and Right) is missing, so "
+            "Not applied: the mains limiter (Left and Right) is missing, so "
             "Left and Right are not protected.")
 
     def test_mismatch_profile(self):
@@ -58,7 +58,7 @@ class TestChips:
         assert states(out)["S2"] == "mismatch"
         assert states(out)["S1"] == "normal"
         assert out["chips"]["S2"]["words"] == (
-            "Gate not opened: the Sub 2 limiter setting doesn't match the speaker profile.")
+            "Not applied: the Sub 2 limiter setting doesn't match the speaker profile.")
 
     def test_mismatch_filters_named_slot(self):
         out = li.chips(gm(ok=False, reason=(
@@ -154,13 +154,13 @@ class TestRefusalMessage:
     def test_missing_mains(self):
         assert li.refusal_message("limiter missing: limiter_mains (not in the running convolver)") == (
             "limiter_missing",
-            "Gate not opened: the mains limiter (Left and Right) is missing, so "
+            "Not applied: the mains limiter (Left and Right) is missing, so "
             "Left and Right are not protected.")
 
     def test_mismatch_filters(self):
         code, text = li.refusal_message("loaded filters do not match their checksums: g1/combined_left_hp.wav")
         assert code == "limiter_mismatch"
-        assert text == ("Gate not opened: the Left limiter setting doesn't match "
+        assert text == ("Not applied: the Left limiter setting doesn't match "
                         "the loaded filters.")
 
     @pytest.mark.parametrize("reason", ["watchdog latched", "gate state unknown: x",

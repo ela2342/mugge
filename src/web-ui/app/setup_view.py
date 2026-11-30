@@ -12,7 +12,7 @@ output for a 0 dBFS sine at its input, BEFORE the limiter (AE (a)):
   the restart the two differ; the view names both.
 - The gain: with the gate OPEN, the live Mult of the channel's gain node
   (pw-dump). With the gate CLOSED, the active venue's gain_db, i.e. what Open
-  Gate applies ("after OPEN GATE", AC4). With the gate UNKNOWN, the venue gain
+  Gate applies ("after applying the venue levels", AC4; F-609). With the gate UNKNOWN, the venue gain
   as well (drawn as OPEN, the worst case, AE).
 - Subs: each sub's convolver input is Mixxx L + R summed, so the sub curve is
   drawn for the same sine on L and R: +20*log10(2) = +6.02 dB (AE (b)).

@@ -125,6 +125,46 @@ _mute_unverified = False
 _sweep_task: Optional[asyncio.Task] = None
 
 
+# F-580: called (awaited) at the end of a sweep that ended ok, while the
+# sweep still counts as in progress: the collector re-reads GM's state, so
+# the first frame after the mute carries a reading taken after the close.
+_verified_mute_hooks: list[Callable[[], Awaitable[object]]] = []
+VERIFIED_MUTE_HOOK_TIMEOUT_S = 2.0
+
+
+# F-580 (AE 2): called (sync) right BEFORE any level-raising action through
+# the server (Open Gate / Apply venue levels, a non-zero gain write), so no
+# reading taken before it can keep showing the gate closed.
+_level_raise_hooks: list[Callable[[], object]] = []
+
+
+def register_level_raise_hook(fn: Callable[[], object]) -> None:
+    if fn not in _level_raise_hooks:
+        _level_raise_hooks.append(fn)
+
+
+def note_level_raise() -> None:
+    for fn in list(_level_raise_hooks):
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Level-raise hook failed (%s: %s)", type(exc).__name__, exc)
+
+
+def register_verified_mute_hook(fn: Callable[[], Awaitable[object]]) -> None:
+    if fn not in _verified_mute_hooks:
+        _verified_mute_hooks.append(fn)
+
+
+async def _run_verified_mute_hooks() -> None:
+    for fn in list(_verified_mute_hooks):
+        try:
+            await asyncio.wait_for(fn(), VERIFIED_MUTE_HOOK_TIMEOUT_S)
+        except Exception as exc:  # noqa: BLE001 — the mute result stands
+            log.warning("After-mute state refresh failed (%s: %s)",
+                        type(exc).__name__, exc)
+
+
 def mute_unverified() -> bool:
     return _mute_unverified
 
@@ -233,6 +273,8 @@ async def _sweep() -> MuteResult:
         log.exception("Mute sweep raised; latch stays set")
         return MuteResult(False, MUTE_UNVERIFIED,
                           detail=f"sweep: {type(exc).__name__}: {exc}")
+    if result.ok:
+        await _run_verified_mute_hooks()
     _mute_unverified = not result.ok
     if result.ok:
         log.info("Muted: gate closed, %d gains at 0", len(result.zeroed))
@@ -322,6 +364,7 @@ async def guarded_set_mult(node_id: int, node_name: str, mult,
     if reason is not None:
         return GuardResult(False, reason, f"gate not open: {reason}")
 
+    note_level_raise()   # F-580 (AE 2)
     if not await write(node_id, node_name, mult):
         return GuardResult(False, WRITE_FAILED, f"write failed for '{node_name}'")
 

@@ -82,17 +82,13 @@
 
     // -- Panic button state --
 
-    // F-439: MUTE closes the D-063 gate; there is no UNMUTE. "MUTED" shows
-    // only when the server reports the gate closed ("open"/"closed"/"unknown").
-    var gateState = "unknown";
+    // F-609 (UX r1 0fa7ae34): the button is the one output control; its
+    // states, MUTE and the Apply venue levels confirm are in
+    // output-control.js (PiAudio.OutputControl). Here only ABORT while a
+    // measurement runs.
     var isMeasuring = false;
 
-    var PANIC_TITLE_MUTE = "Mute all outputs now (closes the audio gate)";
-    var PANIC_TITLE_MUTED = "All outputs muted: the audio gate is closed. " +
-        "To play again, use OPEN GATE in the Audio Gate section.";
     var PANIC_TITLE_ABORT = "Emergency mute all outputs (or abort measurement)";
-    // No answer to MUTE within this time counts as a failed mute (F-439 W1).
-    var MUTE_TIMEOUT_MS = 10000;
 
     // -- Helpers --
 
@@ -271,10 +267,6 @@
         // F-608 O3 (app.js): /ws/system lost, so the gate state is unknown;
         // MUTE then runs the real mute. The rest keeps its last values.
         if (data.stale) {
-            if (gateState !== "unknown") {
-                gateState = "unknown";
-                updatePanicButton();
-            }
             updateLimiterChips(null);  // state 7: can't be read
             return;
         }
@@ -410,12 +402,6 @@
         // UX r2 b8717e63: per-speaker limiter chips.
         updateLimiterChips(data.limiter);
 
-        // Sync gate state from server (F-040, F-439)
-        var newGate = (data.gate && data.gate.state) || "unknown";
-        if (newGate !== gateState) {
-            gateState = newGate;
-            updatePanicButton();
-        }
     }
 
     // -- Limiter chips (UX r2 b8717e63; states from app/limiter_indicators.py) --
@@ -656,20 +642,37 @@
         var btn = document.getElementById("sb-panic-btn");
         if (!btn) return;
 
-        btn.classList.remove("muted", "aborting");
+        btn.classList.remove("muted", "aborting", "oc-muted", "oc-muting");
 
         if (isMeasuring) {
             btn.textContent = "ABORT";
             btn.classList.add("aborting");
             btn.title = PANIC_TITLE_ABORT;
-        } else if (gateState === "closed") {
-            btn.textContent = "MUTED";
-            btn.classList.add("muted");
-            btn.title = PANIC_TITLE_MUTED;
-        } else {
-            btn.textContent = "MUTE";
-            btn.title = PANIC_TITLE_MUTE;
+            return;
         }
+        var st = PiAudio.OutputControl.buttonState();
+        if (st.lines) {
+            // Line 1 normal size, line 2 small (UX); the hidden " · " keeps
+            // the button's text (and accessible name) equal to st.label.
+            btn.textContent = "";
+            var l1 = document.createElement("span");
+            l1.className = "oc-l1";
+            l1.textContent = st.lines[0];
+            var sep = document.createElement("span");
+            sep.className = "oc-sep";
+            sep.textContent = " · ";
+            var l2 = document.createElement("span");
+            l2.className = "oc-l2";
+            l2.textContent = st.lines[1];
+            btn.appendChild(l1);
+            btn.appendChild(sep);
+            btn.appendChild(l2);
+        } else {
+            btn.textContent = st.label;
+        }
+        btn.title = st.title;
+        if (st.kind === "muted") btn.classList.add("oc-muted");
+        else if (st.kind === "muting") btn.classList.add("oc-muting");
     }
 
     function flashPanicError() {
@@ -679,44 +682,17 @@
         setTimeout(function () { btn.classList.remove("error"); }, 1500);
     }
 
-    // F-439 W1: tell the gate banner (gate-banner.js) how a mute went.
-    function reportMute(ok) {
-        document.dispatchEvent(new CustomEvent("pi-audio-mute",
-            { detail: { ok: ok } }));
-    }
-
-    function muteFailed() {
-        flashPanicError();
-        reportMute(false);
-        gateState = "unknown";  // never MUTED after a failed mute
-        updatePanicButton();
-    }
-
     function onPanicClick() {
         if (isMeasuring) {
             // Abort measurement
             fetch("/api/v1/measurement/abort", { method: "POST" })
                 .catch(function () { flashPanicError(); });
-        } else if (gateState === "closed") {
-            // Muted: the way back is OPEN GATE in the Config tab.
-            PiAudio.switchView("config");
-            var gateSection = document.getElementById("cfg-audio-gate");
-            if (gateSection) gateSection.scrollIntoView({ block: "start" });
         } else {
-            // Mute = close the gate, no confirmation (also when unknown).
-            // F-439 W1: any failure (502 close_gate_failed / mute_unverified,
-            // network error, timeout) leaves MUTE and the MUTE FAILED banner.
-            var ctl = new AbortController();
-            var timer = setTimeout(function () { ctl.abort(); }, MUTE_TIMEOUT_MS);
-            fetch("/api/v1/audio/mute", { method: "POST", signal: ctl.signal })
-                .then(function (res) {
-                    clearTimeout(timer);
-                    if (!res.ok) { muteFailed(); return; }
-                    reportMute(true);
-                    gateState = "closed";
-                    updatePanicButton();
-                })
-                .catch(function () { clearTimeout(timer); muteFailed(); });
+            // F-609: MUTE (always acts), the Apply confirm, or nothing while
+            // a mute runs; a failed MUTE flashes the button.
+            PiAudio.OutputControl.press().then(function (ok) {
+                if (ok === false) flashPanicError();
+            });
         }
     }
 
@@ -740,6 +716,8 @@
         if (panicBtn) {
             panicBtn.addEventListener("click", onPanicClick);
         }
+        document.addEventListener("pi-audio-output-state", updatePanicButton);
+        updatePanicButton();
 
         // F-161: Mode switcher — click badge to open dropdown
         var modeBadge = document.getElementById("sb-mode");

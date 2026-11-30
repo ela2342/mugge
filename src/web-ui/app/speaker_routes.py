@@ -1198,9 +1198,9 @@ async def _activate_profile_impl(
         # D-123: no-power-data / user-set notices for this activation.
         "limiter_notices": _generation_notices(published["generation"], profile),
         "instructions": (
-            "All channels are muted (audio gate closed). The new filters take "
-            "effect when the audio engine restarts; then use OPEN GATE in the "
-            "Audio Gate section to play again."
+            "All channels are muted. The new filters take effect when the "
+            "audio engine restarts; then use \"MUTED · Apply venue levels…\" "
+            "at the top to play again."
         ),
     }
 
