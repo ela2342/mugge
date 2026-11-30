@@ -20,6 +20,22 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 /// (pi4audio-convolver-out AUX0..3, after the FIR).
 pub const CAPTURE_CHANNELS: usize = 5;
 
+/// The capture stream's node name (GM links its input_AUX0..4 ports).
+pub const CAPTURE_NODE_NAME: &str = "pi4audio-signal-gen-capture";
+
+/// Ring capacity: 10 s at 48 kHz (the writer thread drains it during a
+/// measure; ~1 MB per second of capture).
+pub const RING_FRAMES: usize = 48_000 * 10;
+
+/// RT side: push interleaved 5-channel samples (a whole number of frames)
+/// into the ring; a partial trailing frame is ignored. No allocation.
+#[inline]
+pub fn push_interleaved(ring: &CaptureRing, samples: &[f32]) {
+    for f in samples.chunks_exact(CAPTURE_CHANNELS) {
+        ring.push_frame(&[f[0], f[1], f[2], f[3], f[4]]);
+    }
+}
+
 /// A lock-free SPSC ring of capture frames. `push_frame` is RT-safe (one
 /// producer: the process callback); `pop_into` runs on one non-RT thread.
 pub struct CaptureRing {
@@ -194,6 +210,23 @@ mod tests {
 
     fn frame(i: usize) -> [f32; CAPTURE_CHANNELS] {
         [i as f32, i as f32 + 0.1, i as f32 + 0.2, i as f32 + 0.3, i as f32 + 0.4]
+    }
+
+    #[test]
+    fn push_interleaved_keeps_mic_and_refs_of_one_cycle_together() {
+        // One capture buffer = 3 frames of [mic, ref0..ref3], as PipeWire
+        // delivers them for one cycle, plus a stray partial frame.
+        let r = CaptureRing::new(16);
+        r.arm();
+        let mut buf = Vec::new();
+        for i in 0..3 {
+            buf.extend_from_slice(&frame(i));
+        }
+        buf.extend_from_slice(&[9.0, 9.0]);
+        push_interleaved(&r, &buf);
+        let mut out = Vec::new();
+        assert_eq!(r.pop_into(&mut out), 3);
+        assert_eq!(out, buf[..15].to_vec());
     }
 
     #[test]

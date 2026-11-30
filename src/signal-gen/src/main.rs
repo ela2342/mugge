@@ -661,6 +661,99 @@ fn run_pipewire(
     }
 
     // -----------------------------------------------------------------------
+    // F-636 (c2b): the measurement capture stream (Arch ruling: no
+    // pw_filter). ONE 5-channel input stream: GM links AUX0 to the UMIK-1
+    // and AUX1..AUX4 to pi4audio-convolver-out AUX0..3 (the speaker
+    // references after the FIR) in measurement mode only. All 5 channels
+    // arrive in the SAME buffer of the SAME graph cycle, so mic and refs are
+    // sample-aligned by construction; the playback stream above is
+    // unchanged and its start relative to the capture does not matter (the
+    // sweep's offset in the capture is unknown: the analysis uses the IR
+    // peak window and the mic x ref cross-correlation, never a fixed
+    // offset). Created only with --measurement-file-root. Never a driver.
+    // -----------------------------------------------------------------------
+
+    let capture_ring = Arc::new(capture::CaptureRing::new(capture::RING_FRAMES));
+    let capture_fmt_bytes = build_audio_format(
+        capture::CAPTURE_CHANNELS as u32,
+        args.rate,
+        &(0..capture::CAPTURE_CHANNELS as u32).map(|i| spa_channel::AUX0 + i).collect::<Vec<_>>(),
+    );
+    let _capture = if args.measurement_file_root.is_some() {
+        let mut props = pipewire::properties::properties! {
+            "media.type" => "Audio",
+            "media.category" => "Capture",
+            "media.role" => "Production",
+            "media.class" => "Stream/Input/Audio",
+            "node.name" => capture::CAPTURE_NODE_NAME,
+            "node.description" => "Measurement capture (mic + speaker references)",
+            "audio.channels" => "5",
+            "audio.position" => "AUX0,AUX1,AUX2,AUX3,AUX4",
+            "node.rate" => &*format!("1/{rate_str}"),
+            "node.latency" => &*latency_str,
+            // Arch Q1 / D-087: never a driver, by config.
+            "node.driver" => "false",
+            "priority.driver" => "0",
+            "node.autoconnect" => "false",
+        };
+        if args.managed {
+            props.insert("node.group", "pi4audio.usbstreamer");
+        }
+        let stream = pipewire::stream::Stream::new(&core, capture::CAPTURE_NODE_NAME, props)
+            .expect("Failed to create PipeWire capture stream");
+        let ring = Arc::clone(&capture_ring);
+        let listener = stream
+            .add_local_listener()
+            .process(move |stream: &pipewire::stream::StreamRef, _: &mut ()| {
+                unsafe {
+                    let raw_buf = pipewire_sys::pw_stream_dequeue_buffer(stream.as_raw_ptr());
+                    if raw_buf.is_null() {
+                        return;
+                    }
+                    let spa_buf = (*raw_buf).buffer;
+                    if !spa_buf.is_null() && (*spa_buf).n_datas > 0 && ring.is_armed() {
+                        let data = &*(*spa_buf).datas;
+                        let chunk = data.chunk;
+                        if !data.data.is_null() && !chunk.is_null() {
+                            let off = (*chunk).offset as usize;
+                            let size = (*chunk).size as usize;
+                            if off + size <= data.maxsize as usize {
+                                let n = size / (capture::CAPTURE_CHANNELS * std::mem::size_of::<f32>());
+                                let ptr = (data.data as *const u8).add(off) as *const f32;
+                                let samples = std::slice::from_raw_parts(ptr, n * capture::CAPTURE_CHANNELS);
+                                capture::push_interleaved(&ring, samples);
+                            }
+                        }
+                    }
+                    pipewire_sys::pw_stream_queue_buffer(stream.as_raw_ptr(), raw_buf);
+                }
+            })
+            .state_changed(|_stream, _data, old, new| {
+                info!("PipeWire capture stream state: {:?} -> {:?}", old, new);
+            })
+            .register()
+            .expect("Failed to register capture stream listener");
+        let capture_fmt_pod = unsafe {
+            &*(capture_fmt_bytes.as_ptr() as *const libspa::pod::Pod)
+        };
+        let mut capture_params: [&libspa::pod::Pod; 1] = [capture_fmt_pod];
+        stream
+            .connect(
+                libspa::utils::Direction::Input,
+                None,
+                pipewire::stream::StreamFlags::MAP_BUFFERS
+                    | pipewire::stream::StreamFlags::RT_PROCESS,
+                &mut capture_params,
+            )
+            .expect("Failed to connect PipeWire capture stream");
+        info!("PipeWire capture stream {} connected (5 ch: mic + 4 refs; GM links it in measurement mode)",
+              capture::CAPTURE_NODE_NAME);
+        Some((stream, listener))
+    } else {
+        None
+    };
+
+    // -----------------------------------------------------------------------
     // PipeWire registry listener for device hot-plug (Section 8.1)
     // -----------------------------------------------------------------------
 
