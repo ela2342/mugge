@@ -180,11 +180,22 @@ def test_inf_is_bounded_by_the_clamp_and_recovers(local_demo_url, gate, sign):
         tail_from = len(x) - int((end_t - stop_t) * RATE)
         during = x[max(0, tail_from - RATE // 2):tail_from]
         after = x[tail_from + int(RECOVER_S * RATE):]
+        pre = x[HEAD]                           # the tone before the Inf
         rec = {}
         for ch in range(CH):
+            rms_pre = float(np.sqrt(np.mean(pre[:, ch] ** 2)))
+            rms_after = float(np.sqrt(np.mean(after[:, ch] ** 2)))
+            if not np.any(after[:, ch]):
+                state = "exactly 0 (chain poisoned, silent)"
+            elif rms_pre > 0 and abs(20 * np.log10(max(rms_after, 1e-30) / rms_pre)) <= 1.0:
+                state = "tone again (RMS within 1 dB)"
+            else:
+                state = "other"
             rec[ch] = {"during_peak": float(np.abs(during[:, ch]).max()),
                        "after_peak": float(np.abs(after[:, ch]).max()),
-                       "after_dc": float(after[:, ch].mean())}
+                       "after_dc": float(after[:, ch].mean()),
+                       "rms_pre": rms_pre, "rms_after": rms_after,
+                       "after_state": state}      # AE: recorded, not asserted
         print(f"F-626 Inf sign={sign} gate={gate} clamp={limit} per channel: {rec}")
         if gate == "closed":
             bad = {ch: rec[ch] for ch in range(CH) if rec[ch]["during_peak"] or rec[ch]["after_peak"]}
