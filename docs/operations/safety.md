@@ -30,9 +30,9 @@ tested (QE).
 **No amps, headphones or IEM, and no signal-gen measurement use,** until
 every Pi 5 row of the AMPS-ON PRECONDITION LIST (Pi 5) below holds. The
 PM keeps the list in the backlog, using the same item numbers; if the
-backlog adds an item, this table must be updated too. The list has 20
-rows: 1-14 and 19-24 (rows 15-18 are reserved for the US-174d PR, not
-merged yet). On the Pi 5, rows 1-3, 5-14 and 19-24 must ALL hold; row 4
+backlog adds an item, this table must be updated too. The list has 21
+rows: 1-14 and 19-25 (rows 15-18 are reserved for the US-174d PR, not
+merged yet). On the Pi 5, rows 1-3, 5-14 and 19-25 must ALL hold; row 4
 applies to the Pi 4 only. For a defect row, "holds" means the defect is
 closed and its fix verified on the Pi 5, unless the row itself names an
 alternative (rows 14 and 21).
@@ -44,7 +44,7 @@ alternative (rows 14 and 21).
 | 3 | US-172 | The HiFiBerry block is back to three working layers: layer (a) (`force_eeprom_read=0`) is verified to take effect, or the AE re-rules. The two-layer state is accepted only while nothing is connected to the HAT output (see "Outputs" below) |
 | 4 | US-170 | Pi 4 only (N/A on the Pi 5): the F-358 runtime check on the Pi 4 before any Pi 4 audio use |
 | 5 | F2 | Metering bridge nodes come back after a PipeWire restart. Holds since F-587 (bridges BindsTo/PartOf pipewire), verified on the Pi 5 (#93 Pi check: 3 of 3 restarts, back within 6 s). The F2 rule's checks (meters live, gate closed, signal-gen idle) still run after every restart. A bridge losing its connection while PipeWire keeps running (F-592) is not covered by this row and stays under the F2 rule's manual step. |
-| 6 | F-037 | Web UI on 8080 has no authentication. It is open on the LAN by owner ruling, accepted only while nothing is connected to any Pi output |
+| 6 | F-037 | Web UI (LAN port 443) has no active authentication. It is reachable from the LAN only through https://mugge.local on port 443 (an nftables redirect to uvicorn's internal 8080, which the LAN cannot reach directly). The passkey login (US-110) is in the code but OFF on the Pi (PI4AUDIO_AUTH_ENABLED is not set), so no route is protected. When it is switched on, every HTTP and WebSocket route needs a login except /static/, /favicon.ico, the login and register pages (registering a passkey needs a one-time invite) and /auth/api/; requests from the Pi itself (localhost) always bypass it, LAN clients do not (the 443 redirect keeps the client's own address). Risk:" up to (not including) "Owner ruling:" with: "Risk: any LAN client, or any web page open in a browser that trusts the Pi's certificate, can use the UI without a login, including selecting a venue, applying the venue levels and changing gains. A gain edit can no longer reach full amp power: each speaker channel passes a per-speaker limiter and a backstop clamp (D-109), which hold the output at that speaker's limit (the 7 W CHN-50P mains at -33.85 dBFS) whatever the gain. What the UI CAN raise is the limit itself: a user-set limiter value (D-123, up to the amp-chain limit, -17.8 dBFS on the mains, 16 dB above the mains' 7 W limit) or edited speaker power data, both taking effect after an Activate and the audio engine restart. A speaker without power data stays silent until a value is set. Owner ruling: accepted for home-lab amps-on use, not for gigs (D-070) |
 | 7 | F-361 | The link audit protects only ports named `playback_AUX0..7` |
 | 8 | F-373 | After a USB re-enumeration the USBStreamer sink recovers without a PipeWire restart. The fix is re-tested with a physical replug: afterwards the USBStreamer hardware mixer reads no higher than before, all 16 gain values are 0, read as in "Gains at boot" (node state logged, F-395) and the gate is closed (AE) |
 | 9 | F-317, F-318, F-352, F-354, F-355, F-513, F-516 | RT throttle off with no watchdog backstop (F-317); non-JACK streams may auto-link to the USBStreamer (F-318); the gain API can pass a NaN Mult (F-352) or splice a name into a command (F-354); the thermal limiter can latch a NaN level (F-355); the thermal limiter skips reductions of up to ~1.5 dB (F-513, closes with the F-439 PR); the thermal limiter can stop protecting a channel (live gain unreadable) with no visible warning (F-516) |
@@ -59,6 +59,7 @@ alternative (rows 14 and 21).
 | 22 | F-540 | The speaker FIR filters that will run (`combined_*.wav`) have been reviewed by the AE for CONTENT before any amps-on session: on every speaker channel the D-031 driver-protection highpass is present at or above the protection frequency of that driver's profile (Section 2); the filter gain is <= -0.5 dB at every frequency, cut only (D-009, Section 4); and each filter matches the venue and speaker profile it was generated for and the channel it is loaded on (left, right, sub1, sub2), and every speaker identity used by the active profile is either shipped (byte-identical, by sha256, to the shipped file in the Nix store; a same-name user copy in /var/lib/mugge is not shipped) or AE-reviewed against its datasheet (AE file + sha). The pre-amps-on read lists every identity the active profile resolves, with its path and sha256. The US-173 B5b deploy checks (and row 17, reserved) prove only WHICH filters PipeWire runs; this row proves what they contain. AE acceptance required |
 | 23 | F-567 | The web UI shows the APPLIED gains, read back from the live gain_* Mult on the convolver (not the intended venue value). On the deployed build, after a venue load and Apply venue levels, every channel's gain display shows its live value within 1 s on every connected browser, without a reload: the dB value, "muted (venue)" for a channel whose live Mult is exactly 0 with the gate open, "OFF" while muted, or "unknown" if the read fails (never the last good value). A display of "-inf" for a non-zero live Mult, a stale value, or any displayed value LOWER than the live Mult (the dangerous direction: it under-reports the level) = FAIL. AE + UX acceptance required |
 | 24 | F-604 | The on-Pi limiter-guard refusal test passed on the #93 build: with the amps OFF, the filter set PipeWire is running is made to differ from the published one (`/var/lib/mugge/coeffs/current` re-pointed to another generation, with no PipeWire restart). Apply venue levels is then refused with the guard's reason ('Not applied: ...'), the state reads MUTED and all 16 gain values read 0. `current` is then pointed back. It runs once, at the owner's first session on that build, with the owner present and OK, before that session's first real Apply venue levels with the amps on. If it fails (the levels apply), press MUTE at once; no amps-on on that build. |
+| 25 | F-632 | The F-626 patch, including the clamp NaN -> 0 line, is in the default-boot build's PipeWire (asserted by board-guard), AND test_f626_nan_silence PASSED by name on the ARM runner for that build with the gate open, AND its negative control fails on unpatched PipeWire. Hazard: HIGH while unverified. A persistent NaN that turned into -clamp DC would put a constant DC at the speaker limit into the drivers (heating, cone offset), gate open or closed (AE) |
 
 Until the list is closed, these rules apply on the Pi 5:
 
@@ -78,6 +79,11 @@ Until the list is closed, these rules apply on the Pi 5:
   bridge by hand. A bridge that loses its PipeWire connection while
   PipeWire keeps running is NOT recovered automatically (F-592); the
   meters then show nothing, and that is not proof of silence.
+- **Silent after a NaN (F-626, F-632):** If the outputs go silent with the
+  levels applied and no reason shown, a NaN may have poisoned the filter
+  chain; restart PipeWire with the amps off. (AE: after a NaN burst the LSP
+  limiter fails silent until a PipeWire restart, which is acceptable. The
+  restart is a USBStreamer interruption; the F2 rule above applies.)
 - **F-320 E (GraphManager restart with the gate open).** Builds before
   #95: if GraphManager restarts while the gate is open (after a crash it
   restarts itself within about 3 s, or after a manual restart of its
@@ -214,7 +220,7 @@ Until the list is closed, these rules apply on the Pi 5:
   headphones/IEMs not worn; report. (Section 5 check 10 is added by PR #45,
   paused; until then this paragraph is the rule.)
 - **Gate:** the GraphManager gate boots closed. Do not open it while any
-  Pi 5 row (1-3, 5-14, 19-24) of the list above is open.
+  Pi 5 row (1-3, 5-14, 19-25) of the list above is open.
 - **F-465 rule (no venue armed):** the GraphManager service has no venues
   directory, so it cannot arm a venue. Without a venue, Apply venue levels is refused and the gains stay 0: the gap blocks audio, it does not make
   audio unsafe. Do not apply venue levels, start a DJ session or turn amps on,
