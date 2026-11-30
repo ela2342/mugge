@@ -5166,6 +5166,33 @@ priority!"
     the PR after a DJ session on the exact-upstream build; PipeWire:
     anytime); F-580; F-627; F-628; F-629. The amps-on state (header)
     applies. Others as in v403.
+  - v404 PUSHED (CM): 653089d81290f023594ecb6940ec83f61858208a. v405
+    bases on it and consumes PM addendum 214
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v405-add214-20261130.txt,
+    sha256
+    d596706060e9eb08fe4000bb01eff615829d33c071e77c44dab541b7e52ff35c).
+    Built for AUDIO SAFETY: the amps-on rows 14, 20, 21, 23, 24 mirror
+    (F-609 Open Gate wording).
+  - AMPS-ON ROWS 14, 20, 21, 23, 24 MIRRORED from the TW's 7ccda19b
+    (docs/f609; the AE's f0fb8034 phrase substitutions only); they
+    reach main with Sprint A. F-504 DONE (47e5afc1; in Sprint A since
+    765e90bf, PASS / FAIL / PASS; in Sprint B via the B-on-A merge).
+    worker-9: F-574 (pin the USBStreamer clock selector to Internal at
+    boot; unheld) after the Sprint B CI fixes, then F-594; the CM
+    checks the file sets.
+  - US-184 PHASE 2 DESIGN GAP (next sprint; worker-9): Activate and
+    Deploy have NO existing confirm dialog to hold the graph (both
+    POST at once; window.confirm cannot hold a graph). worker-9's
+    reversible DEFAULT: an inline "after Deploy" preview panel under
+    the Deploy button, filled after Generate (GET
+    /api/v1/setup-view?preview=<output_dir>, path-contained like
+    F-596); NO Activate preview (its FIRs do not exist before publish;
+    AC8). Needs a UX / Architect ruling; a new dialog = an OWNER call.
+    F-630 FILED (the unused .gate-* CSS after F-609; backlog per
+    team-lead).
+  - OPEN TRACKING (v405; supersedes v404's line): as v404, plus F-574
+    / F-594 (worker-9), the US-184 phase 2 ruling (next sprint),
+    F-630. The amps-on state (header) applies. Others as in v404.
 
 ## Reserved IDs
 
@@ -5479,6 +5506,8 @@ Next free (v402; supersedes the line above; F-625 and F-626 filed in
 this version): F-627, US-185, D-126, T66.
 Next free (v404; supersedes the line above; F-627 to F-629 and D-126
 filed in this version): F-630, US-185, D-127, T66.
+Next free (v405; supersedes the line above; F-630 filed in this
+version): F-631, US-185, D-127, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -8206,6 +8235,91 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      the TW's row-24 commit goes into a tiny docs-only PR FIRST. Until
      then safety.md on main lacks row 24 (and the 20-row count) while
      the backlog has it (since v389).
+  14. Gate-authority defects (AD M4) (v405; MIRRORED from the TW's
+     F-609 safety.md commit 7ccda19b1b4014e874b882de92ca4a6d14aa183b
+     on docs/f609; the AE's f0fb8034 phrase substitutions; SUPERSEDES
+     every earlier row 14 text in this list; reaches main with Sprint
+     A), verbatim: "F-338, F-339, F-320, F-314, F-325 and F-349 are
+     closed, or each has an interim operating rule in the merged
+     safety.md (planned in PR #45, paused since 2026-10-26; until it
+     merges, the rules in this row and in the Pi 5 rules below apply)
+     that is followed. For F-314, F-349, F-338 and F-339 the interim
+     rule must be AE-accepted. For F-338 and F-339 it must not rely on
+     the web-UI MUTE or on a close_gate success reply: the emergency
+     stop is the amp power switches (including the HP/IEM amps); a
+     person at the switches the whole time the amps are on. After any
+     MUTE or GraphManager restart, reading the gains does not prove
+     "muted" yet. Switch the amps off, including the headphone/IEM
+     amps, and headphones/IEMs not worn, and keep them off until
+     PipeWire is restarted or the Pi is cold power-cycled, with all 16
+     gains verified at their boot values (safety.md, Gains at boot)
+     and the gate closed. A gains reading counts only if the
+     filter-chain node and its output node were idle or running
+     immediately before and after the reading (states logged with it);
+     a reading on a suspended node shows 0 whatever the real gain is
+     and proves nothing (F-395, Gate-2 r6b). Once the live readback is
+     proven on the Pi, this goes back to: "muted" is proven only by
+     all 16 gains reading exactly 0.000000 via `pw-cli enum-params` on
+     a node that is idle or running. That interim covers supervised
+     sessions only; before any gig or unattended use, F-338 and F-339
+     are closed. For any own-speaker venue (e.g. CHN-50P), F-321 and
+     F-322 are also closed"
+  20. F-410, F-320 D, F-344, F-345 (v405; MIRRORED from the TW's F-609
+     safety.md commit 7ccda19b1b4014e874b882de92ca4a6d14aa183b on
+     docs/f609; the AE's f0fb8034 phrase substitutions; SUPERSEDES
+     every earlier row 20 text in this list; reaches main with Sprint
+     A), verbatim: "While muted (the D-063 gate closed), no action
+     other than Apply venue levels raises any Mult: the web UI unmute
+     never restores gains behind a closed gate (F-410, closes with the
+     F-439 / F-320 F PR), and the GM watchdog unlatch writes no Mult
+     (F-320 D, fixed: unlatch only clears the latch, and Apply venue
+     levels is refused while the watchdog is latched). Neither Config
+     tab gain Apply (F-344) nor the web-UI thermal limiter (F-345)
+     writes a non-zero Mult while the gate is closed, and the limiter
+     is reduce-only against the live value (both close with the F-439
+     PR, AE 455e0190 / 3232e202 §2(d)). F-410, F-344 and F-345 must
+     still be fixed; no interim operating rule counts; AE acceptance
+     required"
+  21. F-348 (v405; MIRRORED from the TW's F-609 safety.md commit
+     7ccda19b1b4014e874b882de92ca4a6d14aa183b on docs/f609; the AE's
+     f0fb8034 phrase substitutions; SUPERSEDES every earlier row 21
+     text in this list; reaches main with Sprint A), verbatim: "No
+     PipeWire conf other than the shipped one is loaded. Since F-348
+     (#99) Activate profile, deploy and rollback only publish
+     coefficient generations; GraphManager refuses Apply venue levels
+     with two filter chains and zeroes every gain_* stage. Holds when
+     #99's build is the default boot and a Pi read shows no user-dir
+     filter-chain conf; until then, the F-348 rule below."
+  23. F-567 (v405; MIRRORED from the TW's F-609 safety.md commit
+     7ccda19b1b4014e874b882de92ca4a6d14aa183b on docs/f609; the AE's
+     f0fb8034 phrase substitutions; SUPERSEDES every earlier row 23
+     text in this list; reaches main with Sprint A), verbatim: "The
+     web UI shows the APPLIED gains, read back from the live gain_*
+     Mult on the convolver (not the intended venue value). On the
+     deployed build, after a venue load and Apply venue levels, every
+     channel's gain display shows its live value within 1 s on every
+     connected browser, without a reload: the dB value, "muted
+     (venue)" for a channel whose live Mult is exactly 0 with the gate
+     open, "OFF" while muted, or "unknown" if the read fails (never
+     the last good value). A display of "-inf" for a non-zero live
+     Mult, a stale value, or any displayed value LOWER than the live
+     Mult (the dangerous direction: it under-reports the level) =
+     FAIL. AE + UX acceptance required"
+  24. F-604 (v405; MIRRORED from the TW's F-609 safety.md commit
+     7ccda19b1b4014e874b882de92ca4a6d14aa183b on docs/f609; the AE's
+     f0fb8034 phrase substitutions; SUPERSEDES every earlier row 24
+     text in this list; reaches main with Sprint A), verbatim: "The
+     on-Pi limiter-guard refusal test passed on the #93 build: with
+     the amps OFF, the filter set PipeWire is running is made to
+     differ from the published one (`/var/lib/mugge/coeffs/current`
+     re-pointed to another generation, with no PipeWire restart).
+     Apply venue levels is then refused with the guard's reason ('Not
+     applied: ...'), the state reads MUTED and all 16 gain values read
+     0. `current` is then pointed back. It runs once, at the owner's
+     first session on that build, with the owner present and OK,
+     before that session's first real Apply venue levels with the amps
+     on. If it fails (the levels apply), press MUTE at once; no
+     amps-on on that build."
   LEAD-IN AND GATE RULE (MIRRORED v316 from safety.md blob 4bec2343;
      SUPERSEDE every earlier lead-in and Gate rule text in this list).
      Lead-in, verbatim: "The list has 17 rows: 1-14 and 19-21 (rows
@@ -20229,6 +20343,10 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-630** P3 (cleanup; team-lead: backlog): remove the unused
+  .gate-* styles in style.css after F-609 (the one mute control). Dup
+  check: no item. Related: F-609.
 
 - **F-627** P3 (AE + Architect; no effect today: both mains CHN-50P):
   the mains share ONE stereo limiter with mains_th = min(L, R): (1)
