@@ -472,6 +472,9 @@ let
     { name = "record FIR shas = the seed set (AE D4), the seed meta carries the record's f_max (Arch G2)"; ok =
         lib.all (n: limRecord.fir_sha256.${n} == f581AeShas.${n}) (lib.take 4 f581Names)
         && lib.hasInfix (builtins.toJSON (lib.mapAttrs (_: e: e.f_max_hz) limRecord.slots)) (c.mugge.coeffs.prepare.text or ""); }
+    { name = "PipeWire carries the F-626 NaN -> 0 output-conversion patch (a version bump must not drop it)"; ok =
+        builtins.any (p: lib.hasSuffix "pipewire-ftoi-nan.patch" (toString p))
+          (c.services.pipewire.package.patches or [ ]); }
     { name = "PipeWire gets the LSP plugins (extraLv2Packages -> LV2_PATH)"; ok =
         builtins.any (p: (p.pname or "") == "lsp-plugins") c.services.pipewire.extraLv2Packages
         && lib.hasSuffix "/lib/lv2" lv2; }
