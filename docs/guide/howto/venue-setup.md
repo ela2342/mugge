@@ -75,8 +75,8 @@ appropriate crossover and protection filters.
     summary: topology, crossover frequency, number of channels, and the
     speaker identities it references.
 
-13. Press **Activate**. Activating a profile first mutes all outputs (closes
-    the audio gate and sets every channel gain to zero), then stores the
+13. Press **Activate**. Activating a profile first mutes all outputs (sets
+    every channel gain to zero and confirms it), then stores the
     profile as a new filter generation (F-348). The profile's status line
     reads (amber): "Stored <profile name> as <generation>. It takes effect
     after the audio engine restart (see Filters below). The gate is closed."
@@ -91,12 +91,12 @@ appropriate crossover and protection filters.
     tick "The amps are off" (the button stays disabled until you do), and
     press **RESTART AUDIO ENGINE**. The status reads "Closing the gate and
     restarting the audio engine..." and then, on success (green): "Audio
-    engine restarted with the new filters. The gate is closed; open it when
-    ready." The profile now runs, with the red 'AUDIO GATE CLOSED' banner
-    shown until you press OPEN GATE in the Audio Gate section. Outputs then
-    step straight to venue gain, with no fade-in (F-315). Opening the gate
-    afterwards applies the venue's levels with the new profile's limits. If
-    the restart does
+    engine restarted with the new filters. Outputs are muted; apply the venue
+    levels (button at the top) when ready." The profile now runs, with the
+    'MUTED — no audio output' banner shown until you press **MUTED · Apply
+    venue levels…** at the top and confirm (step 33). Outputs then step
+    straight to venue gain, with no fade-in (F-315). Applying the venue levels
+    afterwards uses the new profile's limits. If the restart does
     not happen, the status starts with "Not restarted:", "Restart
     unavailable:", "Reload failed:" or "Reload request failed:", followed by
     the reason.
@@ -236,7 +236,7 @@ The wizard shows "Measure only for now: installing filters from a measurement
 comes with a later update (US-174d)." and installs nothing.
 
 22. When filter generation completes, the wizard enters the deploy phase.
-    It closes the audio gate, validates the run, and publishes the WAV
+    It mutes the outputs, validates the run, and publishes the WAV
     files as a new generation under `/var/lib/mugge/coeffs/` (F-581). It
     does not write any PipeWire configuration. The new filters take effect
     only after **Apply**: the web UI asks "Amps off?", and on your
@@ -352,25 +352,36 @@ reports only the static filter-generation checks from 4e.
       upgrade. A grey "L" therefore means "ready", not "not limiting right
       now".
 
-33. The **MUTE** button in the status bar is always available for emergencies.
-    One click closes the audio gate and sets every output to zero, without
-    dropping the PipeWire stream (no USBStreamer transient). When every output
-    is confirmed at zero, the button reads **MUTED**. There is no UNMUTE. To
-    play again, click MUTED (or go to the Config tab), then use **OPEN GATE**
-    in the Audio Gate section and confirm. This is not a one-click unmute: plan
-    a few seconds for the confirmation. When the gate opens, the outputs step
-    straight back to the venue gain, with no fade-in (F-315). The Audio Gate
-    indicator in the Config tab shows the same gate state as the banner,
-    including MUTING and a red UNKNOWN.
+33. The **MUTE** button in the status bar (top right, on every tab) is the
+    one output control (F-609); it is always available for emergencies. One
+    click mutes at once: it sets every output to zero, without dropping the
+    PipeWire stream (no USBStreamer transient). When every output is confirmed
+    at zero, the button reads **MUTED · Apply venue levels…** and the banner
+    reads 'MUTED — no audio output'. There is no UNMUTE. To play again, press
+    **MUTED · Apply venue levels…**: the "Apply venue levels?" dialog names the
+    venue and lists its levels ("Outputs step straight to the venue gains, no
+    fade-in:"; "This raises the levels. Hand-made gain changes are not
+    restored."), and **Apply levels** applies them. This is a press plus a
+    confirm, not a one-click unmute: plan a few seconds. The outputs step
+    straight to the venue gain, with no fade-in (F-315). If applying is
+    refused, the dialog shows the reason in place of the Apply button, for
+    example "No venue loaded: load a venue first." The Config tab has no
+    output buttons; its read-only Output line shows the state, for example
+    "MUTED (<reason>) · venue <name> · use the button at the top to apply the
+    venue levels", or "UNKNOWN · outputs may be live · press MUTE at the top".
+    If GraphManager finds a gain above 0 while muted, it sets it back to 0 and
+    a notice reads "A gain was found above 0 while muted and was set back to
+    0 (<channels>). Click to dismiss."
 
     If the mute fails, the button stays on MUTE and a red 'MUTE FAILED'
     banner appears. Press MUTE again. If it fails again, turn the amps and
     IEM/headphone feeds off. Do not rely on the screen until a mute
-    succeeds. While a mute is still running, the banner reads MUTING and Open
-    Gate is refused. If you still hear the PA, monitors or in-ears, turn the
-    amps and IEM/headphone feeds down or off at once; do not wait for the
-    screen. After a failed mute, Open Gate stays refused until a mute
-    succeeds.
+    succeeds. While a mute is still running, the button reads MUTING… and
+    applying the venue levels is refused ("Not applied: a mute is still
+    running. Wait until it finishes, then try again."). If you still hear the
+    PA, monitors or in-ears, turn the amps and IEM/headphone feeds down or off
+    at once; do not wait for the screen. After a failed mute, applying the
+    venue levels stays refused until a mute succeeds.
 
 ---
 

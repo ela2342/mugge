@@ -578,7 +578,7 @@ The gate stays closed and every gain stays at 0 until the owner opens the gate.
   Mixxx restarts (QE C2); real power-on starts not yet tested. F-595 stays open until a
   cold-boot series on the default boot has passed.
 - Safety (AE): the D-063 gate and the ±1.0 clamp do NOT protect a direct Mixxx -> USBStreamer link; such a link would bypass every gain node. With Mixxx on native PipeWire (D-080), three things prevent it: Mixxx makes no links of its own ([App] pipewire_patchbay_sync = 1, a pinned managed key, drift-tested); its node is set node.autoconnect = false by the 85-mugge-mixxx-never-driver client rule, so the PipeWire client library does not auto-link it; and WirePlumber links nothing (F-551), with the null sink, not the USBStreamer, as the default sink. GraphManager's stray-link removal only mitigates (it removes such a link, with an unmeasured delay). The JACK policy jack.self-connect-mode = ignore-external (F-318) still covers any JACK client, including the Mixxx 2.5 + pw-jack fallback. The gig-blocking item F-545 / US-175 remains open.
-- **Before the first Open Gate (AE advice, F-541).** Mixxx can import the Hercules
-  controller's hardware fader and knob positions when it starts, so the first Open Gate can
-  be louder than expected. The AE advises: master, both channel faders and the headphone
+- **Before the venue levels are first applied (AE advice, F-541).** Mixxx can import the
+  Hercules controller's hardware fader and knob positions when it starts, so the first
+  **MUTED · Apply venue levels…** can be louder than expected. The AE advises: master, both channel faders and the headphone
   knob at minimum, the crossfader at centre, and the EQ and gain knobs at 12 o'clock.
