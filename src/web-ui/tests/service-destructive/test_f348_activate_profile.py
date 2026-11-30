@@ -8,8 +8,10 @@ PipeWire config -> "restart" the filter chain (a separate
 ``pipewire -c filter-chain.conf`` client with the stack's own conf, and the
 loaded marker = the new generation, as the unit's ExecStartPre does) ->
 Open Gate -> the limiters read back the SECOND profile's th, the clamps
-th + 0.5 dB (pw-cli enum-params, never GM or web-UI state). Every limiter
-boots at the lowest shipped ceiling before the Open.
+th + 0.5 dB (pw-cli enum-params, never GM or web-UI state). Before the
+Open every limiter and clamp boots at the SHIPPED record's own per-pair
+value (D-124, owner rule #99; configs/pipewire/limiter-record.json), a
+silent slot's clamp at 0.
 
 The recreated chain is left running at the end (later tests in this
 directory need a convolver); it is stopped at session end.
@@ -47,6 +49,8 @@ CONVOLVER_OUT = "pi4audio-convolver-out"
 NODES_TIMEOUT_S = 10.0
 OPEN_TIMEOUT_S = 10.0
 TOL_DB = 0.01
+# The shipped record: the conf's boot values (limiter_ceilings.py writes both).
+SHIPPED_RECORD = Path(__file__).resolve().parents[4] / "configs" / "pipewire" / "limiter-record.json"
 
 
 def _gm(cmd: str, **fields) -> dict:
@@ -155,14 +159,23 @@ def test_activate_second_profile_then_open_applies_its_limits(local_demo_url,
     want_th = {i: rec["instances"][i]["th"] for i in ("limiter_mains", "limiter_sub1", "limiter_sub2")}
     print(f"F-348: {PROFILE} -> {gen}: th dBFS { {k: round(_db(v), 2) for k, v in want_th.items()} }")
 
-    # Restart the chain on the new generation; the limiters boot low.
+    # Restart the chain on the new generation; every limiter and clamp boots
+    # at the shipped record's own value for its speaker + amp pair (D-124).
     _restart_filter_chain(filter_chain_clients, store, marker)
     keys = [f"{i}:th" for i in want_th] + [f"clamp_{n}:{m}" for n in
             ("left_hp", "right_hp", "sub1_lp", "sub2_lp") for m in ("Min", "Max")]
     boot = _props(keys)
-    lowest = min(boot[f"{i}:th"] for i in want_th)
+    shipped = json.loads(SHIPPED_RECORD.read_text())
     for i in want_th:
-        assert abs(_db(boot[f"{i}:th"]) - _db(lowest)) < TOL_DB, f"{i} does not boot at the lowest th: {boot}"
+        th0 = shipped["instances"][i]["th"]
+        assert abs(_db(boot[f"{i}:th"]) - _db(th0)) < TOL_DB, (
+            f"{i} does not boot at its shipped th {th0}: {boot}")
+    for node, c0 in ((k.removeprefix("clamp_"), v) for k, v in shipped["backstop"].items()):
+        if c0 == 0.0:
+            assert boot[f"clamp_{node}:Max"] == 0.0 and boot[f"clamp_{node}:Min"] == 0.0, (
+                f"silent clamp_{node} does not boot at 0: {boot}")
+        else:
+            assert abs(_db(boot[f"clamp_{node}:Max"]) - _db(c0)) < TOL_DB, (node, boot)
 
     # The chain removal latched the watchdog; unlatch (writes no gain), then
     # open the gate through the web UI.
@@ -179,6 +192,10 @@ def test_activate_second_profile_then_open_applies_its_limits(local_demo_url,
                    "sub1_lp": "limiter_sub1", "sub2_lp": "limiter_sub2"}
         for node, inst in inst_of.items():
             clamp = rec["backstop"][f"clamp_{node}"]
+            if clamp == 0.0:
+                # D-124: a slot without its own speaker + amp data stays silent.
+                assert got[f"clamp_{node}:Max"] == 0.0 and got[f"clamp_{node}:Min"] == 0.0, (node, got)
+                continue
             assert abs(_db(got[f"clamp_{node}:Max"]) - _db(clamp)) < TOL_DB, (node, got)
             assert got[f"clamp_{node}:Min"] < 0 and abs(_db(got[f"clamp_{node}:Min"]) - _db(clamp)) < TOL_DB
             assert abs(_db(clamp) - _db(want_th[inst]) - 0.5) < TOL_DB

@@ -177,11 +177,19 @@ class TestPanicButton:
         expect(btn).to_have_attribute("title", PANIC_TITLE_MUTED)
 
     def test_panic_button_gate_open_reads_mute(self, virtual_gate_open, demo_page):
-        """Gate open (virtual stack): the button reads 'MUTE' with its tooltip."""
+        """Gate open (virtual stack): the button reads 'MUTE' with its tooltip.
+
+        F-609: the "Mute all outputs now" title needs a CONFIRMED open from
+        the server; while the web UI's GM reading is older than 2 s
+        (GATE_STATE_MAX_AGE_S) it truthfully reads "not confirmed" (still
+        MUTE, still mutes). Under CI load that can last a few seconds after
+        the open, so wait for the confirmed reading (CI 46397002930).
+        """
         _wait_for_ws_data(demo_page)
         btn = demo_page.locator('[data-testid="panic-button"]')
         expect(btn).to_have_text("MUTE")
-        expect(btn).to_have_attribute("title", PANIC_TITLE_MUTE)
+        expect(btn).to_have_attribute("title", PANIC_TITLE_MUTE,
+                                      timeout=WS_DATA_TIMEOUT_MS)
 
 
 # ===========================================================================
