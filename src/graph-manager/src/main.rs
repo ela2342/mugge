@@ -35,6 +35,7 @@ mod gain_integrity;
 mod gate_zero;
 mod limiter_guard;
 mod open_guard;
+mod wav_audio;
 mod subproc;
 mod graph;
 mod lifecycle;
@@ -923,7 +924,7 @@ fn dispatch_rpc_command(
 
             // F-348 (b) the guard, (c) the cap, (d) the plan; fail closed.
             let plan = match run_pw_dump(PW_DUMP_TIMEOUT_OPEN_GATE)
-                .and_then(|j| limiter_verdict(limiter_record, coeffs, &j))
+                .and_then(|j| limiter_verdict(limiter_record, coeffs, &j, Some(!*gate_open.borrow())))
             {
                 Ok(p) => p,
                 Err(e) => {
@@ -1151,6 +1152,9 @@ fn limiter_verdict(
     limiter_record: &Option<Result<limiter_guard::LimiterRecord, String>>,
     coeffs: &Option<(std::path::PathBuf, std::path::PathBuf)>,
     pw_dump_json: &str,
+    // F-628: Some(gate_closed) on the open_gate path, where the marker may
+    // move; None on the periodic check, which never moves it.
+    adopt: Option<bool>,
 ) -> Result<Option<OpenPlan>, String> {
     let shipped = match limiter_record {
         None => return Ok(None),
@@ -1164,6 +1168,17 @@ fn limiter_verdict(
         Some(c) => c,
         None => return Ok(None),
     };
+    // F-628: a new generation with the same audio in all 5 filter files is
+    // adopted without a PipeWire restart (gate closed only); otherwise G1
+    // below refuses as before ("filters changed, restart needed").
+    if let Some(gate_closed) = adopt {
+        match open_guard::adopt_same_audio(dir, marker, gate_closed) {
+            Ok(Some((from, to))) => info!(
+                "F-628: {} -> {}, the same audio in all 5 filter files; no restart needed", from, to),
+            Ok(None) => {}
+            Err(why) => info!("F-628: no restart-skip ({})", why),
+        }
+    }
     // (b) G1 + G2 + the f_max rule, (c) the cap, (d) the writes.
     let gen = open_guard::load_generation(dir, marker, shipped)?;
     open_guard::check_f_max(&dir.join(&gen.name), &gen)?;
@@ -1447,7 +1462,7 @@ fn run_gain_integrity_check(
     // web UI shows a missing or mismatched limiter without an Open attempt.
     let (limiter_record, coeffs, limiter_check, limiter_gen, last_writes) = limiter;
     if limiter_record.is_some() {
-        match limiter_verdict(limiter_record, coeffs, json_str) {
+        match limiter_verdict(limiter_record, coeffs, json_str, None) {
             Ok(plan) => {
                 // F-348 (Arch): no writes here; the running th/clamp/delay
                 // must still be what GM last wrote (or the boot values).

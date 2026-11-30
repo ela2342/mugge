@@ -138,11 +138,7 @@ fn seed_record(shipped: &LimiterRecord) -> Result<LimiterRecord, String> {
 pub fn load_generation(dir: &Path, loaded_marker: &Path, shipped: &LimiterRecord)
     -> Result<Generation, String>
 {
-    let gen_name = |s: &str| -> Option<String> {
-        let name = s.trim().trim_end_matches('/').rsplit('/').next()?.to_string();
-        let d = name.strip_prefix('g')?;
-        (!d.is_empty() && d.chars().all(|c| c.is_ascii_digit()) && !d.starts_with('0')).then_some(name)
-    };
+    let gen_name = gen_name_of;
     let loaded = std::fs::read_to_string(loaded_marker)
         .ok()
         .and_then(|s| gen_name(&s))
@@ -202,6 +198,76 @@ pub fn load_generation(dir: &Path, loaded_marker: &Path, shipped: &LimiterRecord
             })
         }
     }
+}
+
+/// F-628: the 5 filter files PipeWire's convolver opens through `current/`.
+pub const FILTER_FILES: [&str; 5] = [
+    "combined_left_hp.wav", "combined_right_hp.wav", "combined_sub1_lp.wav",
+    "combined_sub2_lp.wav", "dirac.wav",
+];
+
+/// A generation name "g<N>" (N > 0, no leading zero) from a marker line or
+/// a `current` link target.
+fn gen_name_of(s: &str) -> Option<String> {
+    let name = s.trim().trim_end_matches('/').rsplit('/').next()?.to_string();
+    let d = name.strip_prefix('g')?;
+    (!d.is_empty() && d.chars().all(|c| c.is_ascii_digit()) && !d.starts_with('0')).then_some(name)
+}
+
+/// F-628 (Arch, AE): a limiter-only change needs no PipeWire restart. When
+/// the generation PipeWire loaded (the marker) is not `current`, the gate is
+/// CLOSED, and all 5 filter files of the two generations' own dirs
+/// (dir/g<loaded>/, dir/g<current>/; never through `current`) hold EXACTLY
+/// the same audio (wav_audio::same_audio: format + samples, not bytes),
+/// PipeWire already plays what g<current> holds: the marker is replaced
+/// atomically (a temp file in its dir, fsync, rename) and G1 then checks
+/// g<current> as usual. Ok(Some((from, to))) when the marker moved;
+/// Ok(None) when there is nothing to do (loaded == current); Err(reason)
+/// when it stays (gate open, a file differs or cannot be read, the marker
+/// unreadable or not writable): then G1 refuses as before, restart needed.
+pub fn adopt_same_audio(dir: &Path, loaded_marker: &Path, gate_closed: bool)
+    -> Result<Option<(String, String)>, String>
+{
+    let loaded = std::fs::read_to_string(loaded_marker)
+        .ok()
+        .and_then(|s| gen_name_of(&s))
+        .ok_or("the loaded generation is unknown")?;
+    let current = std::fs::read_link(dir.join("current"))
+        .ok()
+        .and_then(|p| gen_name_of(&p.to_string_lossy()))
+        .ok_or("no current coefficient generation")?;
+    if loaded == current {
+        return Ok(None);
+    }
+    if !gate_closed {
+        return Err(format!("{} -> {}: the gate is open", loaded, current));
+    }
+    for f in FILTER_FILES {
+        let (a, b) = (dir.join(&loaded).join(f), dir.join(&current).join(f));
+        match crate::wav_audio::same_audio(&a, &b) {
+            Ok(true) => {}
+            Ok(false) => return Err(format!("{} -> {}: {} differs", loaded, current, f)),
+            Err(e) => return Err(format!("{} -> {}: {} not compared ({})", loaded, current, f, e)),
+        }
+    }
+    let name = loaded_marker
+        .file_name()
+        .ok_or("the marker path has no file name")?
+        .to_string_lossy()
+        .to_string();
+    let tmp = loaded_marker.with_file_name(format!(".{}.f628.{}", name, std::process::id()));
+    let write = || -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(format!("{}\n", current).as_bytes())?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, loaded_marker)
+    };
+    if let Err(e) = write() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("{} -> {}: marker not replaced ({})", loaded, current, e));
+    }
+    Ok(Some((loaded, current)))
 }
 
 /// The f_max rule (G2, Arch d5131c54): every speaker channel's f_max in the
@@ -801,6 +867,125 @@ mod tests {
         std::fs::write(&marker, "g2\n").unwrap();
         let e = load_generation(&base, &marker, &shipped()).unwrap_err();
         assert!(e.starts_with("filters changed, restart needed"), "{}", e);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // -- F-628 adopt_same_audio on a two-generation store ---------------------
+
+    /// g3 (loaded) and g4 (current), each with the 5 filter WAVs; g4's
+    /// files carry a different PEAK timestamp (as a republish does).
+    /// `change` alters one file of g4.
+    fn two_gens(change: Option<(&str, &str)>) -> (PathBuf, PathBuf) {
+        use crate::wav_audio::tests::wav;
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let base = std::env::temp_dir().join(format!("gm-f628-{}-{}", std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let _ = std::fs::remove_dir_all(&base);
+        for (g, ts) in [("g3", 100u32), ("g4", 200u32)] {
+            std::fs::create_dir_all(base.join(g)).unwrap();
+            for (i, f) in FILTER_FILES.iter().enumerate() {
+                let samples = [i as f32 * 0.1, 0.5, -0.25, 1.0e-6];
+                let mut bytes = wav(48_000, 1, &samples, Some(ts));
+                if g == "g4" {
+                    match change {
+                        Some((cf, "sample")) if cf == *f => {
+                            let mut s2 = samples;
+                            s2[2] = -0.2500001;
+                            bytes = wav(48_000, 1, &s2, Some(ts));
+                        }
+                        Some((cf, "rate")) if cf == *f => bytes = wav(44_100, 1, &samples, Some(ts)),
+                        Some((cf, "missing")) if cf == *f => continue,
+                        Some((cf, "garbage")) if cf == *f => bytes = b"not a wav".to_vec(),
+                        _ => {}
+                    }
+                }
+                std::fs::write(base.join(g).join(f), bytes).unwrap();
+            }
+        }
+        std::os::unix::fs::symlink("g4", base.join("current")).unwrap();
+        let marker = base.join("mugge-coeffs-loaded");
+        std::fs::write(&marker, "g3\n").unwrap();
+        (base, marker)
+    }
+
+    fn marker_of(m: &Path) -> String {
+        std::fs::read_to_string(m).unwrap()
+    }
+
+    fn no_temp_files(base: &Path) {
+        let left: Vec<_> = std::fs::read_dir(base).unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.contains(".f628."))
+            .collect();
+        assert!(left.is_empty(), "temp files left: {:?}", left);
+    }
+
+    #[test]
+    fn f628_same_audio_moves_the_marker() {
+        let (base, marker) = two_gens(None);
+        assert_eq!(adopt_same_audio(&base, &marker, true),
+                   Ok(Some(("g3".to_string(), "g4".to_string()))));
+        assert_eq!(marker_of(&marker), "g4\n");
+        no_temp_files(&base);
+        // Now loaded == current: nothing to do.
+        assert_eq!(adopt_same_audio(&base, &marker, true), Ok(None));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn f628_gate_open_keeps_the_marker() {
+        let (base, marker) = two_gens(None);
+        let e = adopt_same_audio(&base, &marker, false).unwrap_err();
+        assert!(e.contains("gate is open"), "{}", e);
+        assert_eq!(marker_of(&marker), "g3\n");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn f628_any_difference_or_read_error_keeps_the_marker() {
+        for (f, how) in [("combined_sub1_lp.wav", "sample"), ("dirac.wav", "sample"),
+                         ("combined_left_hp.wav", "rate"), ("combined_sub2_lp.wav", "missing"),
+                         ("combined_right_hp.wav", "garbage")] {
+            let (base, marker) = two_gens(Some((f, how)));
+            let e = adopt_same_audio(&base, &marker, true).unwrap_err();
+            assert!(e.contains(f), "{} {}: {}", f, how, e);
+            assert_eq!(marker_of(&marker), "g3\n", "{} {}", f, how);
+            no_temp_files(&base);
+            let _ = std::fs::remove_dir_all(&base);
+        }
+    }
+
+    #[test]
+    fn f628_compares_the_generation_dirs_not_current() {
+        // g3 pruned: its own dir is gone, `current` (g4) is still there.
+        let (base, marker) = two_gens(None);
+        std::fs::remove_dir_all(base.join("g3")).unwrap();
+        let e = adopt_same_audio(&base, &marker, true).unwrap_err();
+        assert!(e.contains("not compared"), "{}", e);
+        assert_eq!(marker_of(&marker), "g3\n");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn f628_unknown_marker_keeps_it() {
+        let (base, marker) = two_gens(None);
+        std::fs::write(&marker, "garbage\n").unwrap();
+        assert!(adopt_same_audio(&base, &marker, true).is_err());
+        assert_eq!(marker_of(&marker), "garbage\n");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn f628_then_g1_checks_the_new_generation() {
+        // After the move, load_generation reads the marker = current.
+        let (base, marker) = store(true, None);
+        std::fs::write(&marker, "g2\n").unwrap();
+        assert!(load_generation(&base, &marker, &shipped()).unwrap_err()
+            .starts_with("filters changed, restart needed"));
+        // g2 has no dir: adopt refuses, the refusal stands.
+        assert!(adopt_same_audio(&base, &marker, true).is_err());
+        assert_eq!(marker_of(&marker), "g2\n");
         let _ = std::fs::remove_dir_all(&base);
     }
 }
