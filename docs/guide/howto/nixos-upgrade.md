@@ -174,7 +174,8 @@ nixos-rebuild switch --flake .#mugge-deploy --target-host ela@<ip> --use-remote-
 
 **PipeWire and WirePlumber** are pinned ahead of nixpkgs in `nix/pkgs/audio-pins.nix` (F-554), and the
 system build in `nix/pkgs/pipewire-system.nix` adds two local patches: the US-112 convolver reload and
-F-626 (`nix/patches/pipewire-ftoi-nan.patch`: a NaN sample is output as silence, not negative full scale).
+F-626 (`nix/patches/pipewire-ftoi-nan.patch`: a NaN sample is output as silence, not negative full scale;
+with F-632 also in the builtin clamp, not a DC offset at the clamp limit).
 A PipeWire bump changes the pin and keeps both patches; the `pipewire-ftoi-nan` flake check and its
 board-guard row show whether the F-626 patch still applies. See
 `docs/architecture/rt-audio-stack.md` Section 4, "The PipeWire build".

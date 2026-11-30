@@ -421,9 +421,11 @@ services that link libpipewire) runs one PipeWire build, `nix/pkgs/pipewire-syst
 WirePlumber 0.5.19, pinned ahead of nixpkgs in `nix/pkgs/audio-pins.nix` (F-554), with two local patches on top
 of the recipe's: `nix/patches/pipewire-convolver-reload.patch` (US-112) and `nix/patches/pipewire-ftoi-nan.patch`
 (F-626: at the f32 -> integer output conversion a NaN sample becomes 0, silence, instead of negative full scale;
-+/-Inf still clamp). It is not a global overlay: the desktop libraries keep the stock cached PipeWire. A
-PipeWire bump must keep both patches; the `pipewire-ftoi-nan` flake check and a board-guard row fail without
-the F-626 patch.
++/-Inf still clamp; and, with F-632 (f5e54f25), the same in the filter-graph builtin clamp, `clamp_run` in
+`plugin_builtin.c`, where a NaN would otherwise become a sustained DC offset at -(limit)). It is not a global overlay: the desktop libraries keep the stock cached PipeWire. A
+PipeWire bump must keep both patches; the `pipewire-ftoi-nan` flake check (with a negative control on the
+unpatched source) and a board-guard row fail without the F-626 patch. Amps-on row 25 (F-632, safety.md)
+depends on it.
 
 The convolver creates two PipeWire nodes:
 - **pi4audio-convolver** (`Audio/Sink`): Capture node — receives audio from
