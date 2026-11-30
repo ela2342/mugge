@@ -286,6 +286,9 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
           E2E_STACK_TIMEOUT: '60'
+          # F-629: a fixed dir for the browser e2e failure diagnostics
+          # (scripts/test-e2e.sh otherwise picks a random /tmp dir).
+          E2E_DIAG_DIR: ${{ runner.temp }}/e2e-diag
         run: |
           set -euo pipefail
           run() { echo "::group::$*"; cachix watch-exec mugge -- "$@"; echo "::endgroup::"; }
@@ -308,6 +311,19 @@ jobs:
             e2e)     run nix run .#test-e2e ;;
             *) echo "unknown suite: $SUITE"; exit 1 ;;
           esac
+
+      # F-629: the browser e2e failure diagnostics (screenshot, Playwright
+      # trace, page facts; F-580 / F-614) as a download. ONLY E2E_DIAG_DIR
+      # (the repo is public), only when the run failed, kept 7 days. Pin:
+      # SecSpec, actions/upload-artifact v7.0.2.
+      - name: Upload e2e diagnostics
+        if: failure() && matrix.suite == 'e2e'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: e2e-diag-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/e2e-diag
+          if-no-files-found: ignore
+          retention-days: 7
 
   # -----------------------------------------------------------
   # CI Gate — Final merge-readiness check
