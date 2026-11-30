@@ -46,7 +46,7 @@ def test_gate_state_unknown_code(refuse):
 
 
 def test_limiter_missing(refuse):
-    resp = refuse("limiter missing: limiter_sub2 (not in the running convolver)")
+    resp = refuse("limiter missing: limiter_sub2_lp (not in the running convolver)")
     assert resp.status_code == 409
     assert resp.json()["error"] == "limiter_missing"
     assert resp.json()["detail"] == (

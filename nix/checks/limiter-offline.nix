@@ -6,7 +6,8 @@
 # lsp-plugins of this nixpkgs (the same package the Pi's PipeWire gets) with
 # exactly the settings in limiter-record.json:
 # +6 dBFS sine/kick at gain 0 dB -> output peak <= the ceiling; the venue
-# gain with <= 0 dBFS input -> gain reduction 0. The conf wiring itself is
+# gain with <= 0 dBFS input -> gain reduction 0; out_latency 96 and the same
+# impulse sample on all 4 (F-627). The conf wiring itself is
 # board-guard's (conf = record) and the on-Pi readback's.
 { pkgs }:
 pkgs.runCommandCC "limiter-offline" {

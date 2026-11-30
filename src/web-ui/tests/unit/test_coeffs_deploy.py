@@ -446,7 +446,7 @@ class TestRecordsF348:
         good = profile_record(PROFILE, profile, ids, REPO / "configs/hardware", files)
         assert cs.records_for(files, PROFILE, profile, ids, REPO / "configs/hardware", good)
         bad = copy.deepcopy(good)
-        bad["instances"]["limiter_sub1"]["th"] *= 2
+        bad["instances"]["limiter_sub1_lp"]["th"] *= 2
         with pytest.raises(cs.StoreError, match="does not match its recomputation"):
             cs.records_for(files, PROFILE, profile, ids, REPO / "configs/hardware", bad)
 

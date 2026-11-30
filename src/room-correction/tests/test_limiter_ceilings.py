@@ -42,7 +42,8 @@ def test_mains_match_ae_r4(boot):
         assert e["limit"] == "heat"
         assert e["dbfs"] == pytest.approx(-33.85, abs=0.01)
         assert e["k_isp_db"] == 3.0          # full band: the cap
-    assert boot["mains_th"] == pytest.approx(0.0203, abs=0.00005)
+    th = lc.instance_th(boot)
+    assert th["limiter_left_hp"] == th["limiter_right_hp"] == pytest.approx(0.0203, abs=0.00005)
 
 
 def test_sub_follows_the_identity_data(boot, inputs):
@@ -89,30 +90,32 @@ def test_k_isp_is_the_role_worst_case_with_or_without_firs(inputs):
     assert all(e["fir_sha256"] is None for e in r["slots"].values())
 
 
-def test_mains_share_the_lower_ceiling(inputs):
-    """E3: one stereo instance, th = min(left, right)."""
+def test_mains_each_keep_their_own_ceiling(inputs):
+    """F-627 (owner per-pair rule): one mono limiter per main, each at its
+    OWN speaker + amp value; a weaker right never lowers the left."""
     p, i, amp, dac = inputs
     p = copy.deepcopy(p)
     i = copy.deepcopy(i)
     i["weaker"] = dict(i[p["speakers"]["sat_right"]["identity"]], max_power_watts=3)
     p["speakers"]["sat_right"]["identity"] = "weaker"
     r = lc.compute_ceilings(p, i, amp, dac, None)
-    assert r["mains_th"] == r["slots"]["combined_right_hp.wav"]["mult"]
-    assert r["mains_th"] < r["slots"]["combined_left_hp.wav"]["mult"]
+    th = lc.instance_th(r)
+    assert th["limiter_right_hp"] == r["slots"]["combined_right_hp.wav"]["mult"]
+    assert th["limiter_left_hp"] == r["slots"]["combined_left_hp.wav"]["mult"]
+    assert th["limiter_right_hp"] < th["limiter_left_hp"]
+    assert sorted(lc.INSTANCES) == sorted(th) == [
+        "limiter_left_hp", "limiter_right_hp", "limiter_sub1_lp", "limiter_sub2_lp"]
 
 
 def test_record_pins_r2_parameters_and_fir_shas(boot):
     rec = lc.record(boot, lc.BOOT_PROFILE)
-    for inst in ("limiter_mains", "limiter_sub1", "limiter_sub2"):
+    for inst in ("limiter_left_hp", "limiter_right_hp", "limiter_sub1_lp", "limiter_sub2_lp"):
         r = rec["instances"][inst]
+        assert r["plugin"].endswith("/limiter_mono") and "slink" not in r
         assert {k: r[k] for k in lc.PINNED} == {
             "ovs": 0, "lk": 2.0, "at": 2.0, "rt": 20.0, "mode": 1, "knee": 1.0,
             "boost": 0, "alr": 0, "g_in": 1.0, "g_out": 1.0, "dith": 0,
             "enabled": 1, "extsc": 0, "scp": 1.0}  # F-607
-    # F-607: stereo link on the stereo (mains) instance only.
-    assert rec["instances"]["limiter_mains"]["slink"] == 100.0
-    assert "slink" not in rec["instances"]["limiter_sub1"]
-    assert "slink" not in rec["instances"]["limiter_sub2"]
     assert rec["fir_sha256"]["combined_left_hp.wav"] == (
         "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6")
     for n, b in rec["backstop"].items():
@@ -142,8 +145,9 @@ def test_local_demo_splice_from_its_own_firs(tmp_path, capsys):
     assert lc.main(["--root", str(ROOT), "--write", "--conf", str(conf),
                     "--record", str(rec), "--fir-dir", str(fir)]) == 0
     text = conf.read_text()
-    for inst in ("limiter_mains", "limiter_sub1", "limiter_sub2"):
+    for inst in ("limiter_left_hp", "limiter_right_hp", "limiter_sub1_lp", "limiter_sub2_lp"):
         assert f"name    = {inst}" in text
+    assert "limiter_mains" not in text
     r = json.loads(rec.read_text())
     # F-348 (AE 39e268c3): the role's K_isp, whatever the FIR (dirac = full
     # band here, f_max 24 kHz): mains the 3 dB cap, subs at 2 kHz.
@@ -212,9 +216,9 @@ def test_shipped_record_boots_every_limiter_at_its_own_value(boot):
     the boot profile, so it is silent (clamp 0)."""
     rec = lc.shipped_record(boot, lc.BOOT_PROFILE)
     th = {i: r["th"] for i, r in rec["instances"].items()}
-    assert th["limiter_mains"] == 0.0203031
-    assert th["limiter_sub1"] == 0.180444
-    assert th["limiter_sub2"] == lc.LSP_TH_MIN
+    assert th["limiter_left_hp"] == th["limiter_right_hp"] == 0.0203031
+    assert th["limiter_sub1_lp"] == 0.180444
+    assert th["limiter_sub2_lp"] == lc.LSP_TH_MIN
     b = rec["backstop"]
     assert b["clamp_left_hp"] == b["clamp_right_hp"] == 0.0215061
     assert b["clamp_sub1_lp"] == 0.191136
@@ -275,8 +279,10 @@ def test_user_set_wins_over_data(inputs):
     assert e["limit"] == lc.LIMIT_USER_SET == "user-set" and e["dbfs"] == -20.0
     assert e["override_dbfs"] == -20.0 and e["override_clamped"] is False
     assert e["data_dbfs"] is not None and e["data_dbfs"] != -20.0
-    # The stereo mains share one limiter: min(L, R) = the unchanged right.
-    assert r["mains_th"] == r["slots"]["combined_right_hp.wav"]["mult"]
+    # F-627: the left limiter takes the owner's value; the right keeps its own.
+    th = lc.instance_th(r)
+    assert th["limiter_left_hp"] == e["mult"]
+    assert th["limiter_right_hp"] == r["slots"]["combined_right_hp.wav"]["mult"] != e["mult"]
 
 
 def test_user_set_above_the_cap_is_capped(inputs):

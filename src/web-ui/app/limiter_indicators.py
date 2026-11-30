@@ -43,11 +43,12 @@ import time
 log = logging.getLogger(__name__)
 
 # Chip -> (record node, USBStreamer channel index, limiter instance, name).
+# F-627: one mono limiter per speaker channel, limiter_<node>.
 CHIPS = {
-    "L": ("left_hp", 0, "limiter_mains", "Left"),
-    "R": ("right_hp", 1, "limiter_mains", "Right"),
-    "S1": ("sub1_lp", 2, "limiter_sub1", "Sub 1"),
-    "S2": ("sub2_lp", 3, "limiter_sub2", "Sub 2"),
+    "L": ("left_hp", 0, "limiter_left_hp", "Left"),
+    "R": ("right_hp", 1, "limiter_right_hp", "Right"),
+    "S1": ("sub1_lp", 2, "limiter_sub1_lp", "Sub 1"),
+    "S2": ("sub2_lp", 3, "limiter_sub2_lp", "Sub 2"),
 }
 SLOT_FILES = {"combined_left_hp.wav": "L", "combined_right_hp.wav": "R",
               "combined_sub1_lp.wav": "S1", "combined_sub2_lp.wav": "S2"}
@@ -72,9 +73,9 @@ WORDS = {
     "normal": "Limiter ready.",  # UX 9d38c226 (a)
     "unknown": "Limiter state can't be read.",
 }
-# UX 9d38c226 (c), verbatim: the stereo mains instance limits both.
-MAINS_MISSING = ("Not applied: the mains limiter (Left and Right) is missing, "
-                 "so Left and Right are not protected.")
+# F-627: GM's refusal of a generation published before the per-speaker
+# limiters (limiter_guard.rs PRE_F627_RECORD, verbatim).
+PRE_F627 = "these filters were published before the per-speaker limiters; publish them again"
 # GM's finding for a slot without a speaker (limiter_ceilings, #99).
 NO_SPEAKER = "No speaker on {name}: this output stays silent."
 WHAT_PROFILE = "the speaker profile"
@@ -185,8 +186,6 @@ def chips(gm_limiter: dict | None, detector: BackstopDetector | None,
                                     value=_fmt_dbfs((channels.get(node) or {}).get("dbfs")))
         if state == "off" and (channels.get(node) or {}).get("limit") == "no-speaker":
             words = NO_SPEAKER.format(name=name)
-        if state == "missing" and fault[1] == {"L", "R"}:
-            words = MAINS_MISSING
         out[chip] = {"state": state, "count": count, "words": words}
     return {"chips": out}
 
@@ -196,11 +195,11 @@ def refusal_message(reason: str) -> tuple[str, str] | None:
     fault = _classify(reason)
     if fault is None:
         return None
+    if reason.startswith(PRE_F627):
+        return "limiter_mismatch", f"Not applied: {PRE_F627}."
     state, which, what = fault
     names = [CHIPS[c][3] for c in CHIPS if c in which]
     name = " and ".join(names) if len(names) <= 2 else "every speaker"
-    if state == "missing" and which == {"L", "R"}:
-        return "limiter_missing", MAINS_MISSING
     if state == "missing":
         verb = "is" if len(names) == 1 else "are"
         text = (f"Not applied: the {name} limiter is missing, so {name} "

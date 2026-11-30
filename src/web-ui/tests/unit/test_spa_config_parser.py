@@ -102,9 +102,9 @@ class TestExtractTopology:
 
     def test_limiter_nodes(self, topology):
         lims = {n["name"]: n for n in topology["nodes"] if n["type"] == "lv2"}
-        assert set(lims) == {"limiter_mains", "limiter_sub1", "limiter_sub2"}
-        assert lims["limiter_mains"]["plugin"].endswith("/limiter_stereo")
-        assert lims["limiter_sub1"]["plugin"].endswith("/limiter_mono")
+        # F-627: one mono limiter per speaker channel.
+        assert set(lims) == {"limiter_left_hp", "limiter_right_hp", "limiter_sub1_lp", "limiter_sub2_lp"}
+        assert all(n["plugin"].endswith("/limiter_mono") for n in lims.values())
 
     def test_convolver_nodes(self, topology):
         convolvers = [n for n in topology["nodes"] if n["label"] == "convolver"]
@@ -152,8 +152,7 @@ class TestExtractTopology:
 
     def test_link_pairing(self, topology):
         pairs = {(l["output_node"], l["input_node"]) for l in topology["links"]}
-        lim = {"left_hp": "limiter_mains", "right_hp": "limiter_mains",
-               "sub1_lp": "limiter_sub1", "sub2_lp": "limiter_sub2"}
+        lim = {ch: f"limiter_{ch}" for ch in ("left_hp", "right_hp", "sub1_lp", "sub2_lp")}
         for ch, l in lim.items():
             assert (f"conv_{ch}", f"delay_{ch}") in pairs
             assert (f"delay_{ch}", f"gain_{ch}") in pairs

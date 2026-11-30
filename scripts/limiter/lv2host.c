@@ -15,7 +15,8 @@
  * when the file's channels differ from the audio inputs or there is no audio
  * output); control outputs and atom ports
  * get scratch buffers (atom ports are connectionOptional in LSP, an empty
- * sequence is given anyway).
+ * sequence is given anyway). After the run, each control output is printed
+ * to stdout as "out SYMBOL VALUE" (F-627: the limiters' out_latency).
  */
 #include <lilv/lilv.h>
 #include <lv2/atom/atom.h>
@@ -149,6 +150,11 @@ int main(int argc, char **argv) {
         for (sf_count_t f = 0; f < n; f++)
             for (int c = 0; c < n_aout; c++) obuf[f * n_aout + c] = aout[c][f];
         sf_writef_float(out, obuf, n);
+    }
+    for (uint32_t p = 0; p < n_ports; p++) {
+        const LilvPort *port = lilv_plugin_get_port_by_index(plugin, p);
+        if (lilv_port_is_a(plugin, port, control) && !lilv_port_is_a(plugin, port, input))
+            printf("out %s %.9g\n", lilv_node_as_string(lilv_port_get_symbol(plugin, port)), ctl[p]);
     }
     lilv_instance_deactivate(inst);
     lilv_instance_free(inst);

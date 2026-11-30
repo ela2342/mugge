@@ -264,8 +264,8 @@ class SpeakerLimiter(unittest.TestCase):
     """Limiter r4 (AE 6edb243d on r2 5ed405ab): on each speaker channel
     conv_* -> gain_* -> limiter -> backstop clamp_* -> out, and nothing
     bypasses the limiter (it is the last level-changing stage)."""
-    CH = {"left_hp": ("limiter_mains", "in_l", "out_l"), "right_hp": ("limiter_mains", "in_r", "out_r"),
-          "sub1_lp": ("limiter_sub1", "in", "out"), "sub2_lp": ("limiter_sub2", "in", "out")}
+    # F-627: one mono limiter per speaker channel, limiter_<node>.
+    CH = {c: (f"limiter_{c}", "in", "out") for c in ("left_hp", "right_hp", "sub1_lp", "sub2_lp")}
 
     def setUp(self):
         self.t = open(ENV("CONVOLVER_CONF")).read()
@@ -287,7 +287,8 @@ class SpeakerLimiter(unittest.TestCase):
             self.assertNotIn(f'"gain_{c}:Out"\n', self.t.split("outputs")[-1])
 
     def test_limiter_nodes_pinned(self):
-        for lim in ("limiter_mains", "limiter_sub1", "limiter_sub2"):
+        self.assertNotIn("limiter_mains", self.t)
+        for lim, _, _ in self.CH.values():
             m = re.search(r'type\s*=\s*lv2\s+name\s*=\s*' + lim + r'\s+plugin\s*=\s*"([^"]+)"\s+control\s*=\s*\{([^}]*)\}', self.t)
             self.assertIsNotNone(m, lim)
             ctl = {k: float(v) for k, v in re.findall(r'"(\w+)"\s*=\s*(-?[0-9.e-]+)', m.group(2))}
@@ -300,7 +301,7 @@ class SpeakerLimiter(unittest.TestCase):
         """Each backstop sits 0.5 dB above its limiter's threshold, except a
         SILENT slot (no speaker / no power data, owner rule #99): clamp 0."""
         th = {lim: float(re.search(r'name\s*=\s*' + lim + r'\s+plugin[^{]*\{[^}]*"th"\s*=\s*([0-9.e-]+)', self.t).group(1))
-              for lim in ("limiter_mains", "limiter_sub1", "limiter_sub2")}
+              for lim, _, _ in self.CH.values()}
         for c, (lim, _, _) in self.CH.items():
             m = re.search(r'name\s*=\s*clamp_' + c + r'\s+label\s*=\s*clamp\s+control\s*=\s*\{([^}]*)\}', self.t)
             self.assertIsNotNone(m, c)

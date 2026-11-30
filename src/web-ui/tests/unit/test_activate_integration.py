@@ -110,11 +110,9 @@ class TestActivationPublishes:
             assert got["fir_sha256"][n] == sums[n]   # GM's G2
         # The shipped profile's own ceilings are within the shipped caps.
         shipped = json.loads((REPO / "configs/pipewire/limiter-record.json").read_text())
-        for inst, slots in (("limiter_mains", ("left_hp", "right_hp")),
-                            ("limiter_sub1", ("sub1_lp",)), ("limiter_sub2", ("sub2_lp",))):
-            for node in slots:
-                cap = shipped["caps"][node]["amp_clip_cap"]
-                assert got["instances"][inst]["th"] <= cap * 10 ** (0.01 / 20), (inst, node)
+        for node in ("left_hp", "right_hp", "sub1_lp", "sub2_lp"):   # F-627: limiter_<node>
+            cap = shipped["caps"][node]["amp_clip_cap"]
+            assert got["instances"][f"limiter_{node}"]["th"] <= cap * 10 ** (0.01 / 20), node
 
     def test_delays_in_seconds_from_the_profile(self, env):
         p = env["configs"] / "speakers" / "profiles" / f"{PROFILE}.yml"

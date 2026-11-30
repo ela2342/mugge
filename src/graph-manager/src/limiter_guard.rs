@@ -8,7 +8,7 @@
 //!   "limiter missing" (AE indicator fact S2);
 //! - `th` differs from the record by more than 0.01 dB, or a pinned setting
 //!   (ovs, lk, at, rt, mode, knee, boost, alr, g_in, g_out, dith, and since
-//!   F-607 enabled, extsc, scp, and slink on the stereo mains) differs:
+//!   F-607 enabled, extsc and scp) differs:
 //!   "limiter mismatch" (S3).
 //! Since F-348 the open_gate order lives in open_guard.rs: the limiters boot
 //! at the lowest shipped ceiling and GM writes the loaded generation's th,
@@ -79,6 +79,13 @@ pub struct SlotInfo {
 pub const SPEAKER_SLOTS: [&str; 4] = [
     "combined_left_hp.wav", "combined_right_hp.wav", "combined_sub1_lp.wav", "combined_sub2_lp.wav",
 ];
+/// F-627: a record that names the limiter instances from before the
+/// per-speaker limiters (limiter_mains, limiter_sub1, limiter_sub2) is refused
+/// with this text alone: the fix is one click (publish the filters again).
+pub const PRE_F627_RECORD: &str =
+    "these filters were published before the per-speaker limiters; publish them again";
+const PRE_F627_INSTANCES: [&str; 3] = ["limiter_mains", "limiter_sub1", "limiter_sub2"];
+
 /// f_max comparison slack (Hz): the same function on the same bin grid.
 const F_MAX_SLACK_HZ: f64 = 0.5;
 
@@ -98,6 +105,9 @@ impl LimiterRecord {
             .ok_or_else(|| "limiter record: no instances".to_string())?;
         if inst.is_empty() {
             return Err("limiter record: no instances".to_string());
+        }
+        if PRE_F627_INSTANCES.iter().any(|n| inst.contains_key(*n)) {
+            return Err(PRE_F627_RECORD.to_string());
         }
         let mut instances = BTreeMap::new();
         for (name, ctl) in inst {
@@ -363,9 +373,9 @@ mod tests {
     const RECORD: &str = r#"{
       "profile": "2way-200hz-markaudio-ultimax",
       "instances": {
-        "limiter_mains": {"plugin": "http://lsp-plug.in/plugins/lv2/limiter_stereo",
+        "limiter_left_hp": {"plugin": "http://lsp-plug.in/plugins/lv2/limiter_mono",
                           "th": 0.020303, "lk": 2.0, "at": 2.0, "rt": 20.0, "mode": 1, "boost": 0, "alr": 0},
-        "limiter_sub1": {"plugin": "x", "th": 0.171592, "lk": 2.0, "mode": 1, "boost": 0, "alr": 0}
+        "limiter_sub1_lp": {"plugin": "x", "th": 0.171592, "lk": 2.0, "mode": 1, "boost": 0, "alr": 0}
       }
     }"#;
 
@@ -373,10 +383,10 @@ mod tests {
         let mut v = vec![("gain_left_hp:Mult".to_string(), 0.0)];
         for (k, x) in [("th", 0.020303), ("lk", 2.0), ("at", 2.0), ("rt", 20.0), ("mode", 1.0),
                        ("boost", 0.0), ("alr", 0.0)] {
-            v.push((format!("limiter_mains:{}", k), x));
+            v.push((format!("limiter_left_hp:{}", k), x));
         }
         for (k, x) in [("th", 0.171592), ("lk", 2.0), ("mode", 1.0), ("boost", 0.0), ("alr", 0.0)] {
-            v.push((format!("limiter_sub1:{}", k), x));
+            v.push((format!("limiter_sub1_lp:{}", k), x));
         }
         v
     }
@@ -395,8 +405,8 @@ mod tests {
         let r = LimiterRecord::parse(RECORD).unwrap();
         assert_eq!(r.profile, "2way-200hz-markaudio-ultimax");
         assert_eq!(r.instances.len(), 2);
-        assert!(!r.instances["limiter_mains"].contains_key("plugin"));
-        assert_eq!(r.instances["limiter_sub1"]["th"], 0.171592);
+        assert!(!r.instances["limiter_left_hp"].contains_key("plugin"));
+        assert_eq!(r.instances["limiter_sub1_lp"]["th"], 0.171592);
     }
 
     #[test]
@@ -412,25 +422,25 @@ mod tests {
         let r = LimiterRecord::parse(RECORD).unwrap();
         assert_eq!(check(&r, &good()), Ok(()));
         // within 0.01 dB
-        let v = with(good(), "limiter_sub1:th", 0.171592 * 1.0005);
+        let v = with(good(), "limiter_sub1_lp:th", 0.171592 * 1.0005);
         assert_eq!(check(&r, &v), Ok(()));
     }
 
     #[test]
     fn missing_instance_is_refused() {
         let r = LimiterRecord::parse(RECORD).unwrap();
-        let v: Vec<_> = good().into_iter().filter(|(k, _)| !k.starts_with("limiter_sub1:")).collect();
+        let v: Vec<_> = good().into_iter().filter(|(k, _)| !k.starts_with("limiter_sub1_lp:")).collect();
         let e = check(&r, &v).unwrap_err();
-        assert!(e.starts_with("limiter missing: limiter_sub1"), "{}", e);
+        assert!(e.starts_with("limiter missing: limiter_sub1_lp"), "{}", e);
     }
 
     #[test]
     fn th_off_by_more_than_0_01_db_is_refused() {
         let r = LimiterRecord::parse(RECORD).unwrap();
-        let v = with(good(), "limiter_mains:th", 0.020303 * 1.002); // +0.017 dB
+        let v = with(good(), "limiter_left_hp:th", 0.020303 * 1.002); // +0.017 dB
         let e = check(&r, &v).unwrap_err();
-        assert!(e.starts_with("limiter mismatch: limiter_mains th"), "{}", e);
-        let v = with(good(), "limiter_mains:th", 1.0); // LSP default
+        assert!(e.starts_with("limiter mismatch: limiter_left_hp th"), "{}", e);
+        let v = with(good(), "limiter_left_hp:th", 1.0); // LSP default
         assert!(check(&r, &v).is_err());
     }
 
@@ -447,9 +457,9 @@ mod tests {
         assert_eq!(v["channels"]["sub2_lp"]["limit"], "no-speaker");
         assert_eq!(v["silent"], serde_json::json!(["sub2_lp"]));
         assert_eq!(v["channels"]["right_hp"]["backstop"], 0.0215061);
-        let v = status_json(&rec, &Some(Err("limiter missing: limiter_sub1 (x)".into())));
+        let v = status_json(&rec, &Some(Err("limiter missing: limiter_sub1_lp (x)".into())));
         assert_eq!((v["checked"].clone(), v["ok"].clone()), (serde_json::json!(true), serde_json::json!(false)));
-        assert_eq!(v["reason"], "limiter missing: limiter_sub1 (x)");
+        assert_eq!(v["reason"], "limiter missing: limiter_sub1_lp (x)");
         assert_eq!(status_json(&rec, &Some(Ok(())))["ok"], true);
         assert_eq!(status_json(&None, &None)["record"], "none");
         assert_eq!(status_json(&Some(Err("bad".into())), &None)["record"], "unreadable");
@@ -461,17 +471,24 @@ mod tests {
     /// no configs/): limiter_ceilings.py --write writes both, and its
     /// --check (test_shipped_conf_and_record_are_current) fails if they differ.
     ///
-    /// F-607: the SHIPPED record pins enabled, extsc, scp (all 3 instances)
-    /// and slink (the stereo mains), so a bypassed limiter is refused.
+    /// F-607: the SHIPPED record pins enabled, extsc and scp (all 4
+    /// instances, F-627: one mono limiter per speaker, no slink), so a
+    /// bypassed limiter is refused.
     #[test]
-    fn shipped_record_pins_enabled_extsc_scp_slink() {
+    fn shipped_record_pins_enabled_extsc_scp() {
         let r = LimiterRecord::parse(include_str!("../tests/fixtures/limiter-record.json"))
             .unwrap();
-        for inst in ["limiter_mains", "limiter_sub1", "limiter_sub2"] {
-            let c = &r.instances[inst];
+        let names: Vec<&str> = r.instances.keys().map(|k| k.as_str()).collect();
+        assert_eq!(names, ["limiter_left_hp", "limiter_right_hp", "limiter_sub1_lp", "limiter_sub2_lp"]);
+        for inst in &names {
+            let c = &r.instances[*inst];
             assert_eq!((c["enabled"], c["extsc"], c["scp"]), (1.0, 0.0, 1.0), "{}", inst);
+            assert!(!c.contains_key("slink"), "{}", inst);
+            // F-627: the same latency settings on all 4 (L/R stay aligned).
+            for k in ["lk", "ovs", "mode", "at", "rt"] {
+                assert_eq!(c[k], r.instances["limiter_left_hp"][k], "{} {}", inst, k);
+            }
         }
-        assert_eq!(r.instances["limiter_mains"]["slink"], 100.0);
         // The running graph as recorded passes; each of the 4 changed is refused.
         let live: Vec<(String, f64)> = r
             .instances
@@ -479,24 +496,34 @@ mod tests {
             .flat_map(|(i, c)| c.iter().map(move |(k, v)| (format!("{}:{}", i, k), *v)))
             .collect();
         assert_eq!(check(&r, &live), Ok(()));
-        let e = check(&r, &with(live.clone(), "limiter_sub1:enabled", 0.0)).unwrap_err();
-        assert_eq!(e, "limiter mismatch: limiter_sub1 enabled 0 vs record 1");
-        for (key, bad) in [("limiter_mains:extsc", 1.0), ("limiter_sub2:scp", 0.5),
-                           ("limiter_mains:slink", 0.0)] {
+        let e = check(&r, &with(live.clone(), "limiter_sub1_lp:enabled", 0.0)).unwrap_err();
+        assert_eq!(e, "limiter mismatch: limiter_sub1_lp enabled 0 vs record 1");
+        for (key, bad) in [("limiter_right_hp:extsc", 1.0), ("limiter_sub2_lp:scp", 0.5),
+                           ("limiter_left_hp:scp", 0.0)] {
             let e = check(&r, &with(live.clone(), key, bad)).unwrap_err();
             assert!(e.starts_with("limiter mismatch: "), "{}: {}", key, e);
         }
-        let no_enabled: Vec<_> = live.into_iter().filter(|(k, _)| k != "limiter_mains:enabled").collect();
+        let no_enabled: Vec<_> = live.into_iter().filter(|(k, _)| k != "limiter_left_hp:enabled").collect();
         assert!(check(&r, &no_enabled).unwrap_err().contains("enabled not readable"));
+    }
+
+    #[test]
+    fn pre_f627_record_is_refused_with_the_plain_text() {
+        for old in ["limiter_mains", "limiter_sub1", "limiter_sub2"] {
+            let json = format!(r#"{{"instances": {{"{}": {{"th": 0.02}}}}}}"#, old);
+            assert_eq!(LimiterRecord::parse(&json).unwrap_err(), PRE_F627_RECORD);
+        }
+        assert_eq!(PRE_F627_RECORD,
+                   "these filters were published before the per-speaker limiters; publish them again");
     }
 
     #[test]
     fn pinned_setting_differs_is_refused() {
         let r = LimiterRecord::parse(RECORD).unwrap();
-        let v = with(good(), "limiter_mains:boost", 1.0); // the LSP default
+        let v = with(good(), "limiter_left_hp:boost", 1.0); // the LSP default
         let e = check(&r, &v).unwrap_err();
-        assert_eq!(e, "limiter mismatch: limiter_mains boost 1 vs record 0");
-        let v: Vec<_> = good().into_iter().filter(|(k, _)| k != "limiter_sub1:alr").collect();
+        assert_eq!(e, "limiter mismatch: limiter_left_hp boost 1 vs record 0");
+        let v: Vec<_> = good().into_iter().filter(|(k, _)| k != "limiter_sub1_lp:alr").collect();
         assert!(check(&r, &v).unwrap_err().contains("alr not readable"));
     }
 
@@ -525,7 +552,7 @@ mod tests {
         std::os::unix::fs::symlink("g2", base.join("current")).unwrap();
         let marker = base.join("loaded");
         std::fs::write(&marker, "g2\n").unwrap();
-        let rec = LimiterRecord::parse(r#"{"instances": {"limiter_sub1": {"th": 0.18}},
+        let rec = LimiterRecord::parse(r#"{"instances": {"limiter_sub1_lp": {"th": 0.18}},
             "slots": {"combined_left_hp.wav": {"f_max_hz": 24000.0}, "combined_right_hp.wav": {"f_max_hz": 24000.0},
                       "combined_sub1_lp.wav": {"f_max_hz": 1122.1}, "combined_sub2_lp.wav": {"f_max_hz": null}}}"#).unwrap();
         (base, marker, rec)
@@ -573,16 +600,16 @@ mod tests {
     fn pw_dump_params_from_the_convolver_node() {
         let dump = r#"[
           {"type": "PipeWire:Interface:Node", "info": {"props": {"node.name": "other"},
-            "params": {"Props": [{"params": ["limiter_mains:th", 9.0]}]}}},
+            "params": {"Props": [{"params": ["limiter_left_hp:th", 9.0]}]}}},
           {"type": "PipeWire:Interface:Node", "info": {"props": {"node.name": "pi4audio-convolver"},
             "params": {"Props": [{"volume": 1.0}, {"params": ["gain_left_hp:Mult", 0.0,
-              "limiter_mains:th", 0.020303, "limiter_mains:mode", 1, "bogus", "x"]}]}}}
+              "limiter_left_hp:th", 0.020303, "limiter_left_hp:mode", 1, "bogus", "x"]}]}}}
         ]"#;
         let p = parse_pw_dump_params(dump).unwrap();
         assert_eq!(p, vec![
             ("gain_left_hp:Mult".to_string(), 0.0),
-            ("limiter_mains:th".to_string(), 0.020303),
-            ("limiter_mains:mode".to_string(), 1.0),
+            ("limiter_left_hp:th".to_string(), 0.020303),
+            ("limiter_left_hp:mode".to_string(), 1.0),
         ]);
         assert!(parse_pw_dump_params("[]").is_err());
     }

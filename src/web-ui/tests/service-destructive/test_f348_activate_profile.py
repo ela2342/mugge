@@ -152,7 +152,7 @@ def test_activate_second_profile_then_open_applies_its_limits(local_demo_url,
     assert sorted(p.name for p in conf_dir.iterdir()) == confs_before, "activation wrote a conf"
     rec = json.loads((store / gen / "limiter.json").read_text())
     assert json.loads((store / gen / "meta.json").read_text())["profile"] == PROFILE
-    want_th = {i: rec["instances"][i]["th"] for i in ("limiter_mains", "limiter_sub1", "limiter_sub2")}
+    want_th = {i: rec["instances"][i]["th"] for i in ("limiter_left_hp", "limiter_right_hp", "limiter_sub1_lp", "limiter_sub2_lp")}
     print(f"F-348: {PROFILE} -> {gen}: th dBFS { {k: round(_db(v), 2) for k, v in want_th.items()} }")
 
     # Restart the chain on the new generation; the limiters boot low.
@@ -175,8 +175,7 @@ def test_activate_second_profile_then_open_applies_its_limits(local_demo_url,
         got = _props(keys)
         for i, th in want_th.items():
             assert abs(_db(got[f"{i}:th"]) - _db(th)) < TOL_DB, (i, got[f"{i}:th"], th)
-        inst_of = {"left_hp": "limiter_mains", "right_hp": "limiter_mains",
-                   "sub1_lp": "limiter_sub1", "sub2_lp": "limiter_sub2"}
+        inst_of = {n: f"limiter_{n}" for n in ("left_hp", "right_hp", "sub1_lp", "sub2_lp")}
         for node, inst in inst_of.items():
             clamp = rec["backstop"][f"clamp_{node}"]
             assert abs(_db(got[f"clamp_{node}:Max"]) - _db(clamp)) < TOL_DB, (node, got)

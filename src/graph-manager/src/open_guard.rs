@@ -21,7 +21,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::limiter_guard::{LimiterRecord, SPEAKER_SLOTS, TH_TOLERANCE_DB};
+use crate::limiter_guard::{LimiterRecord, PRE_F627_RECORD, SPEAKER_SLOTS, TH_TOLERANCE_DB};
 
 /// The backstop clamp sits 0.5 dB above the limiter threshold (r2 §4 C3).
 pub const CLAMP_ABOVE_TH_DB: f64 = 0.5;
@@ -32,12 +32,13 @@ pub const DELAY_TOLERANCE_S: f64 = 1.0 / 48_000.0;
 pub const CONVOLVER: &str = "pi4audio-convolver";
 pub const CONVOLVER_OUT: &str = "pi4audio-convolver-out";
 
-/// Speaker node -> its limiter instance (the conf's chains).
+/// Speaker node -> its limiter instance (the conf's chains). F-627: one
+/// mono limiter per speaker node, `limiter_<node>` (the identity map).
 pub const NODES: [(&str, &str); 4] = [
-    ("left_hp", "limiter_mains"),
-    ("right_hp", "limiter_mains"),
-    ("sub1_lp", "limiter_sub1"),
-    ("sub2_lp", "limiter_sub2"),
+    ("left_hp", "limiter_left_hp"),
+    ("right_hp", "limiter_right_hp"),
+    ("sub1_lp", "limiter_sub1_lp"),
+    ("sub2_lp", "limiter_sub2_lp"),
 ];
 
 fn lin(db: f64) -> f64 {
@@ -177,8 +178,11 @@ pub fn load_generation_as(dir: &Path, loaded: String, shipped: &LimiterRecord)
     }
     match verified_text(&gen_dir, &loaded, &sums, "limiter.json")? {
         Some(text) => {
-            let record = LimiterRecord::parse(&text)
-                .map_err(|e| format!("{}/limiter.json: {}", loaded, e))?;
+            // F-627: a record from before the per-speaker limiters gets the
+            // plain text alone (the owner's fix is one click: publish again).
+            let record = LimiterRecord::parse(&text).map_err(|e| {
+                if e == PRE_F627_RECORD { e } else { format!("{}/limiter.json: {}", loaded, e) }
+            })?;
             for slot in SPEAKER_SLOTS {
                 if record.fir_sha256.get(slot) != wav_shas.get(slot) {
                     return Err(format!(
@@ -442,7 +446,6 @@ pub fn plan_writes(shipped: &LimiterRecord, gen: &Generation, params: &BTreeMap<
 {
     let tol = lin(TH_TOLERANCE_DB);
     let mut writes = Vec::new();
-    let mut done_inst: Vec<&str> = Vec::new();
     for (node, inst) in NODES {
         let th = *gen
             .record
@@ -461,10 +464,7 @@ pub fn plan_writes(shipped: &LimiterRecord, gen: &Generation, params: &BTreeMap<
         if clamp == 0.0 {
             // Owner rule (#99): a SILENT slot (no speaker / no power data):
             // the clamp passes nothing, whatever the limiter's th.
-            if !done_inst.contains(&inst) {
-                writes.push(Write { key: format!("{}:th", inst), value: th, kind: WriteKind::Level });
-                done_inst.push(inst);
-            }
+            writes.push(Write { key: format!("{}:th", inst), value: th, kind: WriteKind::Level });
             writes.push(Write { key: format!("clamp_{}:Min", node), value: 0.0, kind: WriteKind::Level });
             writes.push(Write { key: format!("clamp_{}:Max", node), value: 0.0, kind: WriteKind::Level });
             // AE (D-124): a HARD zero, not only the clamp: the slot's gain is
@@ -491,10 +491,7 @@ pub fn plan_writes(shipped: &LimiterRecord, gen: &Generation, params: &BTreeMap<
         if clamp > cap * lin(CLAMP_ABOVE_TH_DB) * tol {
             return Err(format!("limiter above the cap: clamp_{} {:.2} dBFS", node, db(clamp)));
         }
-        if !done_inst.contains(&inst) {
-            writes.push(Write { key: format!("{}:th", inst), value: th, kind: WriteKind::Level });
-            done_inst.push(inst);
-        }
+        writes.push(Write { key: format!("{}:th", inst), value: th, kind: WriteKind::Level });
         writes.push(Write { key: format!("clamp_{}:Min", node), value: -clamp, kind: WriteKind::Level });
         writes.push(Write { key: format!("clamp_{}:Max", node), value: clamp, kind: WriteKind::Level });
         let d = gen.delays.get(node).copied().unwrap_or(0.0);
@@ -595,7 +592,7 @@ mod tests {
     /// A generation with the sub th set to `sub_db` (and its clamps).
     fn gen_with_sub(sub_db: f64) -> Generation {
         let mut g = seed_gen();
-        for (node, inst) in [("sub1_lp", "limiter_sub1"), ("sub2_lp", "limiter_sub2")] {
+        for (node, inst) in [("sub1_lp", "limiter_sub1_lp"), ("sub2_lp", "limiter_sub2_lp")] {
             g.record.instances.get_mut(inst).unwrap().insert("th".into(), lin(sub_db));
             g.record.backstop.insert(format!("clamp_{}", node), lin(sub_db + CLAMP_ABOVE_TH_DB));
         }
@@ -643,9 +640,9 @@ mod tests {
         let boot = boot_writes(&s, &p);
         assert_eq!(check_drift(&boot, &p), Ok(()));         // at boot: no red chips
         let mut q = p.clone();
-        q.insert("limiter_sub1:th".into(), 0.5);
+        q.insert("limiter_sub1_lp:th".into(), 0.5);
         let e = check_drift(&boot, &q).unwrap_err();
-        assert!(e.starts_with("limiter mismatch: limiter_sub1 drifted"), "{}", e);
+        assert!(e.starts_with("limiter mismatch: limiter_sub1_lp drifted"), "{}", e);
         // After an open: the plan's writes are what GM last wrote.
         // A generation with other sub limits (the seed now equals the boot).
         let w = plan_writes(&s, &gen_with_sub(-20.0), &p).unwrap();
@@ -673,8 +670,8 @@ mod tests {
         assert_eq!(check_drift_any(&[&boot, &plan], &live), Ok(1));
         assert_eq!(check_drift_any(&[&boot, &plan], &p), Ok(0));      // a fresh PipeWire
         let mut odd = live.clone();
-        odd.insert("limiter_sub2:th".into(), 0.9);
-        assert!(check_drift_any(&[&boot, &plan], &odd).unwrap_err().starts_with("limiter mismatch: limiter_sub2"));
+        odd.insert("limiter_sub2_lp:th".into(), 0.9);
+        assert!(check_drift_any(&[&boot, &plan], &odd).unwrap_err().starts_with("limiter mismatch: limiter_sub2_lp"));
     }
 
     #[test]
@@ -708,9 +705,10 @@ mod tests {
         // Owner rule #99: each slot its own speaker + amp value; sub 2 has no
         // speaker in the boot profile, so it is SILENT (clamp 0).
         assert_eq!(g.record.backstop["clamp_sub2_lp"], 0.0);
-        assert!((th("limiter_mains") + 33.85).abs() < 0.01);
-        assert!((th("limiter_sub1") + 14.873).abs() < 0.005);   // role K_isp (AE 39e268c3)
-        assert!((db(g.record.backstop["clamp_sub1_lp"]) - th("limiter_sub1") - 0.5).abs() < 0.01);
+        assert!((th("limiter_left_hp") + 33.85).abs() < 0.01);
+        assert!((th("limiter_right_hp") + 33.85).abs() < 0.01);
+        assert!((th("limiter_sub1_lp") + 14.873).abs() < 0.005);   // role K_isp (AE 39e268c3)
+        assert!((db(g.record.backstop["clamp_sub1_lp"]) - th("limiter_sub1_lp") - 0.5).abs() < 0.01);
     }
 
     #[test]
@@ -718,14 +716,14 @@ mod tests {
         let s = shipped();
         let mut p = running(true);
         assert_eq!(check_pinned(&s, &p), Ok(()));
-        p.insert("limiter_sub1:enabled".into(), 0.0);
-        assert_eq!(check_pinned(&s, &p).unwrap_err(), "limiter mismatch: limiter_sub1 enabled 0 vs record 1");
+        p.insert("limiter_sub1_lp:enabled".into(), 0.0);
+        assert_eq!(check_pinned(&s, &p).unwrap_err(), "limiter mismatch: limiter_sub1_lp enabled 0 vs record 1");
         let mut p = running(true);
-        p.remove("limiter_mains:th");
-        assert!(check_pinned(&s, &p).unwrap_err().starts_with("limiter missing: limiter_mains"));
+        p.remove("limiter_right_hp:th");
+        assert!(check_pinned(&s, &p).unwrap_err().starts_with("limiter missing: limiter_right_hp"));
         // A running th other than the boot th is fine here: (e) checks it.
         let mut p = running(true);
-        p.insert("limiter_sub1:th".into(), 0.5);
+        p.insert("limiter_sub1_lp:th".into(), 0.5);
         assert_eq!(check_pinned(&s, &p), Ok(()));
     }
 
@@ -749,8 +747,8 @@ mod tests {
         // Mains raised from -33.85 to -25 dBFS: below the mains amp cap
         // (-17.8 dBFS), above today's speakers.
         let mut g = seed_gen();
-        g.record.instances.get_mut("limiter_mains").unwrap().insert("th".into(), lin(-25.0));
         for n in ["left_hp", "right_hp"] {
+            g.record.instances.get_mut(&format!("limiter_{}", n)).unwrap().insert("th".into(), lin(-25.0));
             g.record.backstop.insert(format!("clamp_{}", n), lin(-24.5));
         }
         assert!(plan_writes(&with_source("amp_chain"), &g, &running(false)).is_ok());
@@ -761,7 +759,7 @@ mod tests {
     #[test]
     fn c_clamp_not_th_plus_half_db_refused() {
         let mut g = seed_gen();
-        g.record.backstop.insert("clamp_left_hp".into(), g.record.instances["limiter_mains"]["th"] * lin(1.0));
+        g.record.backstop.insert("clamp_left_hp".into(), g.record.instances["limiter_left_hp"]["th"] * lin(1.0));
         let e = plan_writes(&shipped(), &g, &running(false)).unwrap_err();
         assert!(e.starts_with("limiter mismatch: clamp_left_hp"), "{}", e);
     }
@@ -800,12 +798,12 @@ mod tests {
         let mut p: BTreeMap<String, f64> = w.iter().map(|w| (w.key.clone(), w.value)).collect();
         assert_eq!(check_readback(&w, &p), Ok(()));
         // th 0.005 dB off: fine; 0.02 dB off: refused.
-        let k = "limiter_sub1:th".to_string();
+        let k = "limiter_sub1_lp:th".to_string();
         let th = p[&k];
         p.insert(k.clone(), th * lin(0.005));
         assert_eq!(check_readback(&w, &p), Ok(()));
         p.insert(k.clone(), th * lin(0.02));
-        assert!(check_readback(&w, &p).unwrap_err().starts_with("read-back: limiter_sub1:th"));
+        assert!(check_readback(&w, &p).unwrap_err().starts_with("read-back: limiter_sub1_lp:th"));
         // A delay one sample off is fine, two are not.
         let mut p: BTreeMap<String, f64> = w.iter().map(|w| (w.key.clone(), w.value)).collect();
         p.insert("delay_left_hp:Delay (s)".into(), DELAY_TOLERANCE_S);
@@ -844,6 +842,12 @@ mod tests {
             if tamper == Some("record-shas") {
                 rec["fir_sha256"]["combined_sub1_lp.wav"] = serde_json::json!("0".repeat(64));
             }
+            if tamper == Some("pre-f627") {
+                // A generation published before F-627: one stereo mains limiter.
+                let i = rec["instances"].clone();
+                rec["instances"] = serde_json::json!({"limiter_mains": i["limiter_left_hp"],
+                    "limiter_sub1": i["limiter_sub1_lp"], "limiter_sub2": i["limiter_sub2_lp"]});
+            }
             let rec = rec.to_string();
             let delays = r#"{"left_hp": 0.0, "right_hp": 0.0, "sub1_lp": 0.002, "sub2_lp": 0.0}"#;
             std::fs::write(g.join("limiter.json"), &rec).unwrap();
@@ -859,6 +863,14 @@ mod tests {
         let marker = base.join("loaded");
         std::fs::write(&marker, "g3\n").unwrap();
         (base, marker)
+    }
+
+    #[test]
+    fn b_pre_f627_record_asks_to_publish_again() {
+        let (base, marker) = store(true, Some("pre-f627"));
+        let e = load_generation(&base, &marker, &shipped()).unwrap_err();
+        assert_eq!(e, "these filters were published before the per-speaker limiters; publish them again");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

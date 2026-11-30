@@ -447,18 +447,25 @@ let
     };
   clampMax = n: let m = builtins.match ''.* name = clamp_${n} label = clamp control = [{] "Min" = (-?[0-9.e-]+) "Max" = ([0-9.e-]+) [}].*'' convCode; in
     if m == null then null else { min = builtins.fromJSON (builtins.elemAt m 0); max = builtins.fromJSON (builtins.elemAt m 1); };
-  limChains = { left_hp = [ "limiter_mains:in_l" "limiter_mains:out_l" ]; right_hp = [ "limiter_mains:in_r" "limiter_mains:out_r" ];
-                sub1_lp = [ "limiter_sub1:in" "limiter_sub1:out" ]; sub2_lp = [ "limiter_sub2:in" "limiter_sub2:out" ]; };
+  # F-627: one mono limiter per speaker channel, named limiter_<node> (slot -> instance is the identity).
+  limNodes = [ "left_hp" "right_hp" "sub1_lp" "sub2_lp" ];
+  limInsts = map (n: "limiter_${n}") limNodes;
+  limChains = lib.genAttrs limNodes (n: [ "limiter_${n}:in" "limiter_${n}:out" ]);
   hasLink = o: i: lib.hasInfix ''{ output = "${o}" input = "${i}" }'' convCode;
   limiterChecks = c: let gm = c.systemd.user.services.pi4audio-graph-manager.serviceConfig.ExecStart;
       lv2 = c.systemd.user.services.pipewire.environment.LV2_PATH or ""; in [
-    { name = "3 LSP limiters in the conf = the record: plugin, th and every pinned control (limiter r4)"; ok =
+    { name = "4 LSP limiters in the conf = the record: plugin, th and every pinned control (limiter r4, F-627)"; ok =
         lib.all (inst: let x = limCtl inst; r = limRecord.instances.${inst}; in
             x != null && x.plugin == r.plugin
             && lib.all (k: (x.ctl.${k} or null) == r.${k}) (lib.remove "plugin" (builtins.attrNames r))
             && builtins.attrNames x.ctl == lib.remove "plugin" (builtins.attrNames r))
-          [ "limiter_mains" "limiter_sub1" "limiter_sub2" ]
-        && builtins.attrNames limRecord.instances == [ "limiter_mains" "limiter_sub1" "limiter_sub2" ]; }
+          limInsts
+        && builtins.attrNames limRecord.instances == lib.sort (a: b: a < b) limInsts; }
+    { name = "F-627: lk, ovs, mode, at and rt equal on all 4 limiters (conf), no stereo or shared limiter left"; ok =
+        let v = k: map (inst: ((limCtl inst).ctl or { }).${k} or null) limInsts; same = l: !(builtins.elem null l) && lib.all (x: x == builtins.head l) l; in
+        lib.all (k: same (v k)) [ "lk" "ovs" "mode" "at" "rt" ]
+        && !(lib.hasInfix "limiter_mains" convCode) && !(lib.hasInfix "limiter_stereo" convCode)
+        && !(lib.hasInfix "limiter_mains" (builtins.toJSON limRecord)); }
     { name = "pinned per r2: ovs 0, lk = at = 2 ms, rt 20 ms, mode 1 (Herm Wide), boost/alr off (limiter r4)"; ok =
         lib.all (inst: let r = limRecord.instances.${inst}; in
             r.ovs == 0 && r.lk == 2.0 && r.at == 2.0 && r.rt == 20.0 && r.mode == 1 && r.boost == 0 && r.alr == 0

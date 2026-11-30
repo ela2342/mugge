@@ -128,7 +128,8 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
     file name -> the FIR that runs there (the committed boot-venue set), or
     None for the 3 dB cap on every slot.
 
-    Returns {"slots": {slot: {...}}, "mains_th": float, "findings": [...]}.
+    Returns {"slots": {slot: {...}}, "findings": [...]} (F-627: no shared
+    mains value; every limiter takes its own slot's "mult").
     """
     v_dac = float(dac["output_level_0dbfs_vrms"])
     g_amp = float(amp["voltage_gain"])
@@ -193,7 +194,6 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
                             f"set its limiter or enter its power data.")
     for e in out.values():
         e["dbfs"] = round(_db(e["mult"]), 2)
-    mains_th = min(out["combined_left_hp.wav"]["mult"], out["combined_right_hp.wav"]["mult"])
     # F-348 add-3 (option B): the amp-chain cap per channel, independent of
     # any speaker: V_amp_max / K_isp(role) / (V_dac x G_amp x K_cal). K_isp
     # is the ROLE's worst case fixed here, never the generation's f_max (AE).
@@ -201,7 +201,7 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
         k = role_k_isp_db(kind)
         out[name]["amp_clip_cap"] = v_amp / _lin(k) / full_scale_v
         out[name]["amp_clip_k_isp_db"] = round(k, 3)
-    return {"slots": out, "mains_th": mains_th, "k_cal_db": k_cal_db,
+    return {"slots": out, "k_cal_db": k_cal_db,
             "inputs": {"v_dac_fs": v_dac, "g_amp": g_amp, "v_amp_max": round(v_amp, 3)},
             "findings": findings}
 
@@ -215,16 +215,15 @@ LSP_MONO = "http://lsp-plug.in/plugins/lv2/limiter_mono"
 # a silent slot's limiter sits there; its clamp at 0 makes it silent.
 LSP_TH_MIN = 0.003981
 SILENT = ("no-data", "no-speaker")
-LSP_STEREO = "http://lsp-plug.in/plugins/lv2/limiter_stereo"
 # r2 section 3, all pinned (LSP defaults differ: boost/alr ON, lk/at/rt 5 ms).
 # mode 1 = "Herm Wide"; ovs 0 = None (sample peak); dith 0 = None.
 # F-607: also pinned, so the gate guard catches a change: enabled (0 =
 # bypassed), extsc (external sidechain), scp (sidechain preamp, it shifts
-# the effective threshold); stereo only: slink (stereo link, %).
+# the effective threshold). F-627: every speaker channel has its own mono
+# limiter (no stereo instance, so no slink).
 PINNED = {"ovs": 0, "lk": 2.0, "at": 2.0, "rt": 20.0, "mode": 1, "knee": 1.0,
           "boost": 0, "alr": 0, "g_in": 1.0, "g_out": 1.0, "dith": 0,
           "enabled": 1, "extsc": 0, "scp": 1.0}
-PINNED_STEREO = {"slink": 100.0}
 BACKSTOP_DB = 0.5
 # F-348 r2 §4 C5 (AE 2e316366): one builtin delay per speaker channel,
 # conv -> delay -> gain -> limiter -> clamp. "Delay (s)" in SECONDS (PW 1.6.2
@@ -233,18 +232,23 @@ BACKSTOP_DB = 0.5
 MAX_DELAY_S = 0.05
 DELAY_PINNED = {"Feedback": 0.0, "Feedforward": 0.0}
 DELAY_BOOT = {"Delay (s)": 0.0, **DELAY_PINNED}
-# instance -> (plugin, the slots it limits, its ports per slot)
+# instance -> (plugin, the slots it limits, its ports per slot).
+# F-627 (AE 8d5d6d07, Arch 670d3cee): ONE mono limiter per speaker channel,
+# limiter_<node> (the identity, as clamp_<node> / delay_<node>), each with
+# its OWN slot's speaker + amp value: the owner's per-pair rule. The old
+# shared stereo "limiter_mains" (th = min(L, R)) borrowed one pair's value
+# for the other, and a silent main pulled the other down to the LSP minimum.
+# All four keep identical lk / ovs / mode / at / rt, so the lookahead
+# latency (the same on all four) keeps the alignment.
 INSTANCES = {
-    "limiter_mains": (LSP_STEREO, ("combined_left_hp.wav", "combined_right_hp.wav"),
-                      (("in_l", "out_l"), ("in_r", "out_r"))),
-    "limiter_sub1": (LSP_MONO, ("combined_sub1_lp.wav",), (("in", "out"),)),
-    "limiter_sub2": (LSP_MONO, ("combined_sub2_lp.wav",), (("in", "out"),)),
+    f"limiter_{node}": (LSP_MONO, (name,), (("in", "out"),))
+    for name, _, _, node in SLOTS
 }
 
 
 def pinned(plugin: str) -> dict:
-    """The pinned controls of one instance (PINNED, plus slink if stereo)."""
-    return {**PINNED, **(PINNED_STEREO if plugin == LSP_STEREO else {})}
+    """The pinned controls of one instance (all four are mono: PINNED)."""
+    return dict(PINNED)
 BEGIN = "# BEGIN limiter_ceilings (generated: python3 src/room-correction/limiter_ceilings.py --write; do not edit)"
 END = "# END limiter_ceilings"
 
@@ -254,10 +258,9 @@ def _fmt(x: float) -> str:
 
 
 def instance_th(result: dict) -> dict[str, float]:
+    """Each limiter's th: its own slot's value (F-627, no min over slots)."""
     s = result["slots"]
-    return {"limiter_mains": result["mains_th"],
-            "limiter_sub1": s["combined_sub1_lp.wav"]["mult"],
-            "limiter_sub2": s["combined_sub2_lp.wav"]["mult"]}
+    return {inst: s[slots[0]]["mult"] for inst, (_, slots, _) in INSTANCES.items()}
 
 
 def backstop(result: dict) -> dict[str, float]:

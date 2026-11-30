@@ -46,15 +46,15 @@ class TestChips:
         assert states(li.chips(gm(ok=False, reason="pw-dump timeout"), None)) == \
             dict.fromkeys(li.CHIPS, "unknown")
 
-    def test_missing_names_the_channels(self):
-        out = li.chips(gm(ok=False, reason="limiter missing: limiter_mains (not in the running convolver)"), None)
-        assert states(out) == {"L": "missing", "R": "missing", "S1": "normal", "S2": "off"}
-        assert out["chips"]["L"]["words"] == out["chips"]["R"]["words"] == (
-            "Not applied: the mains limiter (Left and Right) is missing, so "
-            "Left and Right are not protected.")
+    def test_missing_names_the_channel(self):
+        # F-627: one limiter per speaker; a missing Right limiter is Right only.
+        out = li.chips(gm(ok=False, reason="limiter missing: limiter_right_hp (not in the running convolver)"), None)
+        assert states(out) == {"L": "normal", "R": "missing", "S1": "normal", "S2": "off"}
+        assert out["chips"]["R"]["words"] == (
+            "Not applied: the Right limiter is missing, so Right is not protected.")
 
     def test_mismatch_profile(self):
-        out = li.chips(gm(ok=False, reason="limiter mismatch: limiter_sub2 th 1 vs record 0.18"), None)
+        out = li.chips(gm(ok=False, reason="limiter mismatch: limiter_sub2_lp th 1 vs record 0.18"), None)
         assert states(out)["S2"] == "mismatch"
         assert states(out)["S1"] == "normal"
         assert out["chips"]["S2"]["words"] == (
@@ -96,13 +96,13 @@ class TestChips:
 
     def test_faults_beat_off(self):
         ch = {**CHANNELS, "sub1_lp": {**CHANNELS["sub1_lp"], "limit": "no-data"}}
-        out = li.chips(gm(ok=False, reason="limiter missing: limiter_sub1 (x)", channels=ch), None)
+        out = li.chips(gm(ok=False, reason="limiter missing: limiter_sub1_lp (x)", channels=ch), None)
         assert states(out)["S1"] == "missing"
 
     def test_peak_is_most_serious(self):
         det = li.BackstopDetector()
         det.counts["S1"] = 2
-        out = li.chips(gm(ok=False, reason="limiter missing: limiter_sub1 (x)"), det)
+        out = li.chips(gm(ok=False, reason="limiter missing: limiter_sub1_lp (x)"), det)
         assert out["chips"]["S1"]["state"] == "peak"
         assert out["chips"]["S1"]["count"] == 2
         assert out["chips"]["S1"]["words"] == (
@@ -151,11 +151,18 @@ class TestBackstopDetector:
 
 class TestRefusalMessage:
 
-    def test_missing_mains(self):
-        assert li.refusal_message("limiter missing: limiter_mains (not in the running convolver)") == (
+    def test_missing_left(self):
+        assert li.refusal_message("limiter missing: limiter_left_hp (not in the running convolver)") == (
             "limiter_missing",
-            "Not applied: the mains limiter (Left and Right) is missing, so "
-            "Left and Right are not protected.")
+            "Not applied: the Left limiter is missing, so Left is not protected.")
+
+    def test_pre_f627_record_asks_to_publish_again(self):
+        # F-627: GM's plain text for a generation from before the per-speaker limiters.
+        assert li.refusal_message(
+            "these filters were published before the per-speaker limiters; publish them again") == (
+            "limiter_mismatch",
+            "Not applied: these filters were published before the per-speaker limiters; "
+            "publish them again.")
 
     def test_mismatch_filters(self):
         code, text = li.refusal_message("loaded filters do not match their checksums: g1/combined_left_hp.wav")

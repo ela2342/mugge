@@ -11,7 +11,11 @@ with exactly the settings of limiter-record.json:
 2. at the venue gain, with <= 0 dBFS input -> gain reduction 0 (output peak =
    input peak).
 
-Mains: the stereo instance with a 2-ch file; subs: mono files.
+3. (F-627) out_latency is the same on all 4 instances (96 samples = the
+   2 ms lookahead at 48 kHz) and a small impulse lands on the same output
+   sample on all 4: the left and right mains (and the subs) stay aligned.
+
+One mono instance per speaker channel (limiter_<node>), mono files.
 
 usage: offline_check.py RECORD VENUE_YML WORKDIR   (LV2_PATH must name lsp-plugins;
        $LV2HOST = the lv2host binary, default "lv2host")
@@ -31,13 +35,15 @@ import yaml
 RATE = 48000
 SECONDS = 2.0
 TOL_DB = 0.01
-# instance -> (channels, test tone Hz, the venue channel key for its gain)
-# The speaker nodes each instance limits (silent slots: owner rule #99).
-NODES = {"limiter_mains": ("left_hp", "right_hp"), "limiter_sub1": ("sub1_lp",),
-         "limiter_sub2": ("sub2_lp",)}
-SIGNALS = {"limiter_mains": (2, 1000.0, "1_sat_l"),
-           "limiter_sub1": (1, 50.0, "3_sub1_lp"),
-           "limiter_sub2": (1, 50.0, "3_sub1_lp")}
+LATENCY = 96          # samples: lk 2 ms at 48 kHz, ovs 0 (F-627)
+IMPULSE_AT = 1000
+IMPULSE = 0.001       # below the LSP minimum th (0.003981): no gain reduction
+# instance -> (speaker node, test tone Hz, the venue channel key for its gain).
+# F-627: one mono limiter per speaker node, so a slot's node is its instance.
+SIGNALS = {"limiter_left_hp": ("left_hp", 1000.0, "1_sat_l"),
+           "limiter_right_hp": ("right_hp", 1000.0, "2_sat_r"),
+           "limiter_sub1_lp": ("sub1_lp", 50.0, "3_sub1_lp"),
+           "limiter_sub2_lp": ("sub2_lp", 50.0, "3_sub1_lp")}
 
 
 def db(x):
@@ -57,17 +63,26 @@ def kick(peak):
     return peak * x / np.max(np.abs(x))
 
 
-def run(inst, ctl, plugin, x, channels, work, tag):
-    data = np.stack([x] * channels, axis=1) if channels == 2 else x
+def host(inst, ctl, plugin, x, work, tag):
+    """Run one instance on mono ``x``; return (output samples, control outputs)."""
     src, dst = work / f"{inst}-{tag}-in.wav", work / f"{inst}-{tag}-out.wav"
-    sf.write(str(src), data.astype(np.float32), RATE, subtype="FLOAT")
+    sf.write(str(src), x.astype(np.float32), RATE, subtype="FLOAT")
     args = [os.environ.get("LV2HOST", "lv2host"), "-i", str(src), "-o", str(dst)]
     for k, v in ctl.items():
         args += ["-c", k, repr(float(v))]
-    subprocess.run(args + [plugin], check=True)
+    res = subprocess.run(args + [plugin], check=True, capture_output=True, text=True)
+    outs = {}
+    for line in res.stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == "out":
+            outs[parts[1]] = float(parts[2])
     out, sr = sf.read(str(dst), dtype="float64")
     assert sr == RATE, (inst, sr)
-    return float(np.max(np.abs(out)))
+    return out, outs
+
+
+def run(inst, ctl, plugin, x, work, tag):
+    return float(np.max(np.abs(host(inst, ctl, plugin, x, work, tag)[0])))
 
 
 def main(record_path, venue_path, work):
@@ -78,13 +93,14 @@ def main(record_path, venue_path, work):
     failures = []
     silent = {e["node"] for e in rec.get("slots", {}).values()
               if e.get("limit") in ("no-data", "no-speaker")}
-    for inst, (channels, freq, vkey) in SIGNALS.items():
+    assert sorted(rec["instances"]) == sorted(SIGNALS), sorted(rec["instances"])
+    for inst, (node, freq, vkey) in SIGNALS.items():
         r = dict(rec["instances"][inst])
         plugin = r.pop("plugin")
         th = r["th"]
         # 1. +6 dBFS at gain 0 dB: the ceiling holds.
         for tag, x in (("sine", tone(freq, 10 ** (6 / 20))), ("kick", kick(10 ** (6 / 20)))):
-            peak = run(inst, r, plugin, x, channels, work, tag)
+            peak = run(inst, r, plugin, x, work, tag)
             ok = db(peak) <= db(th) + TOL_DB
             print(f"{'PASS' if ok else 'FAIL'} {inst} {tag} +6 dBFS: out {db(peak):.2f} dBFS <= th {db(th):.2f}")
             if not ok:
@@ -92,23 +108,38 @@ def main(record_path, venue_path, work):
         # 2. venue gain, 0 dBFS in: no reduction. Not for a SILENT slot (no
         # speaker / no power data, owner rule #99): its clamp is 0 and its
         # limiter at the LSP minimum, so it is meant to pass nothing.
-        if set(NODES[inst]) <= silent:
-            print(f"SKIP {inst} venue: silent slot ({', '.join(NODES[inst])}: clamp 0)")
+        if node in silent:
+            print(f"SKIP {inst} venue: silent slot ({node}: clamp 0)")
             continue
         g = 10 ** (float(venue["channels"][vkey]["gain_db"]) / 20)
         x = tone(freq, 1.0 * g)
-        peak = run(inst, r, plugin, x, channels, work, "venue")
+        peak = run(inst, r, plugin, x, work, "venue")
         ok = abs(db(peak) - db(g)) <= TOL_DB
         print(f"{'PASS' if ok else 'FAIL'} {inst} venue {db(g):.1f} dB: out {db(peak):.2f} dBFS (GR 0)")
         if not ok:
             failures.append(f"{inst} venue")
+    # 3. F-627: the same latency and the same impulse sample on all 4.
+    imp = np.zeros(RATE // 10)
+    imp[IMPULSE_AT] = IMPULSE
+    lat, hit = {}, {}
+    for inst in SIGNALS:
+        r = dict(rec["instances"][inst])
+        plugin = r.pop("plugin")
+        out, outs = host(inst, r, plugin, imp, work, "impulse")
+        lat[inst] = outs.get("out_latency")
+        hit[inst] = int(np.argmax(np.abs(out)))
+        print(f"INFO {inst} out_latency {lat[inst]} impulse {IMPULSE_AT} -> sample {hit[inst]}")
+    ok = set(lat.values()) == {float(LATENCY)} and set(hit.values()) == {IMPULSE_AT + LATENCY}
+    print(f"{'PASS' if ok else 'FAIL'} out_latency {LATENCY} and impulse at {IMPULSE_AT + LATENCY} on all 4")
+    if not ok:
+        failures.append("latency differs")
     # Negative (AE + QE): a misspelled pinned setting must make the host fail,
     # never run on the plugin's default.
-    r = dict(rec["instances"]["limiter_sub1"])
+    r = dict(rec["instances"]["limiter_sub1_lp"])
     plugin = r.pop("plugin")
     r["thh"] = r.pop("th")
     try:
-        run("limiter_sub1", r, plugin, tone(50.0, 0.5), 1, work, "neg")
+        run("limiter_sub1_lp", r, plugin, tone(50.0, 0.5), work, "neg")
         ok = False
     except subprocess.CalledProcessError:
         ok = True
