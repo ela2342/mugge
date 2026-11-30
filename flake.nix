@@ -219,6 +219,8 @@
           mesonFlags = pwUnstable.mesonFlags;
           patches = pwUnstable.patches ++ [
             ./nix/patches/pipewire-convolver-reload.patch
+            # F-626: a NaN sample -> 0 at the f32 -> int output conversion.
+            ./nix/patches/pipewire-ftoi-nan.patch
           ];
         });
 
@@ -488,6 +490,9 @@
           test-signal-gen = signal-gen;
           # AE limiter r4 Q2: the LSP limiters offline with the record's settings.
           limiter-offline = import ./nix/checks/limiter-offline.nix { inherit pkgs; };
+          # F-626: NaN -> 0 at the f32 -> int conversion (patched vs unpatched).
+          pipewire-ftoi-nan = import ./nix/checks/pipewire-ftoi-nan.nix {
+            inherit pkgs; pwSrc = pwUnstable.src; };
         };
 
         # -----------------------------------------------------------------
