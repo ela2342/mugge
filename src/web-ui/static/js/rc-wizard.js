@@ -68,6 +68,10 @@
                 var data = res[0];
                 activeProfile = res[1];
                 var profiles = data.profiles || [];
+                // A re-fill (every Measure tab show) keeps the user's choice
+                // if it is still listed; otherwise the active one is picked.
+                var keep = sel.value && profiles.indexOf(sel.value) >= 0 ? sel.value : null;
+                var pick = keep || activeProfile;
                 sel.innerHTML = "";
                 var def = document.createElement("option");
                 def.value = "";
@@ -78,7 +82,7 @@
                     opt.value = profiles[i];
                     opt.textContent = profiles[i] === activeProfile ?
                         profiles[i] + " (active)" : profiles[i];
-                    if (profiles[i] === activeProfile) opt.selected = true;
+                    if (profiles[i] === pick) opt.selected = true;
                     sel.appendChild(opt);
                 }
                 if (activeProfile && profiles.indexOf(activeProfile) < 0) activeProfile = null;

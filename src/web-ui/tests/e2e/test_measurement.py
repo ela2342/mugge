@@ -249,6 +249,10 @@ class TestLocalDemoMeasurementBrowser:
 
         idle_screen = demo_page.locator("#mw-idle")
         expect(idle_screen).to_be_visible(timeout=5000)
+        # F-637: the list is filled asynchronously (and re-filled on every
+        # Measure tab show); choose only once the option exists.
+        expect(demo_page.locator(
+            f'#mw-setup-profile option[value="{PROFILE_NAME}"]')).to_be_attached(timeout=5000)
 
         demo_page.evaluate("""() => {
             var sel = document.getElementById('mw-setup-profile');

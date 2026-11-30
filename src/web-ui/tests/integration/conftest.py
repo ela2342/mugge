@@ -143,6 +143,20 @@ def mock_server(request):
     # - PI4AUDIO_MEAS_DIR: path to src/measurement/ for graph_manager_client import
     env = os.environ.copy()
     env["PI4AUDIO_AUTH_DISABLED"] = "1"  # US-110: no auth in E2E tests
+    # F-631/F-637: like a Pi after boot, the mock has a LOADED coefficient
+    # generation whose meta.json names a profile, so a measurement started
+    # without a choice measures it (the wizard preselects it). Without one
+    # the server refuses (409 no_active_profile), by design.
+    store = tempfile.mkdtemp(prefix="mock_coeffs_")
+    os.makedirs(os.path.join(store, "g1"))
+    with open(os.path.join(store, "g1", "meta.json"), "w") as fh:
+        fh.write('{"generation": "g1", "profile": "2way-80hz-sealed", "speakers": {}}')
+    os.symlink("g1", os.path.join(store, "current"))
+    loaded = os.path.join(store, "loaded")
+    with open(loaded, "w") as fh:
+        fh.write("g1\n")
+    env["MUGGE_COEFFS_DIR"] = store
+    env["MUGGE_COEFFS_LOADED"] = loaded
     env["PI4AUDIO_UMIK1_CAL"] = mock_cal_file
     env["PI4AUDIO_MEAS_DIR"] = str(
         web_ui_dir.parent / "measurement")
