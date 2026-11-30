@@ -27,7 +27,7 @@ elif [ ! -r "$rec" ]; then
     echo "F-627 note: $rec is not readable" >&2
     exit 2
 elif grep -Eq '"limiter_(mains|sub1|sub2)"' "$rec"; then
-    echo "F-627 note: $gen was published before the per-speaker limiters. Open Gate will ask you to publish the filters again; one click."
+    echo "F-627 note: $gen was published before the per-speaker limiters. Apply venue levels will ask you to publish the filters again; one click."
 else
     echo "F-627 note: $gen already has the per-speaker limiters: nothing to do."
 fi
