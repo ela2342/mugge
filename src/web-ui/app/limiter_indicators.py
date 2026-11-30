@@ -6,9 +6,15 @@ worst current state (most serious first):
     peak      1  the backstop caught a peak (red "L PEAK 2"), until cleared
     missing   2  the limiter is missing (red "L ✕"); GM keeps the gate closed
     mismatch  3  the limiter does not match the profile or filters (red "L ≠")
-    failsafe  5b a fail-safe ceiling is in use (amber "L ↓" on all four)
-    normal    6  grey "L"
     unknown   7  grey "L ?": the limiter state can't be read
+    off       D-123/D-124: the channel is silent (amber "L off"): no power
+              data for its speaker, or no speaker on it (team-lead: the
+              shipped sub 2 shows "S2 off")
+    user_set  D-123: the owner set this channel's limiter (amber "L ✎")
+    normal    6  grey "L"
+
+The old 5b fail-safe state ("Safe but quieter") is gone: since the owner's
+rule in #99 there is no fail-safe ceiling (GM always sends failsafe false).
 
 State 4 (gate refused for another reason) leaves the chips as they are; the
 Config refusal line shows GM's reason. State 5 (limiter acting) and the
@@ -58,14 +64,19 @@ WORDS = {
                "not protected.",
     "mismatch": "Gate not opened: the {name} limiter setting doesn't match "
                 "{what}.",
-    "failsafe": "Safe but quieter: every speaker is limited to the level of "
-                "the most fragile one until the data is fixed.",
+    # D-123, UX addendum ade8f7c7 §2 and r4 ad396409 §1, verbatim.
+    "off": "No power data for {speaker}: silent until you set its limiter or "
+           "enter its power data.",
+    "user_set": "Limiter set by you: {value} dBFS. Your value, not checked "
+                "against this speaker.",
     "normal": "Limiter ready.",  # UX 9d38c226 (a)
     "unknown": "Limiter state can't be read.",
 }
 # UX 9d38c226 (c), verbatim: the stereo mains instance limits both.
 MAINS_MISSING = ("Gate not opened: the mains limiter (Left and Right) is missing, "
                  "so Left and Right are not protected.")
+# GM's finding for a slot without a speaker (limiter_ceilings, #99).
+NO_SPEAKER = "No speaker on {name}: this output stays silent."
 WHAT_PROFILE = "the speaker profile"
 WHAT_FILTERS = "the loaded filters"
 
@@ -131,8 +142,19 @@ def _classify(reason: str) -> tuple[str, set[str], str] | None:
     return None
 
 
-def chips(gm_limiter: dict | None, detector: BackstopDetector | None) -> dict:
-    """The /ws/system ``limiter`` section: one entry per chip."""
+def _fmt_dbfs(x) -> str:
+    try:
+        return f"{float(x):.2f}"
+    except (TypeError, ValueError):
+        return "?"
+
+
+def chips(gm_limiter: dict | None, detector: BackstopDetector | None,
+          speakers: dict[str, str] | None = None) -> dict:
+    """The /ws/system ``limiter`` section: one entry per chip.
+
+    ``speakers``: chip -> the speaker's name (D-123 tooltips), from the
+    loaded profile; the side name is used without it."""
     lim = gm_limiter or {}
     known = lim.get("record") == "ok" and lim.get("checked") is True
     fault = None
@@ -140,9 +162,9 @@ def chips(gm_limiter: dict | None, detector: BackstopDetector | None) -> dict:
         fault = _classify(str(lim.get("reason") or ""))
         if fault is None:
             known = False   # e.g. a failed read: unknown, never "ready"
-    failsafe = lim.get("failsafe") is True
+    channels = lim.get("channels") or {}
     out = {}
-    for chip, (_, _, _, name) in CHIPS.items():
+    for chip, (node, _, _, name) in CHIPS.items():
         count = detector.counts[chip] if detector else 0
         if count:
             state, what = "peak", None
@@ -150,13 +172,19 @@ def chips(gm_limiter: dict | None, detector: BackstopDetector | None) -> dict:
             state, what = fault[0], fault[2]
         elif not known:
             state, what = "unknown", None
-        elif failsafe:
-            state, what = "failsafe", None
+        elif (channels.get(node) or {}).get("limit") in ("no-data", "no-speaker"):
+            state, what = "off", None
+        elif (channels.get(node) or {}).get("limit") == "user-set":
+            state, what = "user_set", None
         else:
             state, what = "normal", None
         words = WORDS[state].format(name=name, count=count,
                                     times="time" if count == 1 else "times",
-                                    what=what)
+                                    what=what,
+                                    speaker=(speakers or {}).get(chip) or name,
+                                    value=_fmt_dbfs((channels.get(node) or {}).get("dbfs")))
+        if state == "off" and (channels.get(node) or {}).get("limit") == "no-speaker":
+            words = NO_SPEAKER.format(name=name)
         if state == "missing" and fault[1] == {"L", "R"}:
             words = MAINS_MISSING
         out[chip] = {"state": state, "count": count, "words": words}

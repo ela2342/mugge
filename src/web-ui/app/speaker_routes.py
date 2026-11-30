@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import pathlib
 import re
@@ -263,6 +264,13 @@ def _validate_identity(data: Any) -> str | None:
         return "'max_boost_db' must be a number"
     if not isinstance(data["mandatory_hpf_hz"], (int, float)):
         return "'mandatory_hpf_hz' must be a number"
+    # D-123: the limiter's power data (optional; null = no data: the speaker
+    # stays silent until its limiter is set, #99). max_power_watts is the AES continuous
+    # rating (AE b6892643).
+    for key in ("max_power_watts", "min_impedance_ohm"):
+        v = data.get(key)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
+            return f"'{key}' must be a positive number or empty"
     return None
 
 
@@ -356,6 +364,13 @@ def _validate_profile(data: Any) -> str | None:
                 return f"speakers.{spk_name}.delay_ms must be a number"
             if spk["delay_ms"] < 0:
                 return f"speakers.{spk_name}.delay_ms must be >= 0"
+        # Optional (D-123): a hand-set limiter ceiling for this speaker slot,
+        # in dBFS; clamped to the amp-chain cap when the limiter is computed.
+        ov = spk.get("limiter_ceiling_override_dbfs")
+        if ov is not None:
+            if isinstance(ov, bool) or not isinstance(ov, (int, float)) or not math.isfinite(ov) or ov > 0:
+                return (f"speakers.{spk_name}.limiter_ceiling_override_dbfs must be "
+                        "a number <= 0 dBFS, or empty")
         # Optional: enclosure_type
         if "enclosure_type" in spk:
             if spk["enclosure_type"] not in _VALID_ENCLOSURE_TYPES:
@@ -839,6 +854,60 @@ async def validate_profile_endpoint(name: str):
     return result
 
 
+def _limiter_preview(name: str) -> dict:
+    """D-123: the profile's limiter ceilings and notices, computed by THE
+    function (limiter_ceilings) without publishing anything."""
+    from . import filter_routes as fr
+    from . import limiter_notices
+    rc_root = pathlib.Path(__file__).resolve().parents[2] / "room-correction"
+    if str(rc_root) not in sys.path:
+        sys.path.insert(0, str(rc_root))
+    import limiter_ceilings as lc
+    from config_generator import load_profile_with_identities
+    profile, identities = load_profile_with_identities(
+        name, profiles_dir=str(fr._profiles_dir()), identities_dir=str(fr._identities_dir()))
+    amp, dac = lc.hardware(fr._hardware_dir())
+    res = lc.compute_ceilings(profile, identities, amp, dac, None)
+    slots = {n: {k: e.get(k) for k in ("node", "kind", "speaker", "identity", "dbfs", "limit",
+                                       "override_dbfs", "override_clamped", "data_dbfs")}
+             for n, e in res["slots"].items()}
+    for n, e in res["slots"].items():
+        slots[n]["amp_clip_cap_dbfs"] = round(lc._db(e["amp_clip_cap"]), 2)
+    return {"profile": name, "slots": slots, "findings": res["findings"],
+            "notices": limiter_notices.notices(slots, profile, identities)}
+
+
+@router.get("/active-profile")
+async def active_profile():
+    """D-123: the profile of the current coefficient generation (what plays
+    after the next restart / Open Gate), for the Speakers tab boxes."""
+    from . import filter_routes as fr
+    try:
+        cs = fr._store()
+        gen = cs.current_generation()
+        prof = cs.meta(gen).get("profile") if gen else None
+    except Exception:
+        gen, prof = None, None
+    return {"profile": prof, "generation": gen}
+
+
+@router.get("/profiles/{name}/limiter-preview")
+async def limiter_preview(name: str):
+    """D-123: per-slot limiter ceilings (dBFS, limit kind, amp-chain cap) and
+    the no-power-data / user-set notices for this profile."""
+    err = _name_error(name)
+    if err:
+        return err
+    if _read_yaml("profiles", name) is None:
+        return JSONResponse(status_code=404, content={
+            "error": "not_found", "detail": f"Speaker profile '{name}' not found"})
+    try:
+        return await asyncio.to_thread(_limiter_preview, name)
+    except (ValueError, KeyError, OSError) as exc:
+        return JSONResponse(status_code=422, content={
+            "error": "limiter_not_computable", "detail": str(exc)})
+
+
 @router.post("/profiles/{name}/check-mode/{mode}")
 async def check_mode_compatibility(name: str, mode: str):
     """Pre-flight check: can this profile support the requested GM mode?
@@ -1126,12 +1195,33 @@ async def _activate_profile_impl(
         "gate": "closed",
         "safety_flow": "muted" if not is_mock else "skipped",
         "warnings": validation.get("warnings", []),
+        # D-123: no-power-data / user-set notices for this activation.
+        "limiter_notices": _generation_notices(published["generation"], profile),
         "instructions": (
             "All channels are muted (audio gate closed). The new filters take "
             "effect when the audio engine restarts; then use OPEN GATE in the "
             "Audio Gate section to play again."
         ),
     }
+
+
+def _generation_notices(generation: str, profile: dict) -> list[dict]:
+    """D-123: the notices for a published generation, from its own
+    limiter.json (what GM will apply). [] if it cannot be read."""
+    import json as _json
+    from . import filter_routes as fr
+    from . import limiter_notices
+    try:
+        rec = _json.loads((fr._store().root() / generation / "limiter.json").read_text())
+        identities = {}
+        for spk in (profile.get("speakers") or {}).values():
+            ident_name = spk.get("identity")
+            if ident_name and ident_name not in identities:
+                identities[ident_name] = _read_yaml("identities", ident_name) or {}
+        return limiter_notices.notices(rec.get("slots") or {}, profile, identities)
+    except Exception as exc:   # notices must never break an activation
+        log.warning("limiter notices for %s not available: %s", generation, exc)
+        return []
 
 
 def _publish_profile(name: str) -> dict:

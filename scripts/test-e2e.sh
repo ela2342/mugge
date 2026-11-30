@@ -219,10 +219,21 @@ log "End of stack log."
 # ---- 4. Run browser E2E tests ----
 
 log "Running browser E2E tests..."
+# F-614/F-580: a failing browser test writes its screenshot, Playwright
+# trace and page facts here (the facts are also printed to the log).
+export E2E_DIAG_DIR="${E2E_DIAG_DIR:-$(mktemp -d /tmp/test-e2e-diag-XXXXXX)}"
+log "Browser failure diagnostics go to $E2E_DIAG_DIR"
+E2E_LOG_START=$(wc -c <"$START_LOG")
 E2E_EXIT=0
 "$E2E_PYTHON" -m pytest tests/e2e/ -v -rs --tb=short \
     --junitxml="$JUNIT_DIR/e2e.xml" "$@" || E2E_EXIT=$?
 check_skip_budget e2e "$JUNIT_DIR/e2e.xml" "$SKIP_BUDGET_E2E"
+
+# F-614/F-580: the stack log during the browser run too (GM gate and mute
+# handling behind a failing click).
+log "Stack log during browser E2E tests:"
+tail -c +"$((E2E_LOG_START + 1))" "$START_LOG" | sed 's/^/[stack] /'
+log "End of stack log."
 
 # ---- 5. Run destructive service tests on a fresh stack ----
 

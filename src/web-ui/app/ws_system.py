@@ -101,10 +101,20 @@ def _thermal_limiter_section(app) -> dict:
 
 def _limiter_section(app, cdsp_col) -> dict:
     """Per-speaker limiter chips (UX r2 b8717e63; app/limiter_indicators.py)."""
-    from . import limiter_indicators
-    return limiter_indicators.chips(
-        cdsp_col.limiter_state() if cdsp_col else None,
-        getattr(app.state, "backstop_detector", None))
+    from . import limiter_indicators, limiter_notices
+    gm_limiter = cdsp_col.limiter_state() if cdsp_col else None
+    # D-123: the no-data / user-set notices name the speakers in the chips'
+    # tooltips (UX r4: no new status-bar item).
+    try:
+        from .speaker_routes import _read_yaml
+        notices = limiter_notices.status_notices(gm_limiter, _read_yaml)
+    except Exception:
+        notices = []
+    speakers = {c: n["speaker"] for n in notices for c in n.get("chips", [])}
+    out = limiter_indicators.chips(
+        gm_limiter, getattr(app.state, "backstop_detector", None), speakers)
+    out["notices"] = notices
+    return out
 
 
 def _gate_section(cdsp_col) -> dict:

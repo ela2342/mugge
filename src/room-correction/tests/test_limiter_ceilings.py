@@ -252,3 +252,67 @@ def test_nothing_parsable_means_everything_silent(inputs):
     r = lc.compute_ceilings(p, i, amp, dac, None)
     assert all(e["limit"] in lc.SILENT for e in r["slots"].values())
     assert set(lc.backstop(r).values()) == {0.0}
+
+
+# ---------------------------------------------------------------------------
+# D-123 (owner): the owner sets a slot's limiter, capped at the amp limit
+# ---------------------------------------------------------------------------
+
+def _with_override(inputs, channel, dbfs):
+    p, i, amp, dac = inputs
+    p = copy.deepcopy(p)
+    for spk in p["speakers"].values():
+        if spk.get("channel") == channel:
+            spk[lc.OVERRIDE_KEY] = dbfs
+    return p, i, amp, dac
+
+
+def test_user_set_wins_over_data(inputs):
+    """team-lead: the owner's value wins; the data value is kept for display."""
+    p, i, amp, dac = _with_override(inputs, 0, -20.0)
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    e = r["slots"]["combined_left_hp.wav"]
+    assert e["limit"] == lc.LIMIT_USER_SET == "user-set" and e["dbfs"] == -20.0
+    assert e["override_dbfs"] == -20.0 and e["override_clamped"] is False
+    assert e["data_dbfs"] is not None and e["data_dbfs"] != -20.0
+    # The stereo mains share one limiter: min(L, R) = the unchanged right.
+    assert r["mains_th"] == r["slots"]["combined_right_hp.wav"]["mult"]
+
+
+def test_user_set_above_the_cap_is_capped(inputs):
+    p, i, amp, dac = _with_override(inputs, 2, 0.0)
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    e = r["slots"]["combined_sub1_lp.wav"]
+    assert e["limit"] == lc.LIMIT_USER_SET and e["override_clamped"] is True
+    assert e["mult"] == pytest.approx(e["amp_clip_cap"], rel=1e-12)
+    for x in r["slots"].values():                    # never above any cap
+        assert x["mult"] <= x["amp_clip_cap"] * (1 + 1e-12)
+
+
+def test_user_set_unmutes_a_no_data_slot(inputs):
+    """A no-data slot is silent until the owner sets its limiter (D-123)."""
+    p, i, amp, dac = _with_override(inputs, 0, -25.0)
+    i = copy.deepcopy(i)
+    i[p["speakers"]["sat_left"]["identity"]].pop("max_power_watts", None)
+    r = lc.compute_ceilings(p, i, amp, dac, None)
+    e = r["slots"]["combined_left_hp.wav"]
+    assert e["limit"] == lc.LIMIT_USER_SET and e["dbfs"] == -25.0
+    assert e["data_dbfs"] is None
+    assert lc.backstop(r)["left_hp"] > 0.0
+    assert not any("sat_left" in f for f in r["findings"])
+
+
+@pytest.mark.parametrize("bad", [3.0, "loud", float("nan"), float("inf")])
+def test_unusable_user_value_is_refused(inputs, bad):
+    p, i, amp, dac = _with_override(inputs, 0, bad)
+    with pytest.raises(ValueError):
+        lc.compute_ceilings(p, i, amp, dac, None)
+
+
+def test_record_carries_the_user_value(inputs):
+    p, i, amp, dac = _with_override(inputs, 1, -22.0)
+    rec = lc.record(lc.compute_ceilings(p, i, amp, dac, None), "x")
+    s = rec["slots"]["combined_right_hp.wav"]
+    assert s["limit"] == lc.LIMIT_USER_SET
+    assert s["override_dbfs"] == -22.0 and s["override_clamped"] is False
+    assert "override_dbfs" not in rec["slots"]["combined_left_hp.wav"]
