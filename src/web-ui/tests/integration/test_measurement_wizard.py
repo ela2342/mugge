@@ -345,6 +345,8 @@ def test_error_screen(page, mock_server):
         "hard_limit_spl_db": 84.0,
         "umik_sensitivity_dbfs_to_spl": 121.4,
         "output_dir": "/tmp/pi4audio-test-measurement",
+        # F-631: no active profile in the mock server, so choose one.
+        "profile_name": "2way-80hz-sealed",
     }).encode()
 
     req = urllib.request.Request(

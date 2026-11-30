@@ -1281,3 +1281,68 @@ class TestF631SessionUsesTheSharedCorrection:
             result = _filter_gen_with_mocks(session, _PROFILE_2WAY, _IDENTITIES_2WAY)
         corr.assert_not_called()
         assert result["all_pass"] is True
+
+
+# ---------------------------------------------------------------------------
+# F-631 (AE): measure the ACTIVE profile by default; no hard-coded fallback
+# ---------------------------------------------------------------------------
+
+class TestF631ActiveProfile:
+
+    def test_no_hard_coded_default_any_more(self):
+        assert not hasattr(_session_mod, "_DEFAULT_PROFILE_NAME")
+
+    def test_active_profile_is_the_loaded_generations(self, tmp_path, monkeypatch):
+        (tmp_path / "g5").mkdir()
+        (tmp_path / "g5" / "meta.json").write_text('{"profile": "pa-2way-80hz-s218"}')
+        marker = tmp_path / "loaded"
+        monkeypatch.setenv("MUGGE_COEFFS_DIR", str(tmp_path))
+        monkeypatch.setenv("MUGGE_COEFFS_LOADED", str(marker))
+        assert _session_mod.active_profile_name() is None          # nothing loaded
+        marker.write_text("g5\n")
+        assert _session_mod.active_profile_name() == "pa-2way-80hz-s218"
+        (tmp_path / "g5" / "meta.json").write_text('{"profile": null}')
+        assert _session_mod.active_profile_name() is None          # names none
+
+    def test_session_without_a_profile_refuses(self, tmp_path):
+        session = _make_session(output_dir=str(tmp_path))
+        assert session._config.profile_name is None
+        with pytest.raises(RuntimeError) as exc:
+            session._session_profile_name()
+        assert str(exc.value) == _session_mod.NO_ACTIVE_PROFILE_TEXT
+
+
+class TestF631StartRouteProfile:
+    """POST /measurement/start: the chosen profile, else the active one, else
+    a clear refusal before any audio action."""
+
+    BODY = {"channels": [{"index": 0, "name": "Left", "target_spl_db": 75.0,
+                          "thermal_ceiling_dbfs": -20.0}],
+            "positions": 1, "sweep_duration_s": 0.5, "sweep_level_dbfs": -20.0,
+            "hard_limit_spl_db": 84.0, "umik_sensitivity_dbfs_to_spl": 121.4}
+
+    def test_no_choice_and_no_active_profile_is_refused(self, client, monkeypatch):
+        monkeypatch.setattr(_session_mod, "active_profile_name", lambda: None)
+        r = client.post("/api/v1/measurement/start", json=self.BODY)
+        assert r.status_code == 409
+        assert r.json() == {"error": "no_active_profile",
+                            "detail": _session_mod.NO_ACTIVE_PROFILE_TEXT}
+        assert client.get("/api/v1/measurement/status").json()["state"] != "setup"
+
+    def test_no_choice_measures_the_active_profile(self, client, monkeypatch):
+        monkeypatch.setattr(_session_mod, "active_profile_name",
+                            lambda: "2way-80hz-sealed")
+        r = client.post("/api/v1/measurement/start", json=self.BODY)
+        assert r.status_code == 200, r.text
+        from app.main import app
+        mm = app.state.mode_manager
+        s = mm.measurement_session or mm.last_completed_session
+        assert s._config.profile_name == "2way-80hz-sealed"
+
+    def test_a_chosen_profile_is_kept(self, client, monkeypatch):
+        def boom():
+            raise AssertionError("the active profile must not be read")
+        monkeypatch.setattr(_session_mod, "active_profile_name", boom)
+        r = client.post("/api/v1/measurement/start",
+                        json={**self.BODY, "profile_name": "2way-80hz-sealed"})
+        assert r.status_code == 200, r.text
