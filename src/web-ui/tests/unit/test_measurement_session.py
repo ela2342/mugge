@@ -1201,7 +1201,8 @@ class TestF631FilterGenLogsTheFailure:
 
     def test_log_names_channel_check_and_value(self, failing):
         _, caplog = failing
-        lines = [r.getMessage() for r in caplog.records
+        # The fixture ran the filter-gen, so its records are the SETUP phase's.
+        lines = [r.getMessage() for r in caplog.get_records("setup")
                  if r.getMessage().startswith("Filter verification FAILED")]
         assert lines == [
             "Filter verification FAILED: channel sat_left, minimum phase: energy in "
