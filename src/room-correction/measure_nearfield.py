@@ -1150,6 +1150,37 @@ def _play_and_record_pw_capture(output_signal, output_channel, sr,
             pass
 
 
+def measure_one_client(signal_gen, exact_file, level_dbfs, output_channel,
+                       duration_s, tail_s=1.0):
+    """F-636 (c): one measurement through signal-gen's capture stream.
+
+    signal-gen plays ``exact_file`` once (no fade, PEAK ``level_dbfs``) on
+    ``output_channel`` (0-indexed) and captures, in the SAME graph cycle,
+    the UMIK-1 and the 4 speaker references (pi4audio-convolver-out after
+    the FIR). The sweep's offset inside the capture is not known: callers
+    use the IR peak window and the mic x ref cross-correlation, never a
+    fixed offset.
+
+    Returns a dict: ``mic`` (float64), ``refs`` (4 float64 arrays, ref k =
+    speaker channel k), ``level_linear``, ``dropped`` (> 0 voids it),
+    ``frames``, ``capture_path``.
+    """
+    import soundfile as sf
+    ack = signal_gen.measure(output_channel + 1, exact_file, level_dbfs,
+                             duration_s, tail_s=tail_s)
+    data, _sr = sf.read(ack["capture_path"], dtype="float64", always_2d=True)
+    if data.shape[1] != 5:
+        raise ValueError(f"capture has {data.shape[1]} channels, want 5")
+    return {
+        "mic": data[:, 0],
+        "refs": [data[:, k] for k in range(1, 5)],
+        "level_linear": float(ack["level_linear"]),
+        "dropped": int(ack.get("dropped", 0)),
+        "frames": int(ack.get("frames", len(data))),
+        "capture_path": ack["capture_path"],
+    }
+
+
 def _is_likely_sweep(signal, sr):
     """Heuristic: detect if signal is a log sweep by checking zero-crossing rate."""
     # A sweep has increasing frequency, so zero-crossing intervals decrease.

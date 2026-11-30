@@ -19,6 +19,7 @@ import asyncio
 import enum
 import logging
 import os
+import pathlib
 import stat
 import sys
 import tempfile
@@ -323,6 +324,11 @@ class SessionConfig:
     positions: int = 1
     sweep_duration_s: float = 5.0
     sweep_level_dbfs: float = -20.0
+    # F-636 (c, Arch C1): wait this long after entering measurement mode
+    # before the first one-client `measure`, so the UMIK-1's rate-matching
+    # loop has converged; and capture this long after the sweep ends.
+    capture_settle_s: float = 5.0
+    capture_tail_s: float = 1.0
     hard_limit_spl_db: float = 84.0
     umik_sensitivity_dbfs_to_spl: float = 121.4
     calibration_file: Optional[str] = None
@@ -455,6 +461,13 @@ class MeasurementSession:
         self._time_alignment_delays: Dict[str, float] = {}
         # F-636: "not measured" until a timing reference exists.
         self.delays_status: str = DELAYS_NOT_MEASURED
+        # F-636 (c): None = not tried, True = signal-gen's capture stream
+        # works, False = absent (the pw-record path, delays not measured).
+        self._one_client: Optional[bool] = None
+        # Per speaker (position 0): (channel, one_client result, judge).
+        self._speaker_caps: Dict[str, Any] = {}
+        # Which FIR ran per speaker during the measurement (AE C4).
+        self._fir_record: Dict[str, Any] = {}
 
         self._broadcast_queue: asyncio.Queue = asyncio.Queue(maxsize=256)
         self._watchdog = MeasurementWatchdog(
@@ -979,13 +992,25 @@ class MeasurementSession:
                         sweep, f"ch{ch.index}_pos{pos}")
                     exact = {"exact_file": exact_path,
                              "level_dbfs": self._config.sweep_level_dbfs}
-                # CP-0: race abort against playrec
-                recording, pre_roll, level_linear = await self._playrec_with_abort(
-                    mn.play_and_record, sweep, ch.index,
-                    self._config.output_device, self._config.input_device,
-                    sr=self._config.sample_rate, keep_pre_roll=True,
-                    signal_gen=_siggen_client,
-                    capture_target=_cap_target, **exact)
+                # F-636 (c): the one-client capture when signal-gen has it:
+                # the exact sweep + the UMIK-1 + the speaker references in the
+                # same graph cycle. Without it: the pw-record path below.
+                one = None
+                if unit is not None and self._one_client is not False:
+                    one = await self._measure_one_client(
+                        _siggen_client, exact_path, ch.index, len(unit))
+                if one is not None:
+                    recording = one["mic"]
+                    pre_roll = np.zeros(0)
+                    level_linear = one["level_linear"]
+                else:
+                    # CP-0: race abort against playrec
+                    recording, pre_roll, level_linear = await self._playrec_with_abort(
+                        mn.play_and_record, sweep, ch.index,
+                        self._config.output_device, self._config.input_device,
+                        sr=self._config.sample_rate, keep_pre_roll=True,
+                        signal_gen=_siggen_client,
+                        capture_target=_cap_target, **exact)
                 if unit is not None:
                     sweep = self._played_reference(unit, level_linear)
                 # F-636: the FULL capture (pre-roll + capture-start slack +
@@ -1043,6 +1068,8 @@ class MeasurementSession:
                     ir_info["full_length"] / self._config.sample_rate * 1000,
                     ir_info["window_start"] / self._config.sample_rate * 1000,
                     ir_info["peak_in_window"] / self._config.sample_rate * 1000)
+                if one is not None:
+                    ir = self._one_client_speaker(ch, pos, one, recording, ir)
                 self._impulse_responses[key] = ir
                 await self._broadcast({
                     "type": "deconvolution_done",
@@ -1116,6 +1143,13 @@ class MeasurementSession:
             mn._sd_override = None
         log.info("Sweep phase complete: %d sweeps", count)
 
+        # F-636 (c): with the one-client capture, the delays come from the
+        # mic x ref cross-correlation (one_client), per speaker "measured" or
+        # "not measured" + the reason; the first speaker is measured again
+        # at the end and a drift voids all.
+        if self._speaker_caps:
+            await self._finish_one_client_delays(_siggen_client)
+            return
         # F-636 (AE 3b69ca69 (2), team-lead): the speaker delays are NOT
         # MEASURED. The capture start jitters by ~1 s per recording and the
         # IR is windowed around its own direct sound, so neither an absolute
@@ -1753,6 +1787,168 @@ class MeasurementSession:
             "live_verification": verify_results,
             "all_pass": all_pass,
         })
+
+    # -- F-636 (c): the one-client capture ----------------------------------
+
+    async def _measure_one_client(self, siggen, exact_path: str,
+                                  channel_index: int, n_samples: int):
+        """One `measure` (signal-gen plays the exact file and captures the
+        UMIK-1 + the 4 speaker references in one graph cycle). Settles once
+        before the first (Arch C1). Returns None, and switches to the
+        pw-record path for the session, when signal-gen has no capture
+        stream (e.g. no --measurement-file-root)."""
+        _ensure_rc_path()
+        import measure_nearfield as mn
+        if self._one_client is None:
+            await asyncio.sleep(max(0.0, self._config.capture_settle_s))
+        try:
+            one = await asyncio.to_thread(
+                mn.measure_one_client, siggen, exact_path,
+                self._config.sweep_level_dbfs, channel_index,
+                n_samples / self._config.sample_rate,
+                self._config.capture_tail_s)
+        except Exception as exc:  # noqa: BLE001
+            if self._one_client is None and "capture stream" in str(exc):
+                log.info("F-636: no one-client capture (%s); pw-record path, "
+                         "delays not measured", exc)
+                self._one_client = False
+                return None
+            raise
+        self._one_client = True
+        return one
+
+    def _running_slot(self, channel_index: int) -> Dict[str, Any]:
+        """What ran on this speaker channel during the measurement (AE C4):
+        the loaded generation, its slot WAV (the FIR to divide out) + sha,
+        the live limiter th (linear), whether the slot is silent (D-124:
+        clamp 0), and the generation profile's crossover frequency."""
+        import hashlib
+        import json as _json
+        out: Dict[str, Any] = {"generation": None, "slot": None, "fir": None,
+                               "fir_sha256": None, "th_linear": None,
+                               "silent": False, "f_xover_hz": None}
+        _ensure_rc_path()
+        try:
+            from room_correction import coeffs_store as cs
+            import soundfile as sf
+            slot = next((s for s in cs.SLOTS if s[1] == channel_index), None)
+            if slot is None:
+                return out
+            out["slot"] = slot[0]
+            gen = cs.loaded_generation()
+            out["generation"] = gen
+            if not gen:
+                return out
+            path = cs.root() / gen / slot[0]
+            data = path.read_bytes()
+            out["fir_sha256"] = hashlib.sha256(data).hexdigest()
+            fir, _sr = sf.read(str(path), dtype="float64")
+            out["fir"] = fir if fir.ndim == 1 else fir[:, 0]
+            rec_path = cs.root() / gen / cs.LIMITER_JSON
+            if not rec_path.exists():
+                rec_path = pathlib.Path(_profile_dirs()[0]).parents[1] / "pipewire" / "limiter-record.json"
+            rec = _json.loads(rec_path.read_text())
+            node = cs.SLOT_NODE[slot[0]]
+            inst = {"left_hp": "limiter_mains", "right_hp": "limiter_mains",
+                    "sub1_lp": "limiter_sub1", "sub2_lp": "limiter_sub2"}[node]
+            out["th_linear"] = rec.get("instances", {}).get(inst, {}).get("th")
+            out["silent"] = rec.get("backstop", {}).get(f"clamp_{node}") == 0.0
+            prof = cs.meta(gen).get("profile")
+            if prof:
+                import yaml as _yaml
+                pf = os.path.join(_profile_dirs()[0], f"{prof}.yml")
+                if os.path.exists(pf):
+                    with open(pf) as f:
+                        out["f_xover_hz"] = (_yaml.safe_load(f) or {}).get(
+                            "crossover", {}).get("frequency_hz")
+        except Exception as exc:  # noqa: BLE001 - unknown stays unknown
+            log.warning("F-636: running slot %d unknown: %s", channel_index, exc)
+        return out
+
+    def _one_client_speaker(self, ch, pos: int, one: dict, mic, ir):
+        """Per speaker: divide the running FIR out of the IR (AE C4 a,
+        inside ref_k's valid band) and judge the timing (one_client). The
+        sweep's offset in the capture is unknown: the IR comes from the
+        peak window, the timing from the mic x ref cross-correlation."""
+        _ensure_rc_path()
+        from room_correction import one_client as oc
+        ref = one["refs"][ch.index] if ch.index < len(one["refs"]) else np.zeros(len(mic))
+        slot = self._running_slot(ch.index)
+        sr = self._config.sample_rate
+        band = oc.valid_band(ref, sr=sr)
+        if slot["fir"] is not None and band != (0.0, 0.0):
+            ir = oc.divide_out_fir(ir, slot["fir"], band, sr=sr)
+            divided = True
+        else:
+            divided = False
+        self._fir_record[ch.name] = {
+            "generation": slot["generation"], "slot": slot["slot"],
+            "fir_sha256": slot["fir_sha256"], "divided_out": divided,
+            "valid_band_hz": [float(band[0]), float(band[1])],
+        }
+        if pos == 0:
+            judge = oc.judge_speaker(
+                ch.name, mic, ref, live_th_linear=slot["th_linear"],
+                err_count=one["dropped"], silent_slot=slot["silent"], sr=sr)
+            self._speaker_caps[ch.name] = (ch, slot, judge)
+            log.info("F-636 timing %s: %s%s", ch.name, judge.status,
+                     f" ({judge.reason})" if judge.reason else
+                     f", arrival {judge.arrival_s * 1e3:.3f} ms")
+        return ir
+
+    async def _finish_one_client_delays(self, siggen) -> None:
+        """Re-measure the first measured speaker (a drift voids all), then
+        write delays.yml per speaker (AE C2, Arch Q2)."""
+        _ensure_rc_path()
+        from room_correction import one_client as oc
+        from room_correction.sweep import generate_log_sweep
+        import yaml as _yaml
+        results = [j for (_ch, _slot, j) in self._speaker_caps.values()]
+        first = next((j for j in results if j.status == "measured"), None)
+        again = None
+        tol = 1.0 / self._config.sample_rate
+        if first is not None:
+            ch, slot, _ = self._speaker_caps[first.name]
+            is_sub = (slot["slot"] or "").endswith("_lp.wav")
+            tol = oc.remeasure_tolerance_s(is_sub, slot["f_xover_hz"],
+                                           sr=self._config.sample_rate)
+            sweep = generate_log_sweep(duration=self._config.sweep_duration_s,
+                                       f_start=20.0, f_end=20000.0,
+                                       sr=self._config.sample_rate)
+            path, unit = self._exact_sweep(sweep, f"ch{ch.index}_again")
+            one = await self._measure_one_client(siggen, path, ch.index, len(unit))
+            if one is not None:
+                ref = one["refs"][ch.index]
+                again = oc.judge_speaker(
+                    first.name, one["mic"], ref, live_th_linear=slot["th_linear"],
+                    err_count=one["dropped"], silent_slot=False,
+                    sr=self._config.sample_rate)
+        out = oc.session_delays(results, first_again=again,
+                                first_name=first.name if first else None,
+                                first_tol_s=tol)
+        speakers = {}
+        for name, r_ in out.items():
+            entry = {"status": r_.status}
+            if r_.reason:
+                entry["reason"] = r_.reason
+            if r_.delay_s is not None:
+                entry["delay_ms"] = round(r_.delay_s * 1e3, 4)
+            speakers[name] = entry
+        measured = {n: r_.delay_s for n, r_ in out.items() if r_.status == "measured"}
+        silent = {n for (_c, sl, _j) in self._speaker_caps.values() for n in [_c.name] if sl["silent"]}
+        all_ok = bool(measured) and all(
+            r_.status == "measured" for n, r_ in out.items() if n not in silent)
+        self.delays_status = "measured" if all_ok else DELAYS_NOT_MEASURED
+        self._time_alignment_delays = measured if all_ok else {}
+        doc = {"status": self.delays_status, "speakers": speakers,
+               "re_measure_tolerance_ms": round(tol * 1e3, 4),
+               "fir_in_path": self._fir_record}
+        if not all_ok:
+            doc["reason"] = "not every speaker was measured (see speakers)"
+        delays_path = os.path.join(self.run_dir, "delays.yml")
+        with open(delays_path, "w") as f:
+            _yaml.dump(doc, f, default_flow_style=False)
+        log.info("Time alignment: %s; wrote %s", self.delays_status, delays_path)
 
     # -- F-636 B: the exact sweep signal-gen plays ---------------------------
 

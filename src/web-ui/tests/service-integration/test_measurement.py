@@ -438,9 +438,20 @@ class TestLocalDemoPostHocValidation:
         import yaml
         with open(delays_path) as f:
             data = yaml.safe_load(f)
-        # F-636: no timing reference yet: "not measured", no delay values.
-        assert data.get("status") == "not measured", data
-        assert "delays_ms" not in data, data
+        # F-636 (c): local-demo's signal-gen has the measurement capture
+        # stream (--measurement-file-root) and GM links the UMIK-1 + the
+        # convolver-out refs to it, so the delays are measured per speaker
+        # from the mic x ref cross-correlation; a failure names each
+        # speaker's reason.
+        assert data.get("status") == "measured", (
+            f"delays not measured: {data.get('reason')}; speakers "
+            f"{data.get('speakers')}")
+        speakers = data.get("speakers") or {}
+        assert speakers, data
+        for name, sp in speakers.items():
+            if sp.get("status") == "measured":
+                assert sp.get("delay_ms") is not None and sp["delay_ms"] >= 0.0, (name, sp)
+        assert data.get("fir_in_path"), data
 
     def test_session_status_has_results(self, local_demo_url,
                                         completed_session):

@@ -145,7 +145,7 @@ class SignalGenClient:
     # Low-level protocol
     # ------------------------------------------------------------------
 
-    def _send_cmd(self, cmd: dict) -> dict:
+    def _send_cmd(self, cmd: dict, timeout: Optional[float] = None) -> dict:
         """Send a command and return the ack response.
 
         Handles message interleaving (AD-D037-5): consumes and buffers
@@ -159,7 +159,7 @@ class SignalGenClient:
         if len(encoded) > MAX_LINE_BYTES:
             raise ValueError(f"Command exceeds max line length ({len(encoded)} > {MAX_LINE_BYTES})")
         self._sock.sendall(encoded)
-        return self._read_ack(cmd["cmd"])
+        return self._read_ack(cmd["cmd"], timeout=timeout)
 
     def _read_line(self, timeout: Optional[float] = None) -> dict:
         """Read one newline-delimited JSON message from the socket."""
@@ -182,7 +182,7 @@ class SignalGenClient:
         line, self._recv_buf = self._recv_buf.split(b"\n", 1)
         return json.loads(line)
 
-    def _read_ack(self, expected_cmd: str) -> dict:
+    def _read_ack(self, expected_cmd: str, timeout: Optional[float] = None) -> dict:
         """Read messages until we get the ack for our command.
 
         Buffers interleaved state updates and events (AD-D037-5).
@@ -193,7 +193,7 @@ class SignalGenClient:
         did not include a ``cmd`` field).
         """
         while True:
-            msg = self._read_line()
+            msg = self._read_line(timeout)
             msg_type = msg.get("type")
             if msg_type == "ack":
                 msg_cmd = msg.get("cmd")
@@ -458,6 +458,26 @@ class SignalGenClient:
         ack = self._send_cmd(cmd)
         if not ack.get("ok"):
             raise SignalGenError(f"play failed: {ack.get('error')}")
+        return ack
+
+    def measure(self, channel: int, path: str, level_dbfs: float,
+                duration_s: float, tail_s: float = 1.0) -> dict:
+        """F-636 (c): play the exact measurement file once and capture the
+        UMIK-1 + the 4 speaker references in the same graph cycle.
+
+        ``channel`` is 1-indexed. ``level_dbfs`` is a PEAK level.
+        ``duration_s`` is the file's length (for the wait only). Blocks until
+        signal-gen has written the capture; returns its ack: capture_path
+        (a 5-channel float WAV: mic, ref0..ref3), frames, dropped (> 0 voids
+        the measurement), level_linear. Raises SignalGenError when refused
+        (e.g. no capture stream: signal-gen without --measurement-file-root).
+        """
+        cmd = {"cmd": "measure", "channels": [int(channel)],
+               "level_dbfs": float(level_dbfs), "path": path,
+               "tail_s": float(tail_s)}
+        ack = self._send_cmd(cmd, timeout=float(duration_s) + float(tail_s) + 10.0)
+        if not ack.get("ok"):
+            raise SignalGenError(f"measure failed: {ack.get('error')}")
         return ack
 
     def stop(self) -> dict:
