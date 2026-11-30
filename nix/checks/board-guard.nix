@@ -346,6 +346,21 @@ let
         lib.hasInfix "session.suspend-timeout-seconds = 0" (usbConf c) && lib.hasInfix "node.pause-on-idle = false" (usbConf c); }
     { name = "no other deployed PW fragment can drive: no priority.driver, no node.driver = true (D-087)"; ok = othersNoDriver c; }
     { name = "convolver capture + playback node.driver = false (D-087)"; ok = countIn "node.driver = false" convCode == 2; }
+    # F-636 (c3, Arch Q1): signal-gen's playback and measurement capture
+    # streams are never drivers, by a deployed stream.rules fragment.
+    { name = "signal-gen + its measurement capture: never drivers (stream.rules, F-636 / D-087)"; ok = let
+        code = confCode (pwDir + "/86-mugge-signal-gen-never-driver.conf"); in
+        lib.hasInfix "-86-mugge-signal-gen-never-driver.conf" (pwBuild c)
+        && lib.hasInfix "stream.rules" code
+        && lib.hasInfix ''node.name = "pi4audio-signal-gen"'' code
+        && lib.hasInfix ''node.name = "pi4audio-signal-gen-capture"'' code
+        && lib.hasInfix "node.driver = false" code && lib.hasInfix "priority.driver = 0" code
+        && lib.hasInfix "node.autoconnect = false" code; }
+    { name = "signal-gen gets its measurement file root (the capture stream exists; F-636)"; ok =
+        lib.hasInfix "--measurement-file-root %S/pi4audio/measurement"
+          (c.systemd.user.services.pi4audio-signal-gen.serviceConfig.ExecStart or ""); }
+    { name = "the UMIK-1 can't drive (WirePlumber priority.driver 0, below the USBStreamer's 2000; F-636 Arch Q1)"; ok =
+        lib.hasInfix "priority.driver = 0" (confCode ../../configs/wireplumber/52-umik1-low-priority.conf); }
   ];
 
   # F-566 (Architect c60eae5d, b8fba3d3): shipped speaker/hardware data in the

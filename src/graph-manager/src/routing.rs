@@ -249,6 +249,13 @@ const USBSTREAMER_IN_PREFIX: &str = "alsa_input.usb-MiniDSP_USBStreamer";
 /// Signal generator playback node.
 const SIGNAL_GEN: &str = "pi4audio-signal-gen";
 
+/// F-636 (c3): signal-gen's 5-channel measurement capture node (exists only
+/// when signal-gen runs with --measurement-file-root).
+const SIGNAL_GEN_CAPTURE: &str = "pi4audio-signal-gen-capture";
+
+/// F-636 (c3): speaker references the capture stream takes (input_AUX1..4).
+const CAPTURE_REFS: u32 = 4;
+
 
 /// UMIK-1 capture node name prefix.
 const UMIK1_PREFIX: &str = "alsa_input.usb-miniDSP_Umik-1";
@@ -348,6 +355,10 @@ pub enum AppPortNaming {
     /// Same format as PcmBridgeInput (PW convention for no SPA positions).
     /// Channel 1 -> "input_1", channel 2 -> "input_2", etc.
     LevelBridgeInput,
+    /// F-636 (c3): signal-gen's measurement capture stream (AUX positions):
+    /// `input_AUX0` = the UMIK-1, `input_AUX1..4` = the speaker references.
+    /// Channel 1 -> "input_AUX0", channel 2 -> "input_AUX1", etc.
+    SignalGenCaptureInput,
 }
 
 impl AppPortNaming {
@@ -374,6 +385,7 @@ impl AppPortNaming {
             }
             AppPortNaming::PcmBridgeInput => format!("input_{}", channel),
             AppPortNaming::LevelBridgeInput => format!("input_{}", channel),
+            AppPortNaming::SignalGenCaptureInput => format!("input_AUX{}", zero_based),
         }
     }
 }
@@ -765,10 +777,14 @@ impl RoutingTable {
         // Always-on UMIK-1 capture for SPL metering (ch3, optional).
         links.push(Self::pcm_bridge_umik_link());
 
-        // D-040/F-227: UMIK-1 → signal-gen-capture link removed.
-        // Signal-gen is play-only (D-040); pi4audio-signal-gen-capture node
-        // never exists. The measurement pipeline uses pw-record directly
-        // targeting the UMIK-1 Audio/Source node instead.
+        // F-636 (c3, design r2): the one-client timing reference. The
+        // UMIK-1 and the speaker references (convolver-out, after the FIR,
+        // the AE's pick) go into signal-gen's ONE 5-channel capture stream,
+        // so mic and refs are captured in the same buffer of the same graph
+        // cycle. Optional: the capture node exists only with
+        // --measurement-file-root (it replaced D-040/F-227's removed
+        // 1-channel capture). Measurement mode only.
+        links.extend(Self::measurement_capture_links(layout));
 
         // F-227: Room-sim → UMIK-1 loopback links removed.
         // The UMIK-1 loopback module was eliminated when the room-sim
@@ -786,6 +802,35 @@ impl RoutingTable {
             1,
         ));
 
+        links
+    }
+
+    /// F-636 (c3): UMIK-1 capture_FL → capture input_AUX0, and convolver-out
+    /// output ch 1..=min(N, 4) → capture input_AUX1..4.
+    ///
+    /// Limit: the capture has 4 reference inputs (the design's 4 speakers:
+    /// sat L/R, sub 1/2). On a layout with more speaker channels (3-way:
+    /// 6), channels 5 and 6 get NO reference yet, so their delays stay
+    /// "not measured".
+    fn measurement_capture_links(layout: &SpeakerLayout) -> Vec<DesiredLink> {
+        let cap = AppPortNaming::SignalGenCaptureInput;
+        let cv_out = AppPortNaming::ConvolverOutput;
+        let mut links = vec![DesiredLink {
+            output_node: NodeMatch::Prefix(UMIK1_PREFIX.to_string()),
+            output_port: AppPortNaming::Umik1Capture.port_name(1),
+            input_node: NodeMatch::Exact(SIGNAL_GEN_CAPTURE.to_string()),
+            input_port: cap.port_name(1),
+            optional: true,
+        }];
+        for ch in 1..=layout.num_speaker_channels.min(CAPTURE_REFS) {
+            links.push(DesiredLink {
+                output_node: NodeMatch::Exact(CONVOLVER_OUT.to_string()),
+                output_port: cv_out.port_name(ch),
+                input_node: NodeMatch::Exact(SIGNAL_GEN_CAPTURE.to_string()),
+                input_port: cap.port_name(ch + 1),
+                optional: true,
+            });
+        }
         links
     }
 
@@ -1191,8 +1236,9 @@ mod tests {
         // + F-225: level-bridge-hw-out from convolver output (8) + level-bridge-hw-in (8)
         // + F-124: signal-gen → level-bridge-sw (1) = 31.
         // F-227: signal-gen-capture (1) and room-sim→UMIK-1 loopback (4) removed.
+        // F-636 (c3): + the capture stream: UMIK-1 (1) + 4 speaker refs (4).
         let table = RoutingTable::production();
-        assert_eq!(table.links_for(Mode::Measurement).len(), 39);
+        assert_eq!(table.links_for(Mode::Measurement).len(), 44);
     }
 
     #[test]
@@ -1214,16 +1260,50 @@ mod tests {
 
     #[test]
     fn measurement_umik1_links_are_optional() {
-        // US-088: UMIK-1 has 1 link: → pcm-bridge ch3.
-        // F-227: signal-gen-capture link removed (node never exists, D-040).
+        // US-088: UMIK-1 → pcm-bridge ch3; F-636 (c3): UMIK-1 → the
+        // measurement capture stream's input_AUX0. Both optional.
         let table = RoutingTable::production();
         let meas_links = table.links_for(Mode::Measurement);
         let umik_links: Vec<_> = meas_links
             .iter()
             .filter(|l| matches!(&l.output_node, NodeMatch::Prefix(p) if p.contains("Umik")))
             .collect();
-        assert_eq!(umik_links.len(), 1);
+        assert_eq!(umik_links.len(), 2);
         assert!(umik_links.iter().all(|l| l.optional));
+    }
+
+    #[test]
+    fn f636_capture_links_are_measurement_only_and_optional() {
+        // F-636 (c3): the UMIK-1 + convolver-out ch 1..4 into signal-gen's
+        // capture stream, in measurement mode only.
+        let is_capture = |l: &&DesiredLink| matches!(&l.input_node,
+            NodeMatch::Exact(n) if n == "pi4audio-signal-gen-capture");
+        let table = RoutingTable::production();
+        for m in Mode::ALL {
+            let n = table.links_for(m).iter().filter(is_capture).count();
+            assert_eq!(n, if m == Mode::Measurement { 5 } else { 0 }, "{}", m);
+        }
+        let meas = table.links_for(Mode::Measurement);
+        let cap: Vec<_> = meas.iter().filter(is_capture).collect();
+        assert!(cap.iter().all(|l| l.optional));
+        assert!(cap.iter().any(|l| l.input_port == "input_AUX0" && l.output_port == "capture_FL"));
+        for ch in 0..4u32 {
+            assert!(cap.iter().any(|l| l.input_port == format!("input_AUX{}", ch + 1)
+                && l.output_port == format!("output_AUX{}", ch)
+                && matches!(&l.output_node, NodeMatch::Exact(n) if n == "pi4audio-convolver-out")),
+                "ref {} missing", ch);
+        }
+    }
+
+    #[test]
+    fn f636_three_way_gets_only_four_refs() {
+        // The documented limit: 4 reference inputs; a 3-way's channels 5-6
+        // get none (their delays stay "not measured").
+        let table = RoutingTable::production_for(SpeakerLayout::three_way_stereo());
+        let n = table.links_for(Mode::Measurement).iter()
+            .filter(|l| matches!(&l.input_node, NodeMatch::Exact(n) if n == "pi4audio-signal-gen-capture"))
+            .count();
+        assert_eq!(n, 5);
     }
 
     #[test]
@@ -1574,15 +1654,15 @@ mod tests {
 
     #[test]
     fn umik1_uses_capture_mono_port() {
-        // US-088: UMIK-1 → pcm-bridge ch3 uses capture_FL.
-        // F-227: signal-gen-capture link removed (node never exists, D-040).
+        // US-088: UMIK-1 → pcm-bridge ch3 uses capture_FL; F-636 (c3): so
+        // does the UMIK-1 → measurement capture link.
         let table = RoutingTable::production();
         let meas_links = table.links_for(Mode::Measurement);
         let umik_links: Vec<_> = meas_links
             .iter()
             .filter(|l| matches!(&l.output_node, NodeMatch::Prefix(p) if p.contains("Umik")))
             .collect();
-        assert_eq!(umik_links.len(), 1);
+        assert_eq!(umik_links.len(), 2);
         assert!(umik_links.iter().all(|l| l.output_port == "capture_FL"));
     }
 
@@ -2096,8 +2176,9 @@ mod tests {
         // + F-225: level-bridge-hw-out from convolver output (8) + level-bridge-hw-in (8)
         // + level-bridge-sw (1) = 33.
         // F-227: signal-gen-capture (1) and room-sim→UMIK-1 loopback (6) removed.
+        // F-636 (c3): + UMIK-1 (1) + 4 refs (4; channels 5-6 get none yet).
         let table = RoutingTable::production_for(SpeakerLayout::three_way_stereo());
-        assert_eq!(table.links_for(Mode::Measurement).len(), 41);
+        assert_eq!(table.links_for(Mode::Measurement).len(), 46);
     }
 
     #[test]

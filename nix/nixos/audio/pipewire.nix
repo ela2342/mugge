@@ -116,6 +116,8 @@ let
     # (a pw_filter) is never a driver.
     mkdir -p $out/share/pipewire/client.conf.d
     cp ${../../../configs/pipewire/85-mugge-mixxx-never-driver.conf} $out/share/pipewire/client.conf.d/85-mugge-mixxx-never-driver.conf
+    # F-636 (c3): signal-gen's playback + measurement capture streams too.
+    cp ${../../../configs/pipewire/86-mugge-signal-gen-never-driver.conf} $out/share/pipewire/client.conf.d/86-mugge-signal-gen-never-driver.conf
   '';
 in
 {
