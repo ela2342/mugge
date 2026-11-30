@@ -20,6 +20,7 @@
 mod command;
 mod file_playback;
 mod generator;
+mod capture;
 mod ramp;
 mod registry;
 mod rpc;
