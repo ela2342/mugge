@@ -130,3 +130,27 @@ class Source:
         if self.proc.poll() is None:
             self.proc.terminate()
         self.proc.communicate(timeout=5)
+
+
+SPEAKER_NODES = ("left_hp", "right_hp", "sub1_lp", "sub2_lp")   # AUX0..AUX3
+
+
+def clamp_max() -> dict[int, float]:
+    """The live backstop clamp limits (|Max|, linear FS) per speaker channel,
+    from the convolver's Props (GM writes them at Open Gate, F-348)."""
+    props: dict = {}
+    for o in _pw_dump():
+        info = o.get("info") or {}
+        if (info.get("props") or {}).get("node.name") != CONVOLVER:
+            continue
+        for p in (info.get("params") or {}).get("Props", []):
+            params = (p.get("params") or []) if isinstance(p, dict) else []
+            for i in range(0, len(params) - 1, 2):
+                if isinstance(params[i], str):
+                    props[params[i]] = params[i + 1]
+    out = {}
+    for ch, node in enumerate(SPEAKER_NODES):
+        v = props.get(f"clamp_{node}:Max")
+        assert isinstance(v, (int, float)), f"no clamp_{node}:Max in the convolver Props"
+        out[ch] = abs(float(v))
+    return out

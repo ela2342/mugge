@@ -41,7 +41,7 @@ from fixtures.backend import (  # noqa: F401
     virtual_stack_refusal,
 )
 from fixtures.chain_io import (
-    CH, CONVOLVER, CONVOLVER_OUT, RATE, TIMEOUT_S, Capture, Source, node_ids, wait,
+    CH, CONVOLVER, CONVOLVER_OUT, RATE, TIMEOUT_S, Capture, Source, clamp_max, node_ids, wait,
 )
 
 pytestmark = [pytest.mark.service_integration, pytest.mark.destructive,
@@ -124,6 +124,62 @@ def test_nan_reaches_the_sink_as_exactly_zero(local_demo_url, gate):
             f"gate {gate}: NaN did not reach the outputs as exactly 0: non-zero {bad}, "
             f"min {lo}, max {hi} (a negative DC on the speakers = the clamp's lower "
             f"limit; {S32_MIN} = the unpatched f32 -> s32 conversion)")
+    finally:
+        _api_post(local_demo_url, "/api/v1/venue/gate/close")
+        _recreate_chain()
+
+
+FS = 2.0 ** 31
+RECOVER_S = 0.1          # AE: back to normal within 100 ms after the Inf stops
+
+
+@pytest.mark.parametrize("gate", ["open", "closed"])
+@pytest.mark.parametrize("sign", [1, -1], ids=["+inf", "-inf"])
+def test_inf_is_bounded_by_the_clamp_and_recovers(local_demo_url, gate, sign):
+    """AE (Inf ruling): +-Inf is an overload, not required to be 0. PASS =
+    every speaker sample within +-clamp while it plays, and within 100 ms
+    after it stops no NaN/Inf, no sustained DC, still within +-clamp. Gate
+    CLOSED: exactly 0 throughout. What the chain does is printed (HP/IEM
+    have no limiter or clamp: recorded, not asserted)."""
+    try:
+        assert _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})[0] == 200
+        status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
+        assert status == 200 and body.get("ok") is True, f"Open Gate failed: {status} {body}"
+        time.sleep(0.5)
+        limit = clamp_max()
+        if gate == "closed":
+            _api_post(local_demo_url, "/api/v1/venue/gate/close")
+            time.sleep(0.5)
+        with Capture("f626-cap-inf", fmt="s32") as cap:
+            time.sleep(0.5)
+            with Source("f626-inf", sign * np.inf, 2.0):
+                time.sleep(1.0)
+            stop_t = time.monotonic()
+            time.sleep(1.0)
+            end_t = time.monotonic()
+            data = cap.read(min_frames=2 * RATE)
+        x = data.astype(np.float64) / FS
+        # The capture ends ~1 s after the Inf stopped (the stop is right after end_t).
+        tail_from = len(x) - int((end_t - stop_t) * RATE)
+        during = x[max(0, tail_from - RATE // 2):tail_from]
+        after = x[tail_from + int(RECOVER_S * RATE):]
+        rec = {}
+        for ch in range(CH):
+            rec[ch] = {"during_peak": float(np.abs(during[:, ch]).max()),
+                       "after_peak": float(np.abs(after[:, ch]).max()),
+                       "after_dc": float(after[:, ch].mean())}
+        print(f"F-626 Inf sign={sign} gate={gate} clamp={limit} per channel: {rec}")
+        if gate == "closed":
+            bad = {ch: rec[ch] for ch in range(CH) if rec[ch]["during_peak"] or rec[ch]["after_peak"]}
+            assert not bad, f"gate closed: Inf did not stay exactly 0: {bad}"
+            return
+        tol = 1e-6
+        over = {ch: rec[ch] for ch in range(4)
+                if max(rec[ch]["during_peak"], rec[ch]["after_peak"]) > limit[ch] + tol}
+        dc = {ch: rec[ch] for ch in range(4) if abs(rec[ch]["after_dc"]) > 1e-3}
+        assert not over and not dc, (
+            f"{'+' if sign > 0 else '-'}Inf, gate open: speakers beyond the clamp {over}; "
+            f"sustained DC 100 ms after the Inf stopped {dc} (clamp {limit})")
     finally:
         _api_post(local_demo_url, "/api/v1/venue/gate/close")
         _recreate_chain()
