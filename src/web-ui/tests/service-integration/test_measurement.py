@@ -23,6 +23,10 @@ import pytest
 # measured IR / a generated filter counts as empty.
 IR_PEAK_FLOOR_DBFS = -60.0
 FILTER_PEAK_FLOOR_DB = -40.0
+# D-124: a slot without its own speaker + amp data (local-demo: sub 2) is
+# silent by design; its filter is exempt from the empty-filter floor (still
+# finite and D-009-checked).
+SILENT_FILTER_SLOTS = ("sub2",)
 
 
 pytestmark = [pytest.mark.service_integration, pytest.mark.slow]
@@ -376,9 +380,10 @@ class TestLocalDemoPostHocValidation:
             peak_db = 20.0 * np.log10(max(peak_abs, 1e-10))
             assert peak_db <= 0.0, (
                 f"D-009 violation in {fname}: peak {peak_db:.2f} dB > 0 dB")
-            assert peak_db > FILTER_PEAK_FLOOR_DB, (
-                f"{fname} peak {peak_db:.2f} dB <= {FILTER_PEAK_FLOOR_DB} dB: "
-                f"an empty filter")
+            if not any(fname.startswith(f"combined_{s}") for s in SILENT_FILTER_SLOTS):
+                assert peak_db > FILTER_PEAK_FLOOR_DB, (
+                    f"{fname} peak {peak_db:.2f} dB <= {FILTER_PEAK_FLOOR_DB} dB: "
+                    f"an empty filter")
 
     def test_pw_convolver_config_generated(self, meas_lookup):
         """PW filter-chain convolver config was generated.

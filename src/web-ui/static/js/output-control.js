@@ -83,6 +83,9 @@
     // safe direction: a press then mutes). A later frame corrects it.
     var OWN_APPLY_HOLD_MS = 1500;
     var holdOpenUntil = 0;
+    // The last open/closed state the server reported (not this tab's own
+    // optimistic one), for the gain re-read on a confirmed change.
+    var lastServed = null;
     var lastKind = null;
     var dialog = null;
 
@@ -388,7 +391,18 @@
                     localFailed = false;
                 }
                 if (st === "closed" && Date.now() < holdOpenUntil) st = "open";
+                // The server confirmed a new open/closed state: re-read the
+                // applied gains. The read right after this tab's Apply can
+                // land mid-ramp (GM's 30-step open ramp; CI 46395192296 saw
+                // -27 dB for a -20 dB venue), so the Config tab never keeps a
+                // stale value.
+                var served = gate.state === "open" || gate.state === "closed" ?
+                    gate.state : null;
+                var confirmedChange = !data.stale && served !== null
+                    && lastServed !== null && served !== lastServed;
+                if (!data.stale && served !== null) lastServed = served;
                 sys.state = st;
+                if (confirmedChange) gainsChanged();
                 sys.muting = gate.mute_in_progress === true;
                 sys.unverified = gate.mute_unverified === true;
                 sys.venue = gate.venue || null;
