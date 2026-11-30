@@ -651,7 +651,25 @@
             return;
         }
         var st = PiAudio.OutputControl.buttonState();
-        btn.textContent = st.label;
+        if (st.lines) {
+            // Line 1 normal size, line 2 small (UX); the hidden " · " keeps
+            // the button's text (and accessible name) equal to st.label.
+            btn.textContent = "";
+            var l1 = document.createElement("span");
+            l1.className = "oc-l1";
+            l1.textContent = st.lines[0];
+            var sep = document.createElement("span");
+            sep.className = "oc-sep";
+            sep.textContent = " · ";
+            var l2 = document.createElement("span");
+            l2.className = "oc-l2";
+            l2.textContent = st.lines[1];
+            btn.appendChild(l1);
+            btn.appendChild(sep);
+            btn.appendChild(l2);
+        } else {
+            btn.textContent = st.label;
+        }
         btn.title = st.title;
         if (st.kind === "muted") btn.classList.add("oc-muted");
         else if (st.kind === "muting") btn.classList.add("oc-muting");

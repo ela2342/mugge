@@ -18,7 +18,9 @@
  * /api/v1/venue/gate/open endpoints, guards and refusals.
  *
  * Exposes PiAudio.OutputControl:
- *   buttonState()  -> { label, kind, title }   kind: "mute" | "muted" | "muting"
+ *   buttonState()  -> { label, kind, title, lines? }   kind: "mute" | "muted" | "muting";
+ *                     lines: the two display lines for "muted" (label = their
+ *                     text joined by " · ")
  *   press()        -> the one-press action for the current state
  *   mute()         -> Promise<boolean>, the MUTE request (10 s timeout)
  *   openApplyDialog()
@@ -89,7 +91,10 @@
             return { label: LABEL_MUTING, kind: "muting", title: TITLE_MUTING };
         }
         if (sys.state === "closed" && !sys.unverified && !localFailed) {
-            return { label: LABEL_MUTED, kind: "muted", title: TITLE_MUTED };
+            // UX (a81e3040 review): two lines; line 1 at the button's
+            // normal size, only line 2 small (the label stays one string).
+            return { label: LABEL_MUTED, kind: "muted", title: TITLE_MUTED,
+                     lines: ["MUTED", "Apply venue levels…"] };
         }
         return { label: LABEL_MUTE, kind: "mute",
                  title: sys.state === "open" ? TITLE_MUTE : TITLE_UNKNOWN };
