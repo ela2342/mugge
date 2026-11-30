@@ -1,0 +1,205 @@
+"""F-636 (c1): the one-client analysis (design r2 a1b73345; AE 2dcc640b, 11ae1dfb;
+Arch 93c3f248). Synthetic captures only: mic and ref_k are captured in the
+same cycle, so a capture start offset shifts both alike and a constant
+system latency L is the same for every speaker.
+"""
+
+import os
+import sys
+
+import numpy as np
+import pytest
+import scipy.signal as ss
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from room_correction import one_client as oc  # noqa: E402
+from room_correction import sweep as sw  # noqa: E402
+
+SR = 48000
+RNG = np.random.default_rng(11)
+
+
+def _sweep(seconds=2.0, peak=0.1):
+    s = sw.generate_log_sweep(duration=seconds, sr=SR)
+    return s * peak / np.max(np.abs(s))
+
+
+def _fir_highpass(fc):
+    return ss.firwin(1023, fc, fs=SR, pass_zero=False)
+
+
+def _fir_lowpass(fc):
+    return ss.firwin(2047, fc, fs=SR)
+
+
+def _delay(x, seconds):
+    """Fractional delay by a phase ramp (exact for band-limited signals)."""
+    n = 1 << int(np.ceil(np.log2(len(x) + int(seconds * SR) + 4096)))
+    X = np.fft.rfft(x, n=n)
+    f = np.fft.rfftfreq(n, 1.0 / SR)
+    return np.fft.irfft(X * np.exp(-2j * np.pi * f * seconds), n=n)
+
+
+def _capture(ref, acoustic_s, latency_s, start_offset, gain=0.5, noise_dbfs=-85.0):
+    """(mic, ref_captured): both start at the same cycle, start_offset samples
+    later than the excitation; the mic adds the latency + the acoustic delay."""
+    mic = gain * _delay(ref, latency_s + acoustic_s)
+    rc = np.concatenate([ref, np.zeros(len(mic) - len(ref))])
+    mic = mic[start_offset:]
+    rc = rc[start_offset:]
+    n = min(len(mic), len(rc))
+    mic = mic[:n] + 10 ** (noise_dbfs / 20) * RNG.standard_normal(n)
+    return mic, rc[:n]
+
+
+def _measure(name, ref, acoustic_s, latency_s, start_offset, **kw):
+    mic, rc = _capture(ref, acoustic_s, latency_s, start_offset)
+    return oc.judge_speaker(name, mic, rc, live_th_linear=kw.get("th"), err_count=kw.get("err", 0),
+                            silent_slot=kw.get("silent", False), sr=SR)
+
+
+def test_known_3ms_offset_mains_within_one_sample():
+    s = _sweep()
+    ref = np.convolve(s, _fir_highpass(200.0))
+    L = 0.0137  # an arbitrary constant system latency
+    a = _measure("sat_left", ref, 0.0100, L, int(RNG.integers(0, SR)))
+    b = _measure("sat_right", ref, 0.0130, L, int(RNG.integers(0, SR)))
+    out = oc.session_delays([a, b], first_again=None, first_name=None, first_tol_s=1.0 / SR)
+    assert out["sat_left"].status == out["sat_right"].status == "measured"
+    d = out["sat_right"].delay_s - out["sat_left"].delay_s
+    assert abs(d - 0.003) <= 1.0 / SR, d
+
+
+def test_known_offset_on_an_80hz_sub_within_its_tolerance():
+    s = _sweep(3.0)
+    ref = np.convolve(s, _fir_lowpass(80.0))
+    L = 0.0211
+    a = _measure("sub1", ref, 0.0040, L, int(RNG.integers(0, SR)))
+    b = _measure("sub2", ref, 0.0070, L, int(RNG.integers(0, SR)))
+    tol = oc.remeasure_tolerance_s(True, 80.0)
+    assert tol == pytest.approx(0.25e-3)
+    out = oc.session_delays([a, b], first_again=None, first_name=None, first_tol_s=tol)
+    d = out["sub2"].delay_s - out["sub1"].delay_s
+    assert abs(d - 0.003) <= tol, d
+
+
+def test_tolerances_per_band():
+    assert oc.remeasure_tolerance_s(False, 200.0) == pytest.approx(1.0 / SR)
+    assert oc.remeasure_tolerance_s(True, 200.0) == pytest.approx((10 / 360) / 200.0)  # 0.139 ms
+    assert oc.remeasure_tolerance_s(True, 80.0) == pytest.approx(0.25e-3)
+
+
+def test_remeasure_drift_voids_all_delays():
+    s = _sweep()
+    ref = np.convolve(s, _fir_highpass(200.0))
+    L = 0.012
+    a = _measure("sat_left", ref, 0.010, L, 100)
+    b = _measure("sat_right", ref, 0.013, L, 200)
+    again = _measure("sat_left", ref, 0.010 + 2.0 / SR, L, 300)  # a 2-sample shift
+    out = oc.session_delays([a, b], first_again=again, first_name="sat_left",
+                            first_tol_s=oc.remeasure_tolerance_s(False, 200.0))
+    assert all(r.status == "not measured" and "drifted" in r.reason for r in out.values())
+    assert all(r.delay_s is None for r in out.values())
+
+
+def test_remeasure_within_tolerance_keeps_the_delays():
+    s = _sweep()
+    ref = np.convolve(s, _fir_highpass(200.0))
+    a = _measure("sat_left", ref, 0.010, 0.012, 100)
+    b = _measure("sat_right", ref, 0.013, 0.012, 200)
+    again = _measure("sat_left", ref, 0.010, 0.012, 999)
+    out = oc.session_delays([a, b], first_again=again, first_name="sat_left",
+                            first_tol_s=oc.remeasure_tolerance_s(False, 200.0))
+    assert out["sat_right"].status == "measured"
+
+
+def test_limiter_acting_is_not_measured_for_that_speaker_only():
+    s = _sweep(peak=0.2)
+    ref = np.convolve(s, _fir_highpass(200.0))
+    th = float(np.max(np.abs(ref))) * 10 ** (0.5 / 20)  # ref peak at th - 0.5 dB
+    hot = _measure("sat_left", ref, 0.010, 0.012, 0, th=th)
+    ok = _measure("sat_right", ref * 0.3, 0.013, 0.012, 0, th=th)
+    out = oc.session_delays([hot, ok], first_again=None, first_name=None, first_tol_s=1.0 / SR)
+    assert out["sat_left"].status == "not measured"
+    assert out["sat_left"].reason.startswith("level too high, re-measure lower (sat_left")
+    assert out["sat_right"].status == "measured"
+
+
+def test_silent_slot_is_not_measured_and_the_others_are_unaffected():
+    s = _sweep()
+    ref = np.convolve(s, _fir_lowpass(200.0))
+    silent = oc.judge_speaker("sub2", np.zeros(SR), np.zeros(SR), live_th_linear=None,
+                              err_count=0, silent_slot=True, sr=SR)
+    ok = _measure("sub1", ref, 0.004, 0.02, 10)
+    out = oc.session_delays([ok, silent], first_again=None, first_name=None, first_tol_s=1e-3)
+    assert out["sub2"].status == "not measured" and "silent slot" in out["sub2"].reason
+    assert out["sub1"].status == "measured" and out["sub1"].delay_s == 0.0
+
+
+def test_clipped_mic_is_not_measured():
+    s = _sweep()
+    ref = np.convolve(s, _fir_highpass(200.0))
+    mic, rc = _capture(ref, 0.01, 0.01, 0)
+    mic[1000] = 10 ** (-0.5 / 20)
+    r = oc.judge_speaker("sat_left", mic, rc, live_th_linear=None, err_count=0,
+                         silent_slot=False, sr=SR)
+    assert r.status == "not measured" and r.reason.startswith("mic clipped")
+
+
+def test_audio_errors_make_the_speaker_not_measured():
+    s = _sweep()
+    ref = np.convolve(s, _fir_highpass(200.0))
+    r = _measure("sat_left", ref, 0.01, 0.01, 0, err=1)
+    assert r.status == "not measured" and "audio error" in r.reason
+
+
+def test_valid_band_follows_the_ref_and_the_mic_range():
+    s = _sweep()
+    lo, hi = oc.valid_band(np.convolve(s, _fir_highpass(200.0)), sr=SR)
+    assert 60.0 < lo < 200.0 and hi == pytest.approx(20000.0)
+    lo, hi = oc.valid_band(np.convolve(s, _fir_lowpass(80.0)), sr=SR)
+    assert lo == pytest.approx(20.0) and 80.0 < hi < 400.0
+    assert oc.valid_band(np.zeros(1000), sr=SR) == (0.0, 0.0)
+
+
+def _room_ir():
+    ir = np.zeros(4096)
+    ir[100] = 1.0
+    ir[100 + 192] = 0.35
+    ir[100 + 530] = -0.2
+    return ir
+
+
+def test_divide_out_fir_recovers_the_room_within_half_a_db():
+    """AE C4 (a): an IR measured against the SENT sweep through a known
+    non-flat running FIR; dividing the FIR out recovers the room IR within
+    0.5 dB inside the valid band."""
+    room = _room_ir()
+    # A non-flat running FIR: an 80 Hz high-pass plus a 0.5 echo, i.e. a
+    # comb ripple between -6 and +3.5 dB across the whole band.
+    running = _fir_highpass(80.0)
+    running[511 + 50] += 0.5
+    measured = np.convolve(room, running)[:len(room) + len(running)]
+    band = (100.0, 18000.0)
+    rec = oc.divide_out_fir(measured, running, band, sr=SR)
+    n = 1 << 15
+    f = np.fft.rfftfreq(n, 1.0 / SR)
+    inb = (f >= 200.0) & (f <= 16000.0)
+    got = 20 * np.log10(np.abs(np.fft.rfft(rec, n=n))[inb] + 1e-12)
+    want = 20 * np.log10(np.abs(np.fft.rfft(room, n=n))[inb] + 1e-12)
+    assert np.max(np.abs(got - want)) <= 0.5, np.max(np.abs(got - want))
+
+
+def test_band_limited_ref_gives_no_lf_boost():
+    """AE C3 (b): with an 80 Hz HPF in the path, nothing below the valid band
+    comes out of the correction (0 dB correction there, no LF noise boost)."""
+    room = _room_ir()
+    running = _fir_highpass(80.0)
+    measured = np.convolve(room, running)
+    rng = np.random.default_rng(3)
+    measured = measured + 1e-5 * rng.standard_normal(len(measured))
+    rec = oc.divide_out_fir(measured, running, (120.0, 20000.0), sr=SR)
+    n = 1 << 15
+    f = np.fft.rfftfreq(n, 1.0 / SR)
+    low = np.abs(np.fft.rfft(rec, n=n))[(f > 1.0) & (f < 100.0)]
+    assert np.max(low) < 1e-3, np.max(low)
