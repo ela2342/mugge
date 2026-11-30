@@ -68,6 +68,11 @@ pub struct RpcRequest {
     pub format: Option<String>,
     #[serde(default)]
     pub path: Option<String>,
+    /// F-636: `false` plays a measurement file exactly once with no fade
+    /// ramp (file only, the file under --measurement-file-root, its first
+    /// and last samples 0). Default true.
+    #[serde(default)]
+    pub fade: Option<bool>,
 }
 
 // ---------------------------------------------------------------------------
@@ -82,6 +87,11 @@ pub struct AckResponse {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// F-636: on a `"fade": false` play, the exact f32 level signal-gen
+    /// multiplies the file by (as f64), so the caller's deconvolution
+    /// reference is the played samples bit for bit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level_linear: Option<f64>,
 }
 
 /// Status response (wraps a StateSnapshot in JSON).
@@ -207,6 +217,8 @@ fn validate_level(level_dbfs: f64, max_level_dbfs: f64) -> Result<(), String> {
 pub enum HandleResult {
     /// Command accepted, pushed to queue. Send ack to client.
     Ack(String),
+    /// F-636: an accepted `"fade": false` play, with its exact f32 level.
+    AckLevel(String, f32),
     /// Command rejected with error message.
     Error(String, String),
     /// Status query -- return formatted status JSON.
@@ -286,6 +298,13 @@ fn handle_play(
         return HandleResult::Error("play".to_string(), e);
     }
 
+    // F-636: "fade": false = an exact, one-shot measurement file.
+    let fade = req.fade.unwrap_or(true);
+    if !fade && signal != SignalType::File {
+        return HandleResult::Error("play".to_string(),
+            "\"fade\": false is only for signal \"file\"".to_string());
+    }
+
     // File playback: decode the file and store samples in the shared slot.
     if signal == SignalType::File {
         let path = match &req.path {
@@ -296,9 +315,19 @@ fn handle_play(
         if !path.starts_with('/') {
             return HandleResult::Error("play".to_string(), "path must be absolute".to_string());
         }
+        if !fade {
+            if let Err(e) = check_measurement_path(path) {
+                return HandleResult::Error("play".to_string(), e);
+            }
+        }
         let mut file_buf = FileBuffer::new();
         match file_buf.load_file(path, sample_rate) {
             Ok(_duration) => {
+                if !fade {
+                    if let Err(e) = check_exact_file(&file_buf.samples()) {
+                        return HandleResult::Error("play".to_string(), e);
+                    }
+                }
                 // Store decoded samples in the shared slot for the RT thread.
                 match file_samples.lock() {
                     Ok(mut guard) => *guard = file_buf.samples(),
@@ -343,6 +372,7 @@ fn handle_play(
             frequency: freq as f32,
             duration_secs: duration.map(|d| d as f32),
             sweep_end_hz: sweep_end as f32,
+            fade,
         },
     };
 
@@ -350,7 +380,62 @@ fn handle_play(
         return HandleResult::Error("play".to_string(), "command queue full".to_string());
     }
 
-    HandleResult::Ack("play".to_string())
+    if fade {
+        HandleResult::Ack("play".to_string())
+    } else {
+        HandleResult::AckLevel("play".to_string(), dbfs_to_linear(level_dbfs as f32))
+    }
+}
+
+/// The level in dBFS (PEAK: a full-scale sample of 1.0 plays at this
+/// level) to the linear factor every generator multiplies by. The ONE
+/// definition: main.rs uses it too, so the AckLevel value is exactly the
+/// factor the RT thread applies.
+pub fn dbfs_to_linear(dbfs: f32) -> f32 {
+    10.0f32.powf(dbfs / 20.0)
+}
+
+/// F-636 (SecSpec): the fixed parent for `"fade": false` files, from
+/// signal-gen's own config (--measurement-file-root), never from the request.
+pub static MEASUREMENT_FILE_ROOT: std::sync::OnceLock<std::path::PathBuf> =
+    std::sync::OnceLock::new();
+
+/// F-636 (SecSpec): the file's realpath (symlinks resolved) must lie inside
+/// the configured measurement root (also resolved).
+pub fn check_measurement_path(path: &str) -> Result<std::path::PathBuf, String> {
+    let root = MEASUREMENT_FILE_ROOT
+        .get()
+        .ok_or_else(|| "\"fade\": false needs --measurement-file-root".to_string())?;
+    let root = std::fs::canonicalize(root)
+        .map_err(|e| format!("measurement file root {}: {}", root.display(), e))?;
+    let real = std::fs::canonicalize(path).map_err(|e| format!("cannot resolve file: {}", e))?;
+    if !real.starts_with(&root) {
+        return Err(format!("file {} is outside the measurement file root", real.display()));
+    }
+    Ok(real)
+}
+
+/// F-636 (AE conditions 1 + 2): an exact measurement file has only finite
+/// samples with |x| <= 1.0 (so the output peak never exceeds the level,
+/// which stays capped by --max-level-dbfs), and starts and ends at 0
+/// (|x| < 1e-6), so playing it with no fade has no step.
+pub fn check_exact_file(samples: &[f32]) -> Result<(), String> {
+    let (first, last) = match (samples.first(), samples.last()) {
+        (Some(f), Some(l)) => (*f, *l),
+        _ => return Err("the file has no samples".to_string()),
+    };
+    if let Some((i, x)) = samples.iter().enumerate().find(|(_, x)| !x.is_finite()) {
+        return Err(format!("the file has a non-finite sample at {} ({})", i, x));
+    }
+    if let Some((i, x)) = samples.iter().enumerate().find(|(_, x)| x.abs() > 1.0) {
+        return Err(format!("the file has a sample above full scale at {} ({})", i, x));
+    }
+    if first.abs() >= 1e-6 || last.abs() >= 1e-6 {
+        return Err(format!(
+            "\"fade\": false needs a file that starts and ends at 0 (first {}, last {})",
+            first, last));
+    }
+    Ok(())
 }
 
 fn handle_stop(cmd_queue: &CommandQueue) -> HandleResult {
@@ -517,6 +602,19 @@ pub fn format_ack(cmd: &str) -> String {
         cmd: cmd.to_string(),
         ok: true,
         error: None,
+        level_linear: None,
+    })
+    .unwrap()
+}
+
+/// F-636: an ack carrying the exact f32 level of a `"fade": false` play.
+pub fn format_ack_level(cmd: &str, level_linear: f32) -> String {
+    serde_json::to_string(&AckResponse {
+        r#type: "ack",
+        cmd: cmd.to_string(),
+        ok: true,
+        error: None,
+        level_linear: Some(level_linear as f64),
     })
     .unwrap()
 }
@@ -528,6 +626,7 @@ pub fn format_error(cmd: &str, error: &str) -> String {
         cmd: cmd.to_string(),
         ok: false,
         error: Some(error.to_string()),
+        level_linear: None,
     })
     .unwrap()
 }
@@ -1206,5 +1305,127 @@ mod tests {
         assert!(validate_level(-19.9, -20.0).is_err()); // above cap
         assert!(validate_level(-60.0, -20.0).is_ok()); // at minimum
         assert!(validate_level(-61.0, -20.0).is_err()); // below minimum
+    }
+
+    // -- F-636: "fade": false refusals (AE conditions 1-3, SecSpec) ----------
+
+    fn f636_root() -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("sg-f636-root-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let _ = MEASUREMENT_FILE_ROOT.set(root.clone());
+        MEASUREMENT_FILE_ROOT.get().unwrap().clone()
+    }
+
+    fn f636_wav(path: &std::path::Path, samples: &[f32]) {
+        let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&((36 + data.len()) as u32).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&3u16.to_le_bytes()); // IEEE float
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&48000u32.to_le_bytes());
+        out.extend_from_slice(&(48000u32 * 4).to_le_bytes());
+        out.extend_from_slice(&4u16.to_le_bytes());
+        out.extend_from_slice(&32u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&data);
+        std::fs::write(path, out).unwrap();
+    }
+
+    fn f636_req(path: &str, fade: bool) -> RpcRequest {
+        let fade_json = if fade { "true" } else { "false" };
+        serde_json::from_str(&format!(
+            r#"{{"cmd":"play","signal":"file","channels":[1],"level_dbfs":-20.0,"path":"{}","fade":{}}}"#,
+            path, fade_json)).unwrap()
+    }
+
+    fn f636_play(path: &std::path::Path, fade: bool) -> HandleResult {
+        let q = CommandQueue::new();
+        handle_request(&f636_req(path.to_str().unwrap(), fade), &q, -20.0, &test_limits(),
+                       &StateSnapshot::default(), &test_file_samples(), 48000)
+    }
+
+    fn ramp(n: usize) -> Vec<f32> {
+        let mut v: Vec<f32> = (0..n).map(|i| ((i as f32) * 0.37).sin() * 0.5).collect();
+        v[0] = 0.0;
+        *v.last_mut().unwrap() = 0.0;
+        v
+    }
+
+    #[test]
+    fn f636_good_file_is_accepted_with_its_exact_level() {
+        let root = f636_root();
+        let p = root.join("good.wav");
+        f636_wav(&p, &ramp(1000));
+        match f636_play(&p, false) {
+            HandleResult::AckLevel(cmd, l) => {
+                assert_eq!(cmd, "play");
+                assert_eq!(l.to_bits(), dbfs_to_linear(-20.0).to_bits());
+            }
+            other => panic!("expected AckLevel, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn f636_refuses_non_finite_and_over_full_scale() {
+        let root = f636_root();
+        for (name, bad) in [("nan.wav", f32::NAN), ("inf.wav", f32::INFINITY), ("over.wav", 1.5f32)] {
+            let mut v = ramp(1000);
+            v[500] = bad;
+            let p = root.join(name);
+            f636_wav(&p, &v);
+            assert!(matches!(f636_play(&p, false), HandleResult::Error(..)), "{} accepted", name);
+        }
+    }
+
+    #[test]
+    fn f636_refuses_a_step_at_start_or_end() {
+        let root = f636_root();
+        for (name, idx) in [("start.wav", 0usize), ("end.wav", 999usize)] {
+            let mut v = ramp(1000);
+            v[idx] = 0.25;
+            let p = root.join(name);
+            f636_wav(&p, &v);
+            assert!(matches!(f636_play(&p, false), HandleResult::Error(..)), "{} accepted", name);
+        }
+    }
+
+    #[test]
+    fn f636_refuses_a_path_outside_the_root_and_a_symlink_out() {
+        let root = f636_root();
+        let outside_dir = std::env::temp_dir().join(format!("sg-f636-out-{}", std::process::id()));
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        let outside = outside_dir.join("x.wav");
+        f636_wav(&outside, &ramp(1000));
+        assert!(matches!(f636_play(&outside, false), HandleResult::Error(..)), "outside accepted");
+        let link = root.join("link.wav");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        assert!(matches!(f636_play(&link, false), HandleResult::Error(..)), "symlink out accepted");
+        let dotdot = root.join("..").join(format!("sg-f636-out-{}", std::process::id())).join("x.wav");
+        assert!(matches!(f636_play(&dotdot, false), HandleResult::Error(..)), "../ accepted");
+    }
+
+    #[test]
+    fn f636_fade_false_needs_a_file_signal() {
+        let q = CommandQueue::new();
+        let req: RpcRequest = serde_json::from_str(
+            r#"{"cmd":"play","signal":"sine","channels":[1],"level_dbfs":-20.0,"fade":false}"#).unwrap();
+        assert!(matches!(handle_request(&req, &q, -20.0, &test_limits(), &StateSnapshot::default(),
+                                        &test_file_samples(), 48000), HandleResult::Error(..)));
+    }
+
+    #[test]
+    fn f636_fade_true_file_keeps_the_old_rules() {
+        // A file outside the root with a step at the start: still playable
+        // with the default fade (unchanged behaviour), plain Ack.
+        let outside_dir = std::env::temp_dir().join(format!("sg-f636-old-{}", std::process::id()));
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        let p = outside_dir.join("old.wav");
+        f636_wav(&p, &vec![0.25f32; 1000]);
+        assert!(matches!(f636_play(&p, true), HandleResult::Ack(_)));
     }
 }

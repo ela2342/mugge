@@ -215,6 +215,8 @@ impl FileBuffer {
 pub struct FilePlaybackGenerator {
     samples: Arc<Vec<f32>>,
     position: usize,
+    /// F-636: false = play the file once, then silence + finished.
+    looping: bool,
 }
 
 impl FilePlaybackGenerator {
@@ -223,6 +225,17 @@ impl FilePlaybackGenerator {
         Self {
             samples,
             position: 0,
+            looping: true,
+        }
+    }
+
+    /// F-636: play the samples exactly once (the measurement sweep), then
+    /// silence; `is_finished` turns true at the end.
+    pub fn one_shot(samples: Arc<Vec<f32>>) -> Self {
+        Self {
+            samples,
+            position: 0,
+            looping: false,
         }
     }
 }
@@ -243,12 +256,17 @@ impl SignalGenerator for FilePlaybackGenerator {
         }
 
         for frame in 0..n_frames {
-            // Read mono sample from decoded buffer, looping.
-            let sample = src[self.position % src.len()] * level_linear;
-            self.position += 1;
-            if self.position >= src.len() {
-                self.position = 0; // Loop back to start.
-            }
+            let sample = if !self.looping && self.position >= src.len() {
+                0.0
+            } else {
+                // Read mono sample from decoded buffer, looping.
+                let s = src[self.position % src.len()] * level_linear;
+                self.position += 1;
+                if self.looping && self.position >= src.len() {
+                    self.position = 0; // Loop back to start.
+                }
+                s
+            };
 
             let base = frame * channels;
             for ch in 0..channels {
@@ -263,6 +281,10 @@ impl SignalGenerator for FilePlaybackGenerator {
 
     fn name(&self) -> &'static str {
         "file"
+    }
+
+    fn is_finished(&self) -> bool {
+        !self.looping && self.position >= self.samples.len()
     }
 }
 

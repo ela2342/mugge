@@ -937,13 +937,24 @@ class MeasurementSession:
                 peak = np.max(np.abs(sweep))
                 if peak > 0:
                     sweep *= target_peak / peak
+                # F-636 B: with signal-gen, it plays the session's exact sweep
+                # file at the PEAK level; the reference is what it played.
+                exact = {}
+                unit = None
+                if _siggen_client is not None:
+                    exact_path, unit = self._exact_sweep(
+                        sweep, f"ch{ch.index}_pos{pos}")
+                    exact = {"exact_file": exact_path,
+                             "level_dbfs": self._config.sweep_level_dbfs}
                 # CP-0: race abort against playrec
-                recording, pre_roll = await self._playrec_with_abort(
+                recording, pre_roll, level_linear = await self._playrec_with_abort(
                     mn.play_and_record, sweep, ch.index,
                     self._config.output_device, self._config.input_device,
                     sr=self._config.sample_rate, keep_pre_roll=True,
                     signal_gen=_siggen_client,
-                    capture_target=_cap_target)
+                    capture_target=_cap_target, **exact)
+                if unit is not None:
+                    sweep = self._played_reference(unit, level_linear)
                 # F-636: the FULL capture (pre-roll + capture-start slack +
                 # sweep + tail) is what gets deconvolved.
                 full_recording = np.concatenate(
@@ -1629,11 +1640,20 @@ class MeasurementSession:
             })
 
             try:
-                recording, pre_roll = await self._playrec_with_abort(
+                exact = {}
+                unit = None
+                if _siggen_client is not None:
+                    exact_path, unit = self._exact_sweep(
+                        sweep, f"verify_ch{ch.index}")
+                    exact = {"exact_file": exact_path,
+                             "level_dbfs": self._config.sweep_level_dbfs}
+                recording, pre_roll, level_linear = await self._playrec_with_abort(
                     mn.play_and_record, sweep, ch.index,
                     self._config.output_device, self._config.input_device,
                     sr=sr, keep_pre_roll=True, signal_gen=_siggen_client,
-                    capture_target=_cap_target)
+                    capture_target=_cap_target, **exact)
+                ref = (self._played_reference(unit, level_linear)
+                       if unit is not None else sweep)
             except Exception as exc:
                 log.warning("Verify sweep failed for %s: %s", ch.name, exc)
                 verify_results.append({
@@ -1649,7 +1669,7 @@ class MeasurementSession:
                 [np.asarray(pre_roll, dtype=np.float64),
                  np.asarray(recording, dtype=np.float64)])
             ir, _ir_info = await asyncio.to_thread(
-                extract_ir_windowed, full_recording, sweep, sr=sr)
+                extract_ir_windowed, full_recording, ref, sr=sr)
 
             # Compute magnitude response in dB
             n_fft = dsp_utils.next_power_of_2(len(ir))
@@ -1701,6 +1721,38 @@ class MeasurementSession:
             "all_pass": all_pass,
         })
 
+    # -- F-636 B: the exact sweep signal-gen plays ---------------------------
+
+    def _exact_sweep(self, sweep: np.ndarray, name: str):
+        """F-636 (AE + team-lead, proposal B): ONE sweep definition.
+
+        The sweep is written unit-peak (float32, first and last sample
+        exactly 0) to a WAV in the run dir, which lies under signal-gen's
+        --measurement-file-root; signal-gen plays THAT file once with no fade
+        at the session's PEAK level. Returns ``(path, unit)``: the file and
+        its float32 samples. The deconvolution reference is ``unit x the
+        level_linear signal-gen acks``, i.e. the played samples bit for bit.
+        """
+        import soundfile as sf
+        unit = np.asarray(sweep, dtype=np.float64)
+        peak = float(np.max(np.abs(unit))) if len(unit) else 0.0
+        if peak > 0:
+            unit = unit / peak
+        unit = unit.astype(np.float32)
+        if len(unit):
+            unit[0] = 0.0
+            unit[-1] = 0.0
+        path = os.path.join(self.run_dir, f"sweep_{name}.wav")
+        sf.write(path, unit, self._config.sample_rate, subtype="FLOAT")
+        return path, unit
+
+    @staticmethod
+    def _played_reference(unit: np.ndarray, level_linear: float) -> np.ndarray:
+        """The samples signal-gen played: f32(unit) x f32(level), as in its
+        FilePlaybackGenerator (one IEEE f32 multiply per sample)."""
+        return (np.asarray(unit, dtype=np.float32)
+                * np.float32(level_linear)).astype(np.float64)
+
     # -- CP-0: playrec with abort racing -------------------------------------
 
     async def _playrec_with_abort(
@@ -1748,8 +1800,10 @@ class MeasurementSession:
         # MockSoundDevice.playrec() returns ndarray directly.
         if keep_pre_roll:
             if isinstance(result, tuple):
-                return result[0], result[1]
-            return result, np.zeros(0)
+                # F-636 B: (recording, pre_roll, level_linear) on an exact play.
+                extra = result[2] if len(result) > 2 else None
+                return result[0], result[1], extra
+            return result, np.zeros(0), None
         return result[0] if isinstance(result, tuple) else result
 
     # -- Helpers -------------------------------------------------------------

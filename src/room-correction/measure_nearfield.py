@@ -912,7 +912,8 @@ def generate_pink_noise(duration_s, sr=SAMPLE_RATE, level_dbfs=-40.0,
 
 def play_and_record(output_signal, output_channel, output_device_idx,
                     input_device_idx, sr=SAMPLE_RATE, pre_roll_s=0.5,
-                    post_roll_s=0.5, signal_gen=None, capture_target=None):
+                    post_roll_s=0.5, signal_gen=None, capture_target=None,
+                    exact_file=None, level_dbfs=None):
     """
     Play a signal on a specific output channel and record from the UMIK-1.
 
@@ -960,7 +961,8 @@ def play_and_record(output_signal, output_channel, output_device_idx,
     if signal_gen is not None:
         return _play_and_record_pw_capture(
             output_signal, output_channel, sr, pre_roll_s, post_roll_s,
-            signal_gen, capture_target)
+            signal_gen, capture_target, exact_file=exact_file,
+            level_dbfs=level_dbfs)
 
     # Legacy sd.playrec path (mock mode / standalone CLI)
     sd = _sd_override
@@ -1015,7 +1017,8 @@ def play_and_record(output_signal, output_channel, output_device_idx,
 
 def _play_and_record_pw_capture(output_signal, output_channel, sr,
                                 pre_roll_s, post_roll_s,
-                                signal_gen, capture_target):
+                                signal_gen, capture_target,
+                                exact_file=None, level_dbfs=None):
     """Play via signal-gen RPC and capture via pw-record (US-067 Track A).
 
     Uses a two-phase approach to handle the PipeWire loopback cold-start
@@ -1033,6 +1036,13 @@ def _play_and_record_pw_capture(output_signal, output_channel, sr,
 
     Returns the same (trimmed_recording, pre_roll) tuple as the legacy
     sd.playrec path for backward compatibility with callers.
+
+    F-636 (AE + team-lead, sweep identity; proposal B): with ``exact_file``
+    (a WAV under signal-gen's --measurement-file-root) and ``level_dbfs``
+    (a PEAK level), signal-gen plays THAT file once with no fade ramp, so
+    the played samples are the file x one f32 level; then a third element
+    is returned: the exact ``level_linear`` from signal-gen's ack. Without
+    ``exact_file`` signal-gen synthesises its own signal (legacy).
     """
     import tempfile
     from pw_capture import start_capture, stop_capture, load_wav
@@ -1043,7 +1053,11 @@ def _play_and_record_pw_capture(output_signal, output_channel, sr,
     # ~30% failure without warmup).
     _CHAIN_WARMUP_S = 1.0
 
-    # Compute signal level (RMS in dBFS) for the signal-gen play RPC.
+    exact_level_dbfs = level_dbfs  # F-636 B: the caller's PEAK level
+    if exact_file is not None and exact_level_dbfs is None:
+        raise ValueError("exact_file needs level_dbfs (a PEAK level)")
+    # Compute signal level (RMS in dBFS) for the signal-gen play RPC
+    # (legacy synthesised signals only; F-636 B passes the PEAK level).
     rms = np.sqrt(np.mean(output_signal.astype(np.float64) ** 2))
     if rms > 0:
         level_dbfs = float(np.floor(20.0 * np.log10(rms) * 10) / 10)
@@ -1088,16 +1102,25 @@ def _play_and_record_pw_capture(output_signal, output_channel, sr,
             time.sleep(pre_roll_s)
 
             # Play the actual signal via signal-gen RPC.
-            play_kwargs = {
-                "signal": sig_type,
-                "channels": [output_channel + 1],  # 1-indexed for RPC
-                "level_dbfs": level_dbfs,
-                "duration": duration_s,
-            }
-            if sig_type == "sweep":
-                play_kwargs["freq"] = 20.0
-                play_kwargs["sweep_end"] = 20000.0
-            signal_gen.play(**play_kwargs)
+            if exact_file is not None:
+                # F-636 B: the exact file, once, no fade; signal-gen returns
+                # the f32 factor it multiplies by.
+                ack = signal_gen.play(
+                    signal="file", channels=[output_channel + 1],
+                    level_dbfs=float(exact_level_dbfs), duration=None,
+                    path=exact_file, fade=False)
+                level_linear = float(ack["level_linear"])
+            else:
+                play_kwargs = {
+                    "signal": sig_type,
+                    "channels": [output_channel + 1],  # 1-indexed for RPC
+                    "level_dbfs": level_dbfs,
+                    "duration": duration_s,
+                }
+                if sig_type == "sweep":
+                    play_kwargs["freq"] = 20.0
+                    play_kwargs["sweep_end"] = 20000.0
+                signal_gen.play(**play_kwargs)
 
             # Wait for playback + post-roll (room decay).
             time.sleep(duration_s + post_roll_s)
@@ -1117,6 +1140,8 @@ def _play_and_record_pw_capture(output_signal, output_channel, sr,
             pre_roll = rec
             trimmed = np.zeros(0, dtype=np.float64)
 
+        if exact_file is not None:
+            return trimmed, pre_roll, level_linear
         return trimmed, pre_roll
     finally:
         try:

@@ -413,6 +413,8 @@ class SignalGenClient:
         freq: float = 1000.0,
         duration: Optional[float] = None,
         sweep_end: float = 20000.0,
+        path: Optional[str] = None,
+        fade: Optional[bool] = None,
     ) -> dict:
         """Start playback.
 
@@ -430,6 +432,14 @@ class SignalGenClient:
             Burst duration in seconds.  None = continuous.
         sweep_end : float
             End frequency in Hz (for sweep only).
+        path : str or None
+            Absolute WAV path (signal "file" only).
+        fade : bool or None
+            F-636: False plays the file exactly once with no fade ramp; the
+            ack then carries ``level_linear``, the exact f32 factor applied
+            (``level_dbfs`` is a PEAK level). signal-gen refuses it unless
+            the file is under its --measurement-file-root, finite, within
+            full scale, and starts and ends at 0.
         """
         cmd = {
             "cmd": "play",
@@ -441,6 +451,10 @@ class SignalGenClient:
         }
         if signal == "sweep":
             cmd["sweep_end"] = sweep_end
+        if path is not None:
+            cmd["path"] = path
+        if fade is not None:
+            cmd["fade"] = bool(fade)
         ack = self._send_cmd(cmd)
         if not ack.get("ok"):
             raise SignalGenError(f"play failed: {ack.get('error')}")

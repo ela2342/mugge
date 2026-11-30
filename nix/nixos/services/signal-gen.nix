@@ -62,6 +62,10 @@ in
           "--channels" (toString cfg.channels)
           "--listen" cfg.listenAddress
           "--max-level-dbfs=${cfg.maxLevelDbfs}"
+          # F-636 B (SecSpec): the only dir a "fade": false measurement file
+          # may resolve into: the web UI's measurement state dir (%S = the
+          # user's state dir, ~/.local/state, the web UI's XDG_STATE_HOME).
+          "--measurement-file-root" "%S/pi4audio/measurement"
         ];
         Restart = "on-failure";
         RestartSec = 2;

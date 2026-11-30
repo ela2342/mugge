@@ -81,6 +81,12 @@ struct Args {
     #[arg(long, default_value_t = 20)]
     ramp_ms: u32,
 
+    /// F-636: the only directory a `"fade": false` measurement file may
+    /// resolve into (the session's measurement state dir). Without it, such
+    /// plays are refused.
+    #[arg(long)]
+    measurement_file_root: Option<String>,
+
     /// Device name pattern to watch for hot-plug events.
     #[arg(long, default_value = "UMIK-1")]
     device_watch: String,
@@ -243,6 +249,7 @@ impl ProcessState {
                 frequency,
                 duration_secs,
                 sweep_end_hz,
+                fade,
             } => {
                 self.active_signal = signal;
                 self.active_channels = channels;
@@ -250,7 +257,20 @@ impl ProcessState {
                 self.current_level_linear = dbfs_to_linear(level_dbfs);
                 self.current_freq = frequency;
                 self.switch_generator(signal, frequency, duration_secs, sweep_end_hz);
-                self.fade = FadeRamp::new(0.0, 1.0, self.ramp_samples); // fade in
+                if fade {
+                    self.fade = FadeRamp::new(0.0, 1.0, self.ramp_samples); // fade in
+                } else {
+                    // F-636: the exact file samples x level, once: no ramp,
+                    // no loop (rpc.rs checked the file starts and ends at 0).
+                    self.fade = FadeRamp::new(1.0, 1.0, 0);
+                    if signal == SignalType::File {
+                        let samples = match self.file_samples.lock() {
+                            Ok(guard) => Arc::clone(&*guard),
+                            Err(poisoned) => Arc::clone(&*poisoned.into_inner()),
+                        };
+                        self.generator = Box::new(FilePlaybackGenerator::one_shot(samples));
+                    }
+                }
                 self.play_state = PlayState::Playing;
                 self.elapsed_samples = 0;
                 self.duration_samples = duration_secs
@@ -448,7 +468,7 @@ impl ProcessState {
 
 /// Convert dBFS to linear amplitude.
 fn dbfs_to_linear(dbfs: f32) -> f32 {
-    10.0f32.powf(dbfs / 20.0)
+    rpc::dbfs_to_linear(dbfs)
 }
 
 // ---------------------------------------------------------------------------
@@ -844,6 +864,7 @@ fn handle_client(
                             rpc::handle_request(&req, cmd_queue, max_level_dbfs, limits, latest_state, file_samples, sample_rate);
                         match result {
                             rpc::HandleResult::Ack(cmd) => rpc::format_ack(&cmd),
+                            rpc::HandleResult::AckLevel(cmd, l) => rpc::format_ack_level(&cmd, l),
                             rpc::HandleResult::Error(cmd, msg) => {
                                 rpc::format_error(&cmd, &msg)
                             }
@@ -903,6 +924,11 @@ fn main() {
         args.max_level_dbfs,
         args.ramp_ms,
     );
+    // F-636: level_dbfs is a PEAK level (a full-scale sample plays at it).
+    if let Some(root) = args.measurement_file_root.as_deref() {
+        let _ = rpc::MEASUREMENT_FILE_ROOT.set(std::path::PathBuf::from(root));
+        info!("measurement file root (\"fade\": false plays): {}", root);
+    }
 
     // The one SafetyLimits instance (F-341): the RT thread clips with it and
     // the RPC thread reports it in `status`. Both get copies of this value.
@@ -988,6 +1014,73 @@ mod tests {
         Arc::new(Mutex::new(Arc::new(Vec::new())))
     }
 
+    // -----------------------------------------------------------------------
+    // F-636: a "fade": false file play outputs the file x level, bit exact
+    // -----------------------------------------------------------------------
+
+    /// A Hann-faded log-sweep-like test file: starts and ends at 0.
+    fn f636_file(n: usize) -> Vec<f32> {
+        (0..n)
+            .map(|i| {
+                let t = i as f64 / n as f64;
+                let w = 0.5 - 0.5 * (2.0 * std::f64::consts::PI * t).cos();
+                (w * (2.0 * std::f64::consts::PI * (40.0 * t + 300.0 * t * t)).sin() * 0.9) as f32
+            })
+            .collect()
+    }
+
+    fn f636_play(state: &mut ProcessState, level_dbfs: f32, fade: bool) {
+        state.apply_command(Command {
+            kind: CommandKind::Play {
+                signal: SignalType::File,
+                channels: 0b01,
+                level_dbfs,
+                frequency: 1000.0,
+                duration_secs: None,
+                sweep_end_hz: 0.0,
+                fade,
+            },
+        });
+    }
+
+    #[test]
+    fn f636_no_fade_file_plays_exactly_file_times_level_once() {
+        // 3000 samples over 256-frame quanta (not a multiple: the end lands
+        // mid-quantum, where a looping file would wrap).
+        let file = f636_file(3000);
+        let shared: SharedFileSamples = Arc::new(Mutex::new(Arc::new(file.clone())));
+        let mut state = ProcessState::new(1, 48000, SafetyLimits::from_dbfs(-20.0), 20, shared);
+        let (cq, sq) = (CommandQueue::new(), StateQueue::new());
+        let level_dbfs = -20.0f32;
+        f636_play(&mut state, level_dbfs, false);
+        assert!(!state.fade.is_active(), "no fade-in ramp with fade false");
+        let mut out = Vec::new();
+        for _ in 0..16 {
+            let mut buf = vec![0.0f32; 256];
+            state.process(&mut buf, 256, &cq, &sq);
+            out.extend_from_slice(&buf);
+        }
+        let level = rpc::dbfs_to_linear(level_dbfs);
+        for (i, x) in file.iter().enumerate() {
+            assert_eq!(out[i].to_bits(), (x * level).to_bits(), "sample {} differs", i);
+        }
+        assert!(out[file.len()..].iter().all(|&y| y == 0.0), "the file looped or ran on");
+        assert_eq!(state.play_state, PlayState::Stopped, "a one-shot file stops by itself");
+    }
+
+    #[test]
+    fn f636_fade_true_file_still_fades_in() {
+        // The stock behaviour (and the looping file) is unchanged.
+        let file = vec![0.5f32; 4096];
+        let shared: SharedFileSamples = Arc::new(Mutex::new(Arc::new(file)));
+        let mut state = ProcessState::new(1, 48000, SafetyLimits::from_dbfs(-20.0), 20, shared);
+        let (cq, sq) = (CommandQueue::new(), StateQueue::new());
+        f636_play(&mut state, -20.0, true);
+        let mut buf = vec![0.0f32; 256];
+        state.process(&mut buf, 256, &cq, &sq);
+        assert!(buf[0].abs() < buf[255].abs(), "no fade-in on the default path");
+    }
+
     fn make_args(listen: &str, max_level_dbfs: f64) -> Args {
         Args {
             target: "".into(),
@@ -996,6 +1089,7 @@ mod tests {
             listen: listen.into(),
             max_level_dbfs,
             ramp_ms: 20,
+            measurement_file_root: None,
             device_watch: "UMIK-1".into(),
             managed: false,
             port_file: None,
@@ -1126,6 +1220,7 @@ mod tests {
                 frequency: 1000.0,
                 duration_secs: None,
                 sweep_end_hz: 0.0,
+                fade: true,
             },
         });
 
@@ -1147,6 +1242,7 @@ mod tests {
                 frequency: 1000.0,
                 duration_secs: None,
                 sweep_end_hz: 0.0,
+                fade: true,
             },
         });
         assert_eq!(state.play_state, PlayState::Playing);
@@ -1191,6 +1287,7 @@ mod tests {
                     frequency: 0.0,
                     duration_secs: None,
                     sweep_end_hz: 0.0,
+                    fade: true,
                 },
             })
             .unwrap();
@@ -1253,6 +1350,7 @@ mod tests {
                 frequency: 1000.0,
                 duration_secs: Some(0.01),
                 sweep_end_hz: 0.0,
+                fade: true,
             },
         });
 

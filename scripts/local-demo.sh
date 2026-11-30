@@ -527,6 +527,7 @@ start_services() {
         --rate 48000 \
         --listen "tcp:127.0.0.1:${PORT_SIGGEN}" \
         --max-level-dbfs -20 \
+        --measurement-file-root "$DEMO_BASE_DIR/state/pi4audio/measurement" \
         --port-file "$PORT_FILE_DIR/siggen" &
     PIDS+=($!)
     maybe_disown $!

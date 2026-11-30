@@ -70,6 +70,9 @@ pub enum CommandKind {
         frequency: f32,
         duration_secs: Option<f32>,
         sweep_end_hz: f32,
+        /// F-636: false = no fade-in ramp and a one-shot (non-looping)
+        /// file: the exact file samples x level are played (file only).
+        fade: bool,
     },
     /// Stop playback (fade out to silence).
     Stop,
@@ -331,6 +334,7 @@ mod tests {
                 frequency: 1000.0,
                 duration_secs: None,
                 sweep_end_hz: 0.0,
+                fade: true,
             },
         };
         q.push(cmd).unwrap();
@@ -484,6 +488,7 @@ mod tests {
                 frequency: 440.0,
                 duration_secs: None,
                 sweep_end_hz: 0.0,
+                fade: true,
             },
         })
         .unwrap();
