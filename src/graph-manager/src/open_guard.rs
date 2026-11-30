@@ -1,7 +1,8 @@
 //! F-348: the open_gate steps (a)-(e) on the loaded generation's records
 //! (Architect brief r2 406d8e82 §5, add-3 054073b5; the AE's clarifications).
 //!
-//! Every limiter boots at the lowest shipped ceiling (r2 §4 C3). At
+//! Every limiter boots at its own speaker + amp value from the shipped
+//! record; a slot without that data is silent (owner rule #99, D-124). At
 //! open_gate GM, in this order:
 //! (a) refuses two filter chains (more than one pi4audio-convolver(-out));
 //! (b) the guard: G1 (loaded == current, the generation's SHA256SUMS), G2 (the
