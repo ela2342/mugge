@@ -86,13 +86,13 @@ appropriate crossover and protection filters.
 
     The page scrolls to Config > Filters, where the restart box reads: "Amps
     off? New filters take effect when the audio engine restarts. The restart
-    resets the USBStreamer, which can thump through the amps. The gate stays
-    closed afterwards; open it again when you are ready." Turn the amps off,
-    tick "The amps are off" (the button stays disabled until you do), and
-    press **RESTART AUDIO ENGINE**. The status reads "Closing the gate and
-    restarting the audio engine..." and then, on success (green): "Audio
-    engine restarted with the new filters. Outputs are muted; apply the venue
-    levels (button at the top) when ready." The profile now runs, with the
+    resets the USBStreamer, which can thump through the amps. Outputs stay
+    muted afterwards; press MUTED · Apply venue levels… when you are ready."
+    Turn the amps off, tick "The amps are off" (the button stays disabled
+    until you do), and press **RESTART AUDIO ENGINE**. The status reads
+    "Muting all outputs and restarting the audio engine..." and then, on
+    success (green): "Audio engine restarted with the new filters. Outputs are
+    muted; apply the venue levels when ready." The profile now runs, with the
     'MUTED — no audio output' banner shown until you press **MUTED · Apply
     venue levels…** at the top and confirm (step 33). Outputs then step
     straight to venue gain, with no fade-in (F-315). Applying the venue levels
@@ -240,8 +240,8 @@ comes with a later update (US-174d)." and installs nothing.
     files as a new generation under `/var/lib/mugge/coeffs/` (F-581). It
     does not write any PipeWire configuration. The new filters take effect
     only after **Apply**: the web UI asks "Amps off?", and on your
-    confirmation it closes the gate and restarts PipeWire; the gate stays
-    closed. Until then the web UI shows "Filters changed, restart needed".
+    confirmation it mutes all outputs and restarts PipeWire; the outputs
+    stay muted. Until then the web UI shows "Filters changed, restart needed".
 
     The deploy does NOT restart PipeWire. It updates the convolver
     coefficients in place. There is no USBStreamer transient risk during
@@ -342,9 +342,10 @@ reports only the static filter-generation checks from 4e.
     - A slot with no speaker in the profile (sub 2 today) stays silent;
       GraphManager warns "No speaker on <node>: this output stays silent."
     - Only a PEAK chip is clickable, and a click only acknowledges it.
-    - When the gate is refused for another reason (a mute running, not
-      confirmed, or the watchdog), the chips don't change; the reason shows
-      in the Config tab's gate line.
+    - When applying the venue levels is refused for another reason (a mute
+      running, not confirmed, or the watchdog), the chips don't change; the
+      reason shows in the "Apply venue levels?" dialog, in place of the Apply
+      button.
     - Not shown (owner, D-121, "Hide until PW upgrade"): there is no
       "limiter acting" state (amber "L -3") and there are no gain-reduction
       bars on the Dashboard. PipeWire 1.6.2 doesn't report how much the
