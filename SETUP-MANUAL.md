@@ -854,8 +854,9 @@ echo '{"cmd":"get_gate"}' | nc localhost 4002
 ```
 
 The typical venue setup workflow is: boot system (gate closed, all muted) -> load
-venue config -> run room correction measurements -> open gate -> perform. After the
-gig, closing the gate mutes all channels safely before power-down.
+venue config -> run room correction measurements -> apply the venue levels (F-609:
+**MUTED · Apply venue levels…**) -> perform. After the gig, MUTE mutes all channels
+safely before power-down.
 
 #### Quantum Switching
 
