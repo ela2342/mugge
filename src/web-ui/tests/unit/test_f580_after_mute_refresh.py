@@ -195,3 +195,100 @@ def test_R4_rpcs_do_not_interleave(monkeypatch):
 
     asyncio.run(scenario())
     assert max(overlaps) == 1
+
+
+# ---------------------------------------------------------------------------
+# AE (1)-(3) + Arch: the conditions on fix A
+# ---------------------------------------------------------------------------
+
+def test_AE1_close_gate_failure_never_refreshes(gm, fake_pw, monkeypatch):  # noqa: F811
+    """AE (1): only a FULLY verified mute (close_gate ok + every gain_* read
+    back at 0) triggers the refresh; a close_gate failure never does (the
+    read-back failure case: test_R1_no_hook_after_a_failed_mute)."""
+    gm("error")
+    calls = []
+
+    async def hook():
+        calls.append(1)
+
+    monkeypatch.setattr(gain_guard, "_verified_mute_hooks", [hook])
+    result = asyncio.run(gain_guard.mute_all())
+    assert not result.ok and result.error == gain_guard.CLOSE_GATE_FAILED
+    assert calls == []
+    assert gain_guard.mute_unverified()
+
+
+def test_AE2_level_raise_marks_every_older_reading_stale():
+    """AE (2): a level-raising action ends a "closed" at once: the gate reads
+    unknown until a reading REQUESTED after the action arrives."""
+    fc = _stale_open_collector()
+    fc._state = {"ok": True, "gate_open": False}   # a fresh "closed" reading
+    assert fc.gate_state() == "closed"
+    fc.mark_stale()
+    assert fc.gate_state() == "unknown"
+    # An answer to a request sent before the action: still unknown.
+    assert fc._store_state(fc._stale_before - 0.001, {"ok": True, "gate_open": False}) is True
+    assert fc.gate_state() == "unknown"
+    # A reading requested after it: the normal rule again.
+    assert fc._store_state(time.monotonic(), {"ok": True, "gate_open": True})
+    assert fc.gate_state() == "open"
+
+
+def test_AE2_open_gate_route_notes_the_raise_before_gm(gm, fake_pw, client, monkeypatch):  # noqa: F811
+    fake = gm("open")
+    assert client.post("/api/v1/audio/mute").status_code == 200
+    order = []
+    monkeypatch.setattr(gain_guard, "_level_raise_hooks",
+                        [lambda: order.append(("raise", list(fake.commands)))])
+    fake.commands.clear()
+    assert client.post("/api/v1/venue/gate/open").status_code == 200
+    assert order == [("raise", [])]              # before any GM command
+    assert "open_gate" in fake.commands
+
+
+def test_AE2_nonzero_gain_write_notes_the_raise(gm, fake_pw, monkeypatch):  # noqa: F811
+    gm("open")
+    raises, writes = [], []
+    monkeypatch.setattr(gain_guard, "_level_raise_hooks", [lambda: raises.append(1)])
+
+    async def write(node_id, name, mult):
+        writes.append((name, mult, len(raises)))
+        return True
+
+    async def scenario():
+        await gain_guard.guarded_set_mult(1, "gain_left_hp", 0.0, write=write)
+        await gain_guard.guarded_set_mult(1, "gain_left_hp", 0.1, write=write)
+
+    asyncio.run(scenario())
+    # The zero write raises nothing; the non-zero one is noted before it runs.
+    assert writes == [("gain_left_hp", 0.0, 0), ("gain_left_hp", 0.1, 1)]
+
+
+def test_AE3_refreshed_closed_expires_into_unknown():
+    """AE (3) + Arch: the "closed" after a mute is a real reading and ages
+    like any other: no reading within GATE_STATE_MAX_AGE_S -> "unknown",
+    never a lasting "closed" (a dead or stalled GM)."""
+    from app.collectors import filterchain_collector as fcm
+    fc = _stale_open_collector()
+    now = time.monotonic()
+    assert fc._store_state(now, {"ok": True, "gate_open": False})
+    assert fc.gate_state() == "closed"
+    fc._state_time = now - fcm.GATE_STATE_MAX_AGE_S - 0.01
+    assert fc.gate_state() == "unknown"
+    assert fcm.GATE_STATE_MAX_AGE_S == 2.0      # the Arch's constant
+
+
+def test_AE3_failed_refresh_leaves_the_normal_rule(gm, fake_pw, monkeypatch):  # noqa: F811
+    """A refresh that fails stores nothing: the frame follows the normal
+    rule on the older reading, which then expires; no "closed" is made up."""
+    gm("open")
+    fc = _stale_open_collector()
+
+    async def failing_refresh():
+        return False
+
+    monkeypatch.setattr(gain_guard, "_verified_mute_hooks", [failing_refresh])
+    assert asyncio.run(gain_guard.mute_all()).ok
+    assert fc._state["gate_open"] is True     # nothing invented
+    fc._state_time = time.monotonic() - 2.01
+    assert _gate_section(fc)["state"] == "unknown"

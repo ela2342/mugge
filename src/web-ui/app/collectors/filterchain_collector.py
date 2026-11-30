@@ -66,6 +66,10 @@ class FilterChainCollector:
         # F-580: time.monotonic() at which the stored get_state was SENT. An
         # answer to an older request never replaces a newer reading.
         self._state_sent: float | None = None
+        # F-580 (AE 2): a level-raising action through the server marks
+        # every reading requested before it stale; the gate reads "unknown"
+        # until a reading requested after it arrives.
+        self._stale_before: float | None = None
         # F-580: one RPC at a time on the shared stream (the poll loop and
         # refresh_state); created lazily inside the running loop.
         self._rpc_lock: asyncio.Lock | None = None
@@ -139,6 +143,9 @@ class FilterChainCollector:
                 or not self._connected):
             return "unknown"
         if time.monotonic() - self._state_time > GATE_STATE_MAX_AGE_S:
+            return "unknown"
+        if (self._stale_before is not None
+                and (self._state_sent is None or self._state_sent < self._stale_before)):
             return "unknown"
         # F-320 E: GM reports "unknown" until it has read all 8 gains back
         # at 0 since its start (or after a closed-gate gain). An older GM
@@ -378,6 +385,11 @@ class FilterChainCollector:
         self._state_time = time.monotonic()
         self._state_sent = sent
         return True
+
+    def mark_stale(self) -> None:
+        """F-580 (AE 2): a level-raising action is about to run; no reading
+        requested before now may show the gate as it was."""
+        self._stale_before = time.monotonic()
 
     async def refresh_state(self) -> bool:
         """F-580: read GM's state now (after a verified mute), so no frame

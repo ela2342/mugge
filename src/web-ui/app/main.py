@@ -201,6 +201,8 @@ async def lifespan(app: FastAPI):
         # F-580: after a verified mute, re-read GM's state before the sweep
         # ends, so /ws/system never shows a pre-close reading after it.
         gain_guard.register_verified_mute_hook(app.state.cdsp.refresh_state)
+        # F-580 (AE 2): a level-raising action marks older readings stale.
+        gain_guard.register_level_raise_hook(app.state.cdsp.mark_stale)
         app.state.system_collector = SystemCollector()
         await app.state.system_collector.start()
         app.state.pw = PipeWireCollector(host=gm_host, port=gm_port)

@@ -132,6 +132,25 @@ _verified_mute_hooks: list[Callable[[], Awaitable[object]]] = []
 VERIFIED_MUTE_HOOK_TIMEOUT_S = 2.0
 
 
+# F-580 (AE 2): called (sync) right BEFORE any level-raising action through
+# the server (Open Gate / Apply venue levels, a non-zero gain write), so no
+# reading taken before it can keep showing the gate closed.
+_level_raise_hooks: list[Callable[[], object]] = []
+
+
+def register_level_raise_hook(fn: Callable[[], object]) -> None:
+    if fn not in _level_raise_hooks:
+        _level_raise_hooks.append(fn)
+
+
+def note_level_raise() -> None:
+    for fn in list(_level_raise_hooks):
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Level-raise hook failed (%s: %s)", type(exc).__name__, exc)
+
+
 def register_verified_mute_hook(fn: Callable[[], Awaitable[object]]) -> None:
     if fn not in _verified_mute_hooks:
         _verified_mute_hooks.append(fn)
@@ -345,6 +364,7 @@ async def guarded_set_mult(node_id: int, node_name: str, mult,
     if reason is not None:
         return GuardResult(False, reason, f"gate not open: {reason}")
 
+    note_level_raise()   # F-580 (AE 2)
     if not await write(node_id, node_name, mult):
         return GuardResult(False, WRITE_FAILED, f"write failed for '{node_name}'")
 
