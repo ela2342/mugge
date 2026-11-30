@@ -27,11 +27,11 @@ import pytest
 IR_PEAK_FLOOR_DBFS = -120.0
 IR_SNR_MIN_DB = 40.0        # AE: peak >= 40 dB above the tail RMS
 IR_TAIL_FRACTION = 0.25     # AE: the tail = the last 25 % of the IR
-FILTER_PEAK_FLOOR_DB = -40.0
-# D-124: a slot without its own speaker + amp data (local-demo: sub 2) is
-# silent by design; its filter is exempt from the empty-filter floor (still
-# finite and D-009-checked).
-SILENT_FILTER_SLOTS = ("sub2",)
+# An empty filter: its PASSBAND gain (max |H(f)|) below this. Not the peak
+# sample: an 80 Hz low-pass FIR at unity gain peaks at about 2*fc/fs
+# (-49.5 dB), so a sample floor flagged correct sub filters (the session's
+# 2way-80hz-sealed profile has a real sub 2; CI read -52.6 dB there).
+FILTER_PASSBAND_FLOOR_DB = -40.0
 
 
 pytestmark = [pytest.mark.service_integration, pytest.mark.slow]
@@ -385,16 +385,18 @@ class TestLocalDemoPostHocValidation:
                 data = data[:, 0]
 
             # QE empty-capture audit (5a385b5b) item 3: an all-zero (or NaN)
-            # filter must FAIL; it passed the <= 0 dB check at -200 dB.
+            # filter must FAIL; it passed the <= 0 dB check at -200 dB. The
+            # floor is on the passband gain (see FILTER_PASSBAND_FLOOR_DB).
             assert np.all(np.isfinite(data)), f"{fname} has non-finite samples"
             peak_abs = float(np.max(np.abs(data)))
             peak_db = 20.0 * np.log10(max(peak_abs, 1e-10))
             assert peak_db <= 0.0, (
                 f"D-009 violation in {fname}: peak {peak_db:.2f} dB > 0 dB")
-            if not any(fname.startswith(f"combined_{s}") for s in SILENT_FILTER_SLOTS):
-                assert peak_db > FILTER_PEAK_FLOOR_DB, (
-                    f"{fname} peak {peak_db:.2f} dB <= {FILTER_PEAK_FLOOR_DB} dB: "
-                    f"an empty filter")
+            passband_db = 20.0 * np.log10(
+                max(float(np.max(np.abs(np.fft.rfft(data)))), 1e-10))
+            assert passband_db > FILTER_PASSBAND_FLOOR_DB, (
+                f"{fname} passband gain {passband_db:.2f} dB <= "
+                f"{FILTER_PASSBAND_FLOOR_DB} dB: an empty filter")
 
     def test_pw_convolver_config_generated(self, meas_lookup):
         """PW filter-chain convolver config was generated.
