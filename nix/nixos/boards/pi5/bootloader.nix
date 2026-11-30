@@ -106,7 +106,7 @@ let
   pi5Pinned = [
     "lxfvf6k4"  # 1b, Mixxx 2.5 via JACK (D-110 rollback)
     "9v245cbq"  # rollback kept on the boot partition (D-110)
-    "89p0njyd"  # rollback H (F-594)
+    "7b61698i"  # the D-110 default boot, the rollback after Sprint B (Arch)
   ];
 
   pruneGens = import ./prune-gens.nix {

@@ -49,12 +49,18 @@ let
     ++ map (n: if pi4Ok n then "PASS ${n}: no F-574 unit or rule (Pi 4, not verified there)"
                else throw "f574: ${n}: F-574 unit or rule present on a Pi 4 configuration") pi4;
 
-  # The stub: the control listing from the Pi 5 (worker-5 wsa-1b 01-read),
-  # its value in $STATE/value; cset writes it unless $STATE/stuck exists.
-  # Every call is logged to $STATE/calls.
+  # The stub: the control listing from the Pi 5 (worker-5 wsa-1b-recover
+  # 03-safe.txt l.222-226), its value in $STATE/value; cset writes it unless
+  # $STATE/stuck exists. Like amixer, it finds the control only by its EXACT
+  # name (nearctl: the device's control is named differently). Every call is
+  # logged to $STATE/calls.
   stub = pkgs.writeShellScript "amixer-stub" ''
     echo "$*" >> "$STATE/calls"
-    [ -e "$STATE/nocontrol" ] && { echo "amixer: Cannot find the given element" >&2; exit 1; }
+    real="name=USBStreamer Clock Selector Clock Source"
+    [ -e "$STATE/nearctl" ] && real="name=USBStreamer Clock Selector Clock Source 1"
+    if [ -e "$STATE/nocontrol" ] || [ "$4" != "$real" ]; then
+      echo "amixer: Cannot find the given element" >&2; exit 1
+    fi
     case "$3" in
       cget) ;;
       cset) [ -e "$STATE/stuck" ] || echo "$5" > "$STATE/value"; exit 0 ;;
@@ -62,7 +68,9 @@ let
     esac
     echo "numid=10,iface=MIXER,name='USBStreamer Clock Selector Clock Source'"
     echo "  ; type=ENUMERATED,access=rw------,values=1,items=2"
-    [ -e "$STATE/noitem" ] || echo "  ; Item #0 'USBStreamer Internal Clock'"
+    if [ -e "$STATE/nearitem" ]; then echo "  ; Item #0 'USBStreamer Internal Clock (48k)'"
+    elif [ -e "$STATE/shortitem" ]; then echo "  ; Item #0 'Internal'"
+    elif [ ! -e "$STATE/noitem" ]; then echo "  ; Item #0 'USBStreamer Internal Clock'"; fi
     echo "  ; Item #1 'USBStreamer ADAT Clock'"
     echo "  : values=$(cat "$STATE/value")"
   '';
@@ -122,5 +130,10 @@ pkgs.runCommand "f574-usbstreamer-clock" { } ''
   setup g - 1;                         go; expect no-card-is-a-no-op 0 1 0
   setup h USBStreamer 1 nocontrol;     go; expect missing-control-fails 1 1 0
   setup i USBStreamer 1 noitem;        go; expect missing-item-fails 1 1 0
+  # Exact names only (team-lead): a near-miss control or item is not taken.
+  setup j USBStreamer 1 nearctl;       go; expect near-miss-control-name-fails 1 1 0
+  setup k USBStreamer 1 nearitem;      go; expect near-miss-item-name-fails 1 1 0
+  setup l USBStreamer 1 shortitem;     go; expect item-named-just-Internal-fails 1 1 0
+  grep -q "no item 'USBStreamer Internal Clock'" st-k/out
   cat $log
 ''
