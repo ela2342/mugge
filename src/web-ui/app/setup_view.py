@@ -280,6 +280,9 @@ def read_venue(name: Optional[str]) -> tuple[Optional[dict], str]:
         data = load_venue(name)
     except ValueError as exc:
         return None, str(exc)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("setup view: venue %s: %s", name, exc)
+        return None, f"venue {name} can't be read"
     gains = {}
     for key, ch in (data.get("channels") or {}).items():
         g = ch.get("gain_db") if isinstance(ch, dict) else None
@@ -289,24 +292,39 @@ def read_venue(name: Optional[str]) -> tuple[Optional[dict], str]:
 
 def read_gate(cdsp) -> str:
     from . import gain_guard
-    state = cdsp.gate_state() if cdsp is not None else "unknown"
-    if gain_guard.mute_unverified() or gain_guard.mute_in_progress():
-        state = "unknown"  # never "closed" before a verified mute (F-439)
-    return state
+    try:
+        state = cdsp.gate_state() if cdsp is not None else "unknown"
+        if gain_guard.mute_unverified() or gain_guard.mute_in_progress():
+            state = "unknown"  # never "closed" before a verified mute (F-439)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("setup view: gate state: %s", exc)
+        state = "unknown"
+    return state if state in ("open", "closed") else "unknown"
 
 
 async def snapshot(cdsp) -> Snapshot:
     """Read every input once (gate, GM state, pw-dump, the store, the venue)."""
     import asyncio
     from .pw_helpers import pw_dump
+    # Every input is read on its own: one that fails reads as unknown /
+    # unreadable (AC3, no guess) and never fails the whole view.
     snap = Snapshot(gate=read_gate(cdsp))
-    gm = cdsp.get_gm_state() if cdsp is not None else None
+    try:
+        gm = cdsp.get_gm_state() if cdsp is not None else None
+    except Exception as exc:  # noqa: BLE001
+        log.warning("setup view: GM state: %s", exc)
+        gm = None
+    gm = gm if isinstance(gm, dict) else None
     if gm and gm.get("venue_loaded"):
         snap.venue = gm.get("persisted_venue")
     lim = (gm or {}).get("limiter") or {}
     if lim.get("record") == "ok":
         snap.limits_dbfs = {n: (c or {}).get("dbfs") for n, c in (lim.get("channels") or {}).items()}
-    snap.props = props_union(await pw_dump() or [])
+    try:
+        snap.props = props_union(await pw_dump() or [])
+    except Exception as exc:  # noqa: BLE001
+        log.warning("setup view: pw-dump: %s", exc)
+        snap.props = None
     snap.filters = await asyncio.to_thread(read_filters)
     snap.venue_gains_db, snap.venue_problem = await asyncio.to_thread(read_venue, snap.venue)
     return snap

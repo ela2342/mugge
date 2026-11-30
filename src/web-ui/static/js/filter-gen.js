@@ -453,6 +453,8 @@
                     // Show reload section
                     showReloadSection(true);
                     loadActiveFilters();
+                    // US-184: the setup view re-reads (new stored generation).
+                    document.dispatchEvent(new CustomEvent("pi-audio-setup-changed"));
                 } else if (resp.status === 422) {
                     setDeployStatus("Deploy rejected: " + (resp.body.detail || resp.body.reason), "c-danger");
                     if (resultEl && resp.body.verification) {

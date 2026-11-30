@@ -7,7 +7,11 @@
  * channel, and the gate / unreadable / stale states (UX sections 1-3, 5).
  * A preview (UX section 4) draws a second view dashed ("after the change").
  *
- * No mount point in the page yet (phase 2). Use:
+ * Phase 2: auto-mounts into #setup-view-mount (top of Config > Audio Gate).
+ * It re-reads when the Config view is shown, after a venue load / gate change
+ * / Activate (the existing "pi-audio-gains-changed" event), after a Deploy
+ * ("pi-audio-setup-changed"), and when /ws/system reports a new gate state or
+ * venue. While the Config view is hidden it only marks itself stale.
  *   SetupView.mount(element)            fetch + render, with a [re-read] button
  *   SetupView.render(element, view, opts)   opts.after = a second view (preview)
  *   SetupView.refresh(element)          re-read (after a venue load, gate change,
@@ -226,10 +230,18 @@
     }
 
     function refresh(container) {
+        // Only the newest request may draw: a slow earlier read must not
+        // overwrite a later one.
+        var seq = (container._setupSeq || 0) + 1;
+        container._setupSeq = seq;
         return fetch(API)
             .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-            .then(function (view) { return render(container, view, container._setupOpts || {}); })
+            .then(function (view) {
+                if (seq !== container._setupSeq) return null;
+                return render(container, view, container._setupOpts || {});
+            })
             .catch(function () {
+                if (seq !== container._setupSeq) return;
                 container.innerHTML = "";
                 container.appendChild(el("section", { "class": "setup-view", "data-state": "error" }));
                 container.firstChild.appendChild(el("h3", {}, TEXT.title));
@@ -242,6 +254,63 @@
         return refresh(container);
     }
 
-    root.SetupView = { mount: mount, render: render, refresh: refresh, TEXT: TEXT, COLORS: COLORS };
+    // -- Page mount (phase 2) --
+
+    var MOUNT_ID = "setup-view-mount";
+    var VIEW_ID = "view-config";
+    var DEBOUNCE_MS = 300;
+
+    function autoMount(doc) {
+        var target = doc.getElementById(MOUNT_ID);
+        if (!target || target._setupAuto) return null;
+        var view = doc.getElementById(VIEW_ID);
+        var state = { stale: true, timer: null, gate: null, venue: null };
+        target._setupAuto = state;
+
+        function visible() { return !view || view.classList.contains("active"); }
+        function soon() {
+            if (!visible()) { state.stale = true; return; }
+            if (state.timer) clearTimeout(state.timer);
+            state.timer = setTimeout(function () {
+                state.timer = null;
+                state.stale = false;
+                if (target._setupOpts) refresh(target); else mount(target);
+            }, DEBOUNCE_MS);
+        }
+        function onShow() { if (state.stale || !target._setupOpts) soon(); }
+
+        doc.addEventListener("pi-audio-gains-changed", soon);
+        doc.addEventListener("pi-audio-setup-changed", soon);
+        if (view && typeof MutationObserver !== "undefined") {
+            new MutationObserver(function () { if (visible()) onShow(); })
+                .observe(view, { attributes: true, attributeFilter: ["class"] });
+        }
+        if (root.PiAudio && root.PiAudio.registerGlobalConsumer) {
+            root.PiAudio.registerGlobalConsumer("setup-view", {
+                onSystem: function (data) {
+                    var g = data && data.gate;
+                    if (!g) return;
+                    var st = g.state || null, vn = g.venue || null;
+                    if (st === state.gate && vn === state.venue) return;
+                    var first = state.gate === null && state.venue === null;
+                    state.gate = st; state.venue = vn;
+                    if (!first) soon();
+                }
+            });
+        }
+        if (visible()) soon();
+        return state;
+    }
+
+    if (typeof document !== "undefined") {
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", function () { autoMount(document); });
+        } else {
+            autoMount(document);
+        }
+    }
+
+    root.SetupView = { mount: mount, render: render, refresh: refresh, autoMount: autoMount,
+        TEXT: TEXT, COLORS: COLORS };
 
 })(typeof window !== "undefined" ? window : this);

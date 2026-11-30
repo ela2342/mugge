@@ -326,6 +326,40 @@ def test_AC8_route_is_get_only_and_writes_nothing(route_client):
     assert route_client.post("/api/v1/setup-view").status_code == 405
 
 
+class BrokenCollector:
+    def gate_state(self):
+        raise RuntimeError("GM socket gone")
+
+    def get_gm_state(self):
+        raise RuntimeError("GM socket gone")
+
+
+def test_AC3_failed_inputs_read_as_unknown_never_500(route_client, monkeypatch):
+    """Phase 2 mounts the view in the real page: a failing input (GM,
+    pw-dump) is an unknown gate / unreadable gains, never an HTTP error."""
+    from app import pw_helpers
+
+    async def broken_dump():
+        raise OSError("pw-dump not found")
+
+    monkeypatch.setattr(pw_helpers, "pw_dump", broken_dump)
+    route_client.app.state.cdsp = BrokenCollector()
+    r = route_client.get("/api/v1/setup-view")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["gate"] == "unknown" and body["lines_are"] == "worst_case"
+    assert body["venue"] is None
+    for c in body["channels"]:
+        assert c["db"] is None and c["state"] == "unreadable", c
+
+
+def test_AC3_no_collector_reads_as_unknown(route_client):
+    route_client.app.state.cdsp = None
+    r = route_client.get("/api/v1/setup-view")
+    assert r.status_code == 200, r.text
+    assert r.json()["gate"] == "unknown"
+
+
 def test_AC8_budget_eight_real_filters(tmp_path, monkeypatch):
     """The shipped 16k-tap filters, all 8 channels, well under the 2 s budget."""
     src = REPO / "configs" / "coeffs" / "markaudio-ultimax-200hz"

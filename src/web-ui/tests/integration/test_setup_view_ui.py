@@ -1,8 +1,8 @@
 """US-184 "What the setup does": the standalone renderer (static/js/setup-view.js).
 
-UX design r1 89151e3f sections 1-3 and 5. The module has no mount point in the
-page yet (phase 2), so each test loads ONLY setup-view.js into an empty page on
-the mock server's origin and answers GET /api/v1/setup-view by page.route with
+UX design r1 89151e3f sections 1-3 and 5. The renderer alone: each test loads
+ONLY setup-view.js into an empty page on the mock server's origin (the page
+mount is covered by test_setup_view_mount_ui.py) and answers GET /api/v1/setup-view by page.route with
 a view built here, in the shape setup_view.compute returns.
 
     - gate OPEN: solid lines, no banner; a line per drawn channel, the limit lines
