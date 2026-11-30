@@ -1356,7 +1356,9 @@ def test_f637_active_profile_endpoint(client, monkeypatch):
     assert client.get("/api/v1/measurement/active-profile").json() == {"profile": None}
 
 
-def test_f637_refusal_text_is_the_ux_sentence():
+def test_f637_refusal_text_is_the_ux_text():
+    """UX (F-637), verbatim: the server's 409 detail; the wizard's own
+    sentence is checked in test_f637_profile_preselect.py."""
     assert _session_mod.NO_ACTIVE_PROFILE_TEXT == (
-        "Choose a speaker profile first: no profile is active, so there's "
-        "nothing to measure for.")
+        "No active speaker profile. Activate a profile in Config > Speakers "
+        "first, or choose the profile to measure.")

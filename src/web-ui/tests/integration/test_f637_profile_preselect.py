@@ -3,8 +3,8 @@
 UX (via the CM): preselect the active profile in the Speaker Profile list and
 mark it "(active)"; picking another stays possible; with no active profile and
 nothing chosen, the sentence "Choose a speaker profile first: no profile is
-active, so there's nothing to measure for." stands next to the select (the
-server's 409 carries the same sentence, F-631).
+active, so there's nothing to measure for." stands next to the select. (The
+server's 409 carries the UX's server text, F-631.)
 
 The active profile is routed (the mock server has no loaded generation).
 """

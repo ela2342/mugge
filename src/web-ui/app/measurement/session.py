@@ -54,10 +54,11 @@ def _ensure_rc_path() -> None:
 # generation's meta.json "profile"), never a hard-coded one: a measurement of
 # a profile that isn't connected still plays through the active chain, but
 # its filters would not fit the connected speakers.
-# UX (F-637), verbatim; the wizard shows the same sentence next to its select.
+# UX (F-637), verbatim: the server's refusal. The wizard shows its own
+# sentence next to its select (rc-wizard.js).
 NO_ACTIVE_PROFILE_TEXT = (
-    "Choose a speaker profile first: no profile is active, so there's "
-    "nothing to measure for.")
+    "No active speaker profile. Activate a profile in Config > Speakers "
+    "first, or choose the profile to measure.")
 
 
 def active_profile_name() -> Optional[str]:
