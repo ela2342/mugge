@@ -437,6 +437,12 @@ class FilterChainCollector:
                     continue
 
                 return resp
+        except asyncio.CancelledError:
+            # F-580: cancelled mid-RPC (the 2-s cap on the after-mute
+            # refresh): the answer may still come and would be read as the
+            # NEXT command's reply. Drop the stream; the poll reconnects.
+            self._disconnect()
+            raise
         except asyncio.TimeoutError:
             log.warning("GraphManager RPC timed out")
             self._disconnect()

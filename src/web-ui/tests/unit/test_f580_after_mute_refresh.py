@@ -292,3 +292,76 @@ def test_AE3_failed_refresh_leaves_the_normal_rule(gm, fake_pw, monkeypatch):  #
     assert fc._state["gate_open"] is True     # nothing invented
     fc._state_time = time.monotonic() - 2.01
     assert _gate_section(fc)["state"] == "unknown"
+
+
+# ---------------------------------------------------------------------------
+# AE lock ruling: MUTE never waits on the poll; the stream stays in step
+# ---------------------------------------------------------------------------
+
+def test_AE_lock_close_gate_within_100ms_while_the_poll_is_stalled(gm, fake_pw, monkeypatch):  # noqa: F811
+    """AE: with a poll stalled at its timeout (the collector's RPC lock held),
+    a MUTE's close_gate is sent within 100 ms of the press. close_gate and
+    the zero writes use their own GM connection / pw-cli, never the lock."""
+    fake = gm("open")
+    fc = FilterChainCollector(host="127.0.0.1", port=fake.port)
+    monkeypatch.setattr(gain_guard, "_verified_mute_hooks", [fc.refresh_state])
+    sent_at = {}
+    real_reply = fake._reply
+
+    def reply(cmd):
+        if cmd == "close_gate" and "close_gate" not in sent_at:
+            sent_at["close_gate"] = time.monotonic()
+        return real_reply(cmd)
+
+    monkeypatch.setattr(fake, "_reply", reply)
+
+    async def scenario():
+        await fc._ensure_connected()
+        lock = fc._lock()
+        await lock.acquire()          # a poll RPC stalled at its 2-s timeout
+        release = asyncio.get_running_loop().call_later(2.0, lock.release)
+        pressed = time.monotonic()
+        result = await gain_guard.mute_all()
+        release.cancel()
+        if lock.locked():
+            lock.release()
+        fc._disconnect()
+        return pressed, result
+
+    pressed, result = asyncio.run(scenario())
+    assert "close_gate" in sent_at
+    assert sent_at["close_gate"] - pressed < 0.100
+    assert result.ok                  # the refresh gave up at its cap; the mute stands
+
+
+def test_cancelled_rpc_drops_the_stream(monkeypatch):
+    """A refresh cancelled mid-RPC (its 2-s cap) must not leave its answer on
+    the stream for the next command: the stream is dropped."""
+    fc = FilterChainCollector()
+    fc._connected = True
+
+    class Writer:
+        def write(self, data):
+            pass
+
+        async def drain(self):
+            pass
+
+        def close(self):
+            pass
+
+    class Reader:
+        async def readline(self):
+            await asyncio.sleep(10)
+
+    fc._writer, fc._reader = Writer(), Reader()
+
+    async def scenario():
+        task = asyncio.ensure_future(fc.refresh_state())
+        await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+    assert fc._connected is False and fc._writer is None and fc._reader is None
