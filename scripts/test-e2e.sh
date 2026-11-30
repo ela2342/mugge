@@ -251,7 +251,11 @@ SD_LOG_START=$(wc -c <"$START_LOG")
 SD_EXIT=0
 # The convolver fixture copies the stack's own 30-convolver.conf. Same path
 # as local-demo's web UI uses; XDG_CONFIG_HOME is the stack's, from env.
+# The coefficient store and its loaded marker are the stack's too (F-348
+# test; local-demo.sh exports the same paths to the web UI).
 PI4AUDIO_PW_CONF_DIR="$XDG_CONFIG_HOME/pipewire/pipewire.conf.d" \
+MUGGE_COEFFS_DIR="$DEMO_BASE_DIR/coeffs-store" \
+MUGGE_COEFFS_LOADED="$DEMO_BASE_DIR/coeffs-loaded" \
     "$E2E_PYTHON" -m pytest tests/service-destructive/ -v -rs --tb=short --destructive \
         --junitxml="$JUNIT_DIR/service-destructive.xml" "$@" || SD_EXIT=$?
 check_skip_budget service-destructive "$JUNIT_DIR/service-destructive.xml" "$SKIP_BUDGET_SD"

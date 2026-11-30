@@ -48,6 +48,10 @@ def env(tmp_path, monkeypatch):
     configs = tmp_path / "configs"
     shutil.copytree(REPO / "configs" / "speakers", configs / "speakers")
     shutil.copytree(REPO / "configs" / "hardware", configs / "hardware")
+    # Under `nix run .#test-unit` REPO is the read-only store copy and
+    # copytree keeps its modes; the tests edit these copies.
+    for p in configs.rglob("*"):
+        p.chmod(p.stat().st_mode | 0o200)
     # The shipped sub identity carries the explicit d031_exception (null
     # HPF), so the shipped boot profile activates as shipped.
     store = tmp_path / "coeffs"
