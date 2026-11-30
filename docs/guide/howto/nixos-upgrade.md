@@ -338,7 +338,14 @@ unbootable; recover as in Section 8.5).
 Retention (AC2a): the FAT keeps the new, previous, booted and chosen
 generation (chosen is the prefix the firmware actually booted from) and
 the newest other complete generation, so at least two remain whenever at
-least two exist. All other generation directories in `g/` are pruned.
+least two exist. It also keeps the pinned rollbacks (F-594, from Sprint B,
+#97): the `pi5Pinned` list in `nix/nixos/boards/pi5/bootloader.nix`, each
+`<id8>` with its reason, today `lxfvf6k4` (1b, Mixxx 2.5 via JACK),
+`9v245cbq` and `7b61698i` (the D-110 default boot). The prune step logs
+"install-pi5-gen: keeping pinned rollback <id8> (F-594)" for each one it
+keeps; a pinned name that
+is not on the partition is not recreated. All other generation directories
+in `g/` are pruned.
 Pruning only happens when the previous `os_prefix=` is known; otherwise
 nothing is deleted. A pruned generation is not lost: its store path and
 `system-N-link` remain, and a rollback (8.5) writes its directory again.
