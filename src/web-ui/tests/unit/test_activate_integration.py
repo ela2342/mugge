@@ -42,22 +42,16 @@ def _run_async(coro):
         return pool.submit(asyncio.run, coro).result()
 
 
-def _copy_writable(src, dst):
-    """copytree, then make the copy writable: under `nix run` REPO is the
-    read-only store tree, and copytree keeps its modes (CI 46376312734)."""
-    shutil.copytree(src, dst)
-    for d, _dirs, files in os.walk(dst):
-        os.chmod(d, 0o755)
-        for f in files:
-            os.chmod(os.path.join(d, f), 0o644)
-
-
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
     """A copy of the shipped speakers + hardware, a tmp store and output dir."""
     configs = tmp_path / "configs"
-    _copy_writable(REPO / "configs" / "speakers", configs / "speakers")
-    _copy_writable(REPO / "configs" / "hardware", configs / "hardware")
+    shutil.copytree(REPO / "configs" / "speakers", configs / "speakers")
+    shutil.copytree(REPO / "configs" / "hardware", configs / "hardware")
+    # Under `nix run .#test-unit` REPO is the read-only store copy and
+    # copytree keeps its modes; the tests edit these copies.
+    for p in configs.rglob("*"):
+        p.chmod(p.stat().st_mode | 0o200)
     # The shipped sub identity carries the explicit d031_exception (null
     # HPF), so the shipped boot profile activates as shipped.
     store = tmp_path / "coeffs"
