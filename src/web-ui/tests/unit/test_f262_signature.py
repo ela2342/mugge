@@ -5,9 +5,17 @@ minimum-phase failures counts as F-262; everything else must fail the
 full-session tests, never hide behind the xfail.
 """
 
+import os
+import sys
+
 import pytest
 
-from fixtures.f262 import F262Signature, failed_checks, raise_if_f262
+# tests/ on sys.path for the fixtures package (as test_read_back_gains.py).
+_tests_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _tests_dir not in sys.path:
+    sys.path.insert(0, _tests_dir)
+
+from fixtures.f262 import F262Signature, failed_checks, raise_if_f262  # noqa: E402
 
 MP = ("minimum phase: energy in the first half 50.0% (needs > 90%), peak at "
       "sample 3000 = 18.3% of the length (needs < 10%)")
