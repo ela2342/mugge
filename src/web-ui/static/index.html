@@ -750,6 +750,16 @@
                 <div class="mw-title">ROOM MEASUREMENT</div>
                 <div class="mw-idle-summary hidden" id="mw-idle-summary"></div>
                 <div class="mw-idle-warning hidden c-warning" id="mw-idle-warning"></div>
+                <!-- F-637 (UX): what will be measured, shown BEFORE START -->
+                <div class="mw-setup-form mw-idle-profile">
+                    <div class="mw-form-row">
+                        <label class="mw-form-label" for="mw-setup-profile">Speaker Profile</label>
+                        <select class="mw-form-input" id="mw-setup-profile" title="Speaker profile to measure — determines channels and crossover">
+                            <option value="">Loading profiles...</option>
+                        </select>
+                        <div class="mw-profile-note c-warning hidden" id="mw-setup-profile-note" data-testid="mw-setup-profile-note" role="status"></div>
+                    </div>
+                </div>
                 <button class="mw-btn-hero" id="mw-start-btn" data-testid="start-measurement"
                         title="Begin room measurement wizard — setup, gain cal, sweep, correction">
                     START NEW MEASUREMENT
@@ -762,13 +772,6 @@
             <div class="mw-section">
                 <div class="mw-section-title">Measurement Setup</div>
                 <div class="mw-setup-form">
-                    <div class="mw-form-row">
-                        <label class="mw-form-label" for="mw-setup-profile">Speaker Profile</label>
-                        <select class="mw-form-input" id="mw-setup-profile" title="Speaker profile to measure — determines channels and crossover">
-                            <option value="">Loading profiles...</option>
-                        </select>
-                        <div class="mw-profile-note c-warning hidden" id="mw-setup-profile-note" data-testid="mw-setup-profile-note" role="status"></div>
-                    </div>
                     <div class="mw-form-row">
                         <label class="mw-form-label" for="mw-setup-positions">Positions</label>
                         <input class="mw-form-input" id="mw-setup-positions"

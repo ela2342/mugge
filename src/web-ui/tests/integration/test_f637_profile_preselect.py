@@ -42,11 +42,19 @@ def test_active_profile_is_preselected_and_marked(page):
     expect(page.locator('[data-testid="mw-setup-profile-note"]')).to_be_hidden()
 
 
-def _choose(page, value):
-    """The select sits on the wizard's setup screen (hidden while idle), so
-    choose by script, as the e2e measurement test does."""
-    page.evaluate("""(v) => { const s = document.getElementById('mw-setup-profile');
-        s.value = v; s.dispatchEvent(new Event('change')); }""", value)
+def _start(page):
+    return page.locator('[data-testid="start-measurement"]')
+
+
+def test_the_choice_is_visible_above_start_on_the_idle_screen(page):
+    """UX: the profile list sits on the IDLE screen, above START."""
+    _route_active(page, "2way-80hz-sealed")
+    _open_measure(page)
+    sel = page.locator("#mw-idle #mw-setup-profile")
+    expect(sel).to_be_visible(timeout=UI_TIMEOUT_MS)
+    expect(sel).to_have_value("2way-80hz-sealed")
+    assert sel.bounding_box()["y"] < _start(page).bounding_box()["y"]
+    expect(_start(page)).to_be_enabled()
 
 
 def test_another_profile_can_be_picked(page):
@@ -57,7 +65,7 @@ def test_another_profile_can_be_picked(page):
     other = sel.locator("option").nth(2).get_attribute("value")
     if other == "2way-80hz-sealed":
         other = sel.locator("option").nth(1).get_attribute("value")
-    _choose(page, other)
+    sel.select_option(other)
     expect(sel).to_have_value(other)
     # A re-fill (the next Measure tab show) keeps the choice.
     page.locator('.nav-tab[data-view="dashboard"]').click()
@@ -66,7 +74,9 @@ def test_another_profile_can_be_picked(page):
     expect(sel).to_have_value(other)
 
 
-def test_no_active_profile_shows_the_sentence_until_one_is_chosen(page):
+def test_no_active_profile_disables_start_until_one_is_chosen(page):
+    """UX: no active profile and no choice -> START is disabled and the
+    sentence stands next to the select (the server's 409 is the backstop)."""
     _route_active(page, None)
     _open_measure(page)
     sel = page.locator("#mw-setup-profile")
@@ -74,7 +84,9 @@ def test_no_active_profile_shows_the_sentence_until_one_is_chosen(page):
     expect(sel).to_have_value("")
     note = page.locator('[data-testid="mw-setup-profile-note"]')
     expect(note).to_have_text(NOTE)
-    expect(note).not_to_have_class(re.compile(r"\bhidden\b"))
+    expect(note).to_be_visible()
+    expect(_start(page)).to_be_disabled()
     assert "(active)" not in (sel.text_content() or "")
-    _choose(page, "2way-80hz-sealed")
-    expect(note).to_have_class(re.compile(r"\bhidden\b"))
+    sel.select_option("2way-80hz-sealed")
+    expect(note).to_be_hidden()
+    expect(_start(page)).to_be_enabled()

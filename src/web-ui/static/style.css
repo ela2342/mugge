@@ -5536,3 +5536,10 @@ body.gate-banner-visible .view {
     margin-top: 4px;
 }
 
+/* F-637 (UX): the profile choice on the idle screen, above START. */
+.mw-idle-profile {
+    margin: 12px auto 16px;
+    max-width: 520px;
+    text-align: left;
+}
+

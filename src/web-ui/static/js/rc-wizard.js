@@ -39,13 +39,23 @@
     var ACTIVE_PROFILE_URL = "/api/v1/measurement/active-profile";
     var activeProfile = null;
 
+    // F-637 (UX): START needs a profile: the chosen one, else the active one.
+    function canStart() {
+        var sel = $("mw-setup-profile");
+        return !!((sel && sel.value) || activeProfile);
+    }
+
     function updateProfileNote() {
         var note = $("mw-setup-profile-note");
         var sel = $("mw-setup-profile");
         if (!note || !sel) return;
-        var show = !sel.value && !activeProfile;
+        var show = !canStart();
         note.textContent = show ? NO_ACTIVE_PROFILE_TEXT : "";
         note.classList.toggle("hidden", !show);
+        // No profile at all: START is disabled (the server's 409 stays the
+        // backstop) instead of failing after the press.
+        var startBtn = $("mw-start-btn");
+        if (startBtn) startBtn.disabled = show;
     }
 
     function loadSetupProfiles() {
@@ -618,7 +628,8 @@
         onVerifyProgress: onVerifyProgress,
         loadSetupProfiles: loadSetupProfiles,
         runPreflightChecks: runPreflightChecks,
-        buildChannelsFromProfile: buildChannelsFromProfile
+        buildChannelsFromProfile: buildChannelsFromProfile,
+        canStart: canStart
     };
 
     // -- Init --

@@ -790,8 +790,13 @@
         .catch(function (err) {
             setText("mw-idle-warning", "Failed to start: " + err.message);
             show($("mw-idle-warning"));
-            if (startBtn) startBtn.disabled = false;
+            if (startBtn) startBtn.disabled = !canStartNow();
         });
+    }
+
+    // F-637: START needs a profile (rc-wizard.js decides; enabled if absent).
+    function canStartNow() {
+        return !(window.RCWizard && window.RCWizard.canStart) || window.RCWizard.canStart();
     }
 
     function abortMeasurement() {
@@ -812,7 +817,7 @@
         var list = $("mw-sweep-results-list");
         if (list) list.innerHTML = "";
         var startBtn = $("mw-start-btn");
-        if (startBtn) startBtn.disabled = false;
+        if (startBtn) startBtn.disabled = !canStartNow();
         hide($("mw-idle-warning"));
         lastStatus = null;
     }
