@@ -158,7 +158,13 @@ Until the list is closed, these rules apply on the Pi 5:
   listing devices (`aplay -l`, `aplay -L`, `arecord -l`, `arecord -L`) is
   allowed. Use amixer only to read, never to set USBStreamer controls, and
   never run alsactl.** See Section 9, "Operator Rule: ALSA Command-Line
-  Tools".
+  Tools". Exception (F-574, D-087): the system unit usbstreamer-clock sets
+  the USBStreamer clock selector to Internal once per boot, at the first
+  time the device appears and only while its playback device is still
+  closed, and then verifies it. On any later replug it only reads the
+  setting back and reports a mismatch as a failed unit; it never writes
+  while audio may be playing. No one sets USBStreamer controls by hand;
+  reading them stays allowed.
 - **WirePlumber restart:** a WirePlumber restart, planned or after a
   crash, destroys and re-creates the USBStreamer node, so it is a
   USBStreamer interruption (Section 1) (F-396). Announce a planned restart, and
@@ -885,6 +891,8 @@ Since US-173 the Pi image installs alsa-utils (`aplay`, `arecord`,
 **Never run aplay or speaker-test against the USBStreamer; listing devices
 (`aplay -l`, `aplay -L`, `arecord -l`, `arecord -L`) is allowed. Use amixer
 only to read, never to set USBStreamer controls, and never run alsactl.**
+(the one automated exception, the usbstreamer-clock unit at boot, is in the
+Pi 5 rules, F-574).
 
 Why: audio played straight to the USBStreamer ALSA device bypasses the
 convolver, the D-063 gains and the gate, so it reaches the amplifiers
@@ -925,7 +933,7 @@ which is then a silent gain increase.
 | S-012 | No gain increase without owner confirmation | 7, 8 |
 | F-040 | Panic MUTE sets gain to 0.0 without dropping PW stream | 8 |
 | US-044 | Four-layer ALSA lockout + watchdog defense | 9 |
-| US-173 | No aplay/speaker-test playback on the USBStreamer (listing OK); amixer read-only; no alsactl | 9 |
+| US-173 | No aplay/speaker-test playback on the USBStreamer (listing OK); amixer read-only; no alsactl; exception: the usbstreamer-clock unit sets the clock selector at boot (F-574, see the Pi 5 rules) | 9 |
 
 ## Safety Incident Register
 
