@@ -536,6 +536,7 @@ constraints discovered during system testing, updated for D-040 architecture
 | 8 | ADA8200 capture adapter stopped (if not needed) | `pw-cli ls \| grep ada8200` | F-015: USB bandwidth contention between capture and playback streams on USBStreamer |
 | 9 | Owner confirmed amp level safe | Verbal/written confirmation | Transient/excursion damage risk |
 | 11 | Routing: the USBStreamer is fed only from the convolver (F-318) | `pw-link -l` (listing only): under every USBStreamer `playback_AUX0..7` port, the only source listed is `pi4audio-convolver-out` | A bypass link sends full-scale audio to the amplifiers or IEM with no crossover, gains or gate. Amps off (or keep off), headphones/IEM off and not worn, report it; do not delete the link by hand. See the F-318 rule (Pi 5 rules). |
+| 12 | USBStreamer clock = Internal (F-574, D-087) | `systemctl status usbstreamer-clock` shows the last run succeeded, and `amixer -c USBStreamer cget name='USBStreamer Clock Selector Clock Source'` (read only) shows the current value whose item name is Internal (item 0 today). | If it is not Internal, or the unit failed after a replug: do not play audio; reboot with the amps off, then read again. Never set it with amixer by hand. |
 
 Check 10 (the gains read as in "Gains at boot", F-395) is added by PR #45,
 paused; until then the "Gains at boot" rule in the Pi 5 rules applies.
@@ -558,6 +559,7 @@ native graph handles all audio routing. F-028 cannot recur.
 | 8 | F-015: `docs/lab-notes/F-015-playback-stalls.md` |
 | 9 | CLAUDE.md "Safety Rules", Section 1 of this document |
 | 11 | F-318; `src/graph-manager/src/link_audit.rs` (only `pi4audio-convolver-out` may feed USBStreamer ports, D-063) |
+| 12 | F-574, D-087; `nix/nixos/audio/usbstreamer-clock.nix`, `nix/pkgs/usbstreamer-clock-pin.nix` (the boot-time clock pin and its replug read-back) |
 
 ---
 
