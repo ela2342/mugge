@@ -82,6 +82,12 @@ def _recreate_chain():
         assert _gm("watchdog_unlatch").get("ok"), "watchdog_unlatch failed"
 
 
+def _clear_watchdog():
+    """A latch left by an earlier case (or test) refuses Open Gate (400)."""
+    if (_gm("watchdog_status").get("watchdog") or {}).get("latched"):
+        assert _gm("watchdog_unlatch").get("ok"), "watchdog_unlatch failed"
+
+
 # The capture records from its links on: ~0.3 s (Capture.__enter__) + 1.0 s
 # of the tone with the gate open before anything changes. This window of it
 # is the same-capture positive control (QE 5a385b5b (1)).
@@ -101,6 +107,7 @@ def test_nan_reaches_the_sink_as_exactly_zero(local_demo_url, gate):
     clears the buffer."""
     try:
         # Positive control: the gate open, the stack's tone -> non-zero.
+        _clear_watchdog()
         assert _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})[0] == 200
         status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
         assert status == 200 and body.get("ok") is True, f"Open Gate failed: {status} {body}"
@@ -156,6 +163,7 @@ def test_inf_is_bounded_by_the_clamp_and_recovers(local_demo_url, gate, sign):
     CLOSED: exactly 0 throughout. What the chain does is printed (HP/IEM
     have no limiter or clamp: recorded, not asserted)."""
     try:
+        _clear_watchdog()
         assert _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})[0] == 200
         status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
         assert status == 200 and body.get("ok") is True, f"Open Gate failed: {status} {body}"

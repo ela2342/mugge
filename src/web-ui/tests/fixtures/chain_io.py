@@ -26,7 +26,6 @@ CONVOLVER = "pi4audio-convolver"          # Audio/Sink: playback_AUX0..7
 CONVOLVER_OUT = "pi4audio-convolver-out"  # outputs: output_AUX0..7
 CH = 8
 RATE = 48000
-POSITIONS = ",".join(f"AUX{i}" for i in range(CH))
 TIMEOUT_S = 10.0
 
 
@@ -45,27 +44,64 @@ def node_ids(name: str) -> list[int]:
             and ((o.get("info") or {}).get("props") or {}).get("node.name") == name]
 
 
-def _port_names(node_name: str) -> set[str]:
+def _ports(node_name: str, direction: str) -> list[str]:
+    """The node's port names of one direction ("in"/"out"), in port.id order."""
     ids = set(node_ids(node_name))
-    return {((o.get("info") or {}).get("props") or {}).get("port.name")
-            for o in _pw_dump()
-            if o.get("type") == "PipeWire:Interface:Port"
-            and ((o.get("info") or {}).get("props") or {}).get("node.id") in ids}
+    ports = []
+    for o in _pw_dump():
+        if o.get("type") != "PipeWire:Interface:Port":
+            continue
+        info = o.get("info") or {}
+        props = info.get("props") or {}
+        if props.get("node.id") in ids and info.get("direction") in (direction, f"{direction}put"):
+            ports.append((props.get("port.id", 0), props.get("port.name")))
+    return [n for _, n in sorted(ports)]
 
 
-def link_all(out_node: str, out_prefix: str, in_node: str, in_prefix: str) -> None:
-    """pw-link out_node:<out_prefix>AUXi -> in_node:<in_prefix>AUXi, i = 0..7."""
-    want_out = {f"{out_prefix}AUX{i}" for i in range(CH)}
-    want_in = {f"{in_prefix}AUX{i}" for i in range(CH)}
-    assert wait(lambda: want_out <= _port_names(out_node), TIMEOUT_S), (
-        f"{out_node} ports {sorted(_port_names(out_node))}, want {sorted(want_out)}")
-    assert wait(lambda: want_in <= _port_names(in_node), TIMEOUT_S), (
-        f"{in_node} ports {sorted(_port_names(in_node))}, want {sorted(want_in)}")
-    for i in range(CH):
-        r = subprocess.run(["pw-link", f"{out_node}:{out_prefix}AUX{i}",
-                            f"{in_node}:{in_prefix}AUX{i}"],
+def finish(proc) -> str:
+    """Stop proc (if running) and return its stderr, read once (cached)."""
+    if proc is None:
+        return ""
+    if not hasattr(proc, "err_text"):
+        if proc.poll() is None:
+            proc.terminate()
+        try:
+            _, err = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            _, err = proc.communicate(timeout=5)
+        proc.err_text = (err or b"").decode(errors="replace")
+    return proc.err_text
+
+
+def _proc_diag(proc) -> str:
+    if proc is None:
+        return "no process"
+    if proc.poll() is None:
+        return "process running"
+    return f"process exited rc={proc.returncode}, stderr: {finish(proc)[-1500:]!r}"
+
+
+def _wait_ports(node_name: str, direction: str, n: int, proc=None) -> list[str]:
+    got = wait(lambda: len(_ports(node_name, direction)) >= n
+               or (proc is not None and proc.poll() is not None), TIMEOUT_S)
+    ports = _ports(node_name, direction)
+    assert len(ports) >= n, (
+        f"{node_name}: {len(ports)} {direction} ports {ports}, want {n} "
+        f"(node present: {bool(node_ids(node_name))}; {_proc_diag(proc)})")
+    del got
+    return ports[:n]
+
+
+def link_all(out_node: str, in_node: str, proc=None) -> None:
+    """Link the i-th output port of out_node to the i-th input port of
+    in_node, i = 0..7, in port.id order (AUX0..AUX7 on the convolver)."""
+    outs = _wait_ports(out_node, "out", CH, proc if out_node not in (CONVOLVER_OUT,) else None)
+    ins = _wait_ports(in_node, "in", CH, proc if in_node not in (CONVOLVER,) else None)
+    for o, i in zip(outs, ins):
+        r = subprocess.run(["pw-link", f"{out_node}:{o}", f"{in_node}:{i}"],
                            capture_output=True, text=True, timeout=5)
-        assert r.returncode == 0, f"pw-link AUX{i}: {r.stderr}"
+        assert r.returncode == 0, f"pw-link {out_node}:{o} -> {in_node}:{i}: {r.stderr}"
 
 
 class Capture:
@@ -75,14 +111,14 @@ class Capture:
         self.name, self.fmt = name, fmt
         self.path = Path(tempfile.mkdtemp(prefix=f"{name}-")) / "cap.wav"
         self.proc = None
+        self.err = ""
 
     def __enter__(self):
         self.proc = subprocess.Popen(
-            ["pw-record", "-P", "{ node.name = " + self.name + " node.autoconnect = false }",
-             "--format", self.fmt, "--rate", str(RATE), "--channels", str(CH),
-             "--channel-map", POSITIONS, str(self.path)],
+            ["pw-record", "-P", f"node.name={self.name},node.autoconnect=false,node.dont-fallback=true",
+             "--format", self.fmt, "--rate", str(RATE), "--channels", str(CH), str(self.path)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        link_all(CONVOLVER_OUT, "output_", self.name, "input_")
+        link_all(CONVOLVER_OUT, self.name, self.proc)
         time.sleep(0.3)
         return self
 
@@ -90,11 +126,7 @@ class Capture:
         self.stop()
 
     def stop(self) -> None:
-        if self.proc and self.proc.poll() is None:
-            self.proc.terminate()
-        if self.proc:
-            _, err = self.proc.communicate(timeout=5)
-            self.err = err.decode(errors="replace")
+        self.err = finish(self.proc)
 
     def read(self, min_frames: int) -> np.ndarray:
         self.stop()
@@ -120,16 +152,14 @@ class Source:
 
     def __enter__(self):
         self.proc = subprocess.Popen(
-            ["pw-play", "-P", "{ node.name = " + self.name + " node.autoconnect = false }",
-             "--channel-map", POSITIONS, str(self.path)],
+            ["pw-play", "-P", f"node.name={self.name},node.autoconnect=false,node.dont-fallback=true",
+             str(self.path)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        link_all(self.name, "output_", CONVOLVER, "playback_")
+        link_all(self.name, CONVOLVER, self.proc)
         return self
 
     def __exit__(self, *exc):
-        if self.proc.poll() is None:
-            self.proc.terminate()
-        self.proc.communicate(timeout=5)
+        finish(self.proc)
 
 
 SPEAKER_NODES = ("left_hp", "right_hp", "sub1_lp", "sub2_lp")   # AUX0..AUX3
