@@ -532,6 +532,9 @@
           # F-626: NaN -> 0 at the f32 -> int conversion (patched vs unpatched).
           pipewire-ftoi-nan = import ./nix/checks/pipewire-ftoi-nan.nix {
             inherit pkgs; pwSrc = pwUnstable.src; };
+          # F-574: the USBStreamer clock selector -> Internal before PipeWire.
+          f574-usbstreamer-clock = import ./nix/checks/f574-usbstreamer-clock.nix {
+            inherit pkgs; inherit (self) nixosConfigurations; };
         };
 
         # -----------------------------------------------------------------

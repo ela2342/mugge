@@ -23,6 +23,7 @@
     ./audio/wireplumber.nix
     ./audio/udev.nix
     ./audio/usb-audio-irq-prio.nix  # F-549 FIX-1
+    ./audio/usbstreamer-clock.nix   # F-574 clock selector -> Internal
     # Phase 4: Display + applications
     ./display.nix
     ./applications.nix
