@@ -504,6 +504,9 @@ STIMULUS_HW_OUT_CHANNELS = (0, 1, 2, 3)
 SILENT_AFTER_OPEN_HW_OUT_CHANNELS = (3,)
 SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS = tuple(
     ch for ch in STIMULUS_HW_OUT_CHANNELS if ch not in SILENT_AFTER_OPEN_HW_OUT_CHANNELS)
+# The same slot's gain node: GM opens it at 0 (Mult 0, "-INF dB" in the
+# Config tab), not at the venue's gain_db (GM log "D-124: silent").
+SILENT_AFTER_OPEN_GAIN_NODES = ("gain_sub2_lp",)
 
 
 def virtual_stack_refusal(backend: str, pw_objects) -> str | None:

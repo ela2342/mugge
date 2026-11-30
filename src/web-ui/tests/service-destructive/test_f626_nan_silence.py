@@ -112,10 +112,14 @@ def _capture(seconds: float, during=None) -> np.ndarray:
         during()
     time.sleep(seconds)
     rec.terminate()
-    rec.wait(timeout=5)
+    _, err = rec.communicate(timeout=5)
+    diag = (f"pw-record rc={rec.returncode}, stderr: "
+            f"{err.decode(errors='replace')[-1500:]!r}; "
+            f"file {out.stat().st_size if out.exists() else 'missing'} bytes")
+    assert out.exists(), f"no capture file: {diag}"
     data, sr = sf.read(str(out), dtype="int32", always_2d=True)
-    assert sr == RATE and data.shape[1] == CH, (sr, data.shape)
-    assert len(data) > RATE // 4, f"capture too short: {len(data)} frames"
+    assert sr == RATE and data.shape[1] == CH, (sr, data.shape, diag)
+    assert len(data) > RATE // 4, f"capture too short: {len(data)} frames; {diag}"
     return data
 
 
