@@ -286,7 +286,7 @@ class TestApplyRefusals:
         expect(_panic(pg)).to_have_text(LABEL_MUTED, timeout=UI_TIMEOUT_MS)
         _route_json(pg, "**/api/v1/venue/gate/open", 409,
                     {"ok": False, "error": "limiter_missing",
-                     "detail": "the limiter for Left is not set"})
+                     "detail": "Not applied: the limiter for Left is not set"})
         _panic(pg).click()
         pg.locator('[data-testid="apply-levels-confirm"]').click()
         expect(pg.locator('[data-testid="apply-levels-refusal"]')).to_have_text(

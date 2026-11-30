@@ -349,7 +349,7 @@
         var code = data && data.error;
         if (REFUSAL[code]) return REFUSAL[code];
         if (code === "limiter_missing" || code === "limiter_mismatch") {
-            return "Not applied: " + data.detail;
+            return data.detail;  // already "Not applied: ..." (limiter_indicators)
         }
         // The watchdog and "no venue" cases are caught before the request
         // (guardReason, the venue read); a late one shows GM's own words.

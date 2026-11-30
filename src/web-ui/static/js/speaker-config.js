@@ -1334,7 +1334,7 @@
                     // restart" prompt). UX F1 (#99): amber until then.
                     var text = "Stored " + disp + " as " + resp.body.generation +
                         ". It takes effect after the audio engine restart (see " +
-                        "Filters below). The gate is closed.";
+                        "Filters below). Outputs are muted.";
                     setDetailStatus(text, "c-warning");
                     // D-123 (UX r4 §3): one amber line per no-data speaker.
                     var st = $("spk-detail-status");

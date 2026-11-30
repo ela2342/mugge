@@ -50,7 +50,7 @@ def test_limiter_missing(refuse):
     assert resp.status_code == 409
     assert resp.json()["error"] == "limiter_missing"
     assert resp.json()["detail"] == (
-        "Gate not opened: the Sub 2 limiter is missing, so Sub 2 is not protected.")
+        "Not applied: the Sub 2 limiter is missing, so Sub 2 is not protected.")
 
 
 def test_other_error_keeps_gm_text(refuse):

@@ -4,8 +4,9 @@ US-160 AC3: a browser test covers AC1 (no web UI control raises Mult while
 the gate is closed) and AC2 (the visible path back is Open Gate), and
 cross-checks every Mult in PipeWire with pw-cli, never the web-ui state.
 
-    - Gate closed (GM starts closed): the panic button reads MUTED, and a
-      click goes to the AUDIO GATE section; no Mult changes.
+    - Gate closed (GM starts closed): the button reads "MUTED · Apply venue
+      levels…" (F-609), and a click only opens the Apply confirm; no
+      request, no Mult changes.
     - Gate closed: a Config tab gain apply is refused (409), the sliders
       show the server readback, and all 8 Mult stay 0.
     - Gate open (virtual_gate_open, local-demo only): a MUTE click closes
@@ -47,11 +48,13 @@ NOT_MUTED_HOLD_MS = 3_000
 HW_OUT_FLOOR_TIMEOUT_S = 2.0
 RAISE_MULT = 0.01  # -40 dB, inside the slider soft cap
 
-PANIC_TITLE_MUTE = "Mute all outputs now (closes the audio gate)"
-PANIC_TITLE_MUTED = ("All outputs muted: the audio gate is closed. To play "
-                     "again, use OPEN GATE in the Audio Gate section.")
-GATE_CLOSED_TEXT = ("Not applied: the audio gate is closed, so no gain was "
-                    "changed. Gains can only be changed while the gate is open.")
+# F-609 (UX r1 0fa7ae34): the one output control.
+LABEL_MUTED = "MUTED · Apply venue levels…"
+PANIC_TITLE_MUTE = "Mute all outputs now"
+PANIC_TITLE_MUTED = ("All outputs are muted. Press to apply the venue levels "
+                     "(asks first).")
+GATE_CLOSED_TEXT = ("Not applied: outputs are muted, so no gain was changed. "
+                    "Apply the venue levels first.")
 
 
 # ---------------------------------------------------------------------------
@@ -209,20 +212,21 @@ class TestMutedWhileGateClosed:
         _wait_for_ws_data(demo_page)
         assert _get(local_demo_url, "/api/v1/audio/mute-status")["gate"] == "closed"
         btn = demo_page.locator('[data-testid="panic-button"]')
-        expect(btn).to_have_text("MUTED", timeout=GATE_UI_TIMEOUT_MS)
-        expect(btn).to_have_class(re.compile(r"\bmuted\b"))
+        expect(btn).to_have_text(LABEL_MUTED, timeout=GATE_UI_TIMEOUT_MS)
+        expect(btn).to_have_class(re.compile(r"\boc-muted\b"))
         expect(btn).to_have_attribute("title", PANIC_TITLE_MUTED)
 
-    def test_muted_click_shows_audio_gate_section(self, demo_page):
+    def test_muted_click_opens_the_confirm_only(self, demo_page):
         _wait_for_ws_data(demo_page)
         btn = demo_page.locator('[data-testid="panic-button"]')
-        expect(btn).to_have_text("MUTED", timeout=GATE_UI_TIMEOUT_MS)
+        expect(btn).to_have_text(LABEL_MUTED, timeout=GATE_UI_TIMEOUT_MS)
         requests = _record_gate_requests(demo_page)
         btn.click()
-        expect(demo_page.locator("#view-config")).to_have_class(
-            re.compile(r"\bactive\b"), timeout=GATE_UI_TIMEOUT_MS)
-        expect(demo_page.locator("#cfg-audio-gate")).to_be_in_viewport()
-        expect(btn).to_have_text("MUTED")
+        dialog = demo_page.locator('[data-testid="apply-levels-dialog"]')
+        expect(dialog).to_be_visible(timeout=GATE_UI_TIMEOUT_MS)
+        dialog.get_by_role("button", name="Cancel").click()
+        expect(dialog).to_have_count(0)
+        expect(btn).to_have_text(LABEL_MUTED)
         assert requests == [], f"a MUTED click sent requests: {requests}"
         _assert_all_gains_zero("after a MUTED click")
 
@@ -275,7 +279,7 @@ class TestMuteClosesGate:
             timeout=WS_DATA_TIMEOUT_MS)
 
         btn.click()
-        expect(btn).to_have_text("MUTED", timeout=GATE_UI_TIMEOUT_MS)
+        expect(btn).to_have_text(LABEL_MUTED, timeout=GATE_UI_TIMEOUT_MS)
         assert _get(local_demo_url, "/api/v1/audio/mute-status") == {
             "is_muted": True, "gate": "closed"}
         _assert_all_gains_zero("after a MUTE click")
@@ -291,9 +295,11 @@ class TestMuteClosesGate:
 
         requests = _record_gate_requests(demo_page)
         btn.click()
-        expect(demo_page.locator("#view-config")).to_have_class(
-            re.compile(r"\bactive\b"), timeout=GATE_UI_TIMEOUT_MS)
-        expect(btn).to_have_text("MUTED")
+        dialog = demo_page.locator('[data-testid="apply-levels-dialog"]')
+        expect(dialog).to_be_visible(timeout=GATE_UI_TIMEOUT_MS)
+        demo_page.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        expect(btn).to_have_text(LABEL_MUTED)
         assert requests == [], f"the second click sent requests: {requests}"
         _assert_all_gains_zero("after the second click")
 
@@ -313,4 +319,4 @@ class TestFailedMuteNeverShowsMuted:
         assert resp.value.status == 502
         demo_page.wait_for_timeout(NOT_MUTED_HOLD_MS)
         expect(btn).to_have_text("MUTE")
-        expect(btn).not_to_have_class(re.compile(r"\bmuted\b"))
+        expect(btn).not_to_have_class(re.compile(r"\boc-muted\b"))

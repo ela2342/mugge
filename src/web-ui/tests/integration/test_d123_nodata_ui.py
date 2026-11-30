@@ -152,7 +152,7 @@ def test_set_limiter_on_the_active_profile_publishes_with_the_restart_prompt(pag
     box.locator('[data-testid="spk-limiter-set"]').click()
     expect(page.locator('[data-testid="spk-limiter-saved"]')).to_have_text(
         "Stored PA S218 as g8. It takes effect after the audio engine restart (see "
-        "Filters below). The gate is closed.", timeout=UI_TIMEOUT_MS)
+        "Filters below). Outputs are muted.", timeout=UI_TIMEOUT_MS)
     assert len(seen) == 1 and len(activations) == 1
     expect(page.locator("#fir-reload-section")).not_to_have_class(
         re.compile(r"\bhidden\b"), timeout=UI_TIMEOUT_MS)

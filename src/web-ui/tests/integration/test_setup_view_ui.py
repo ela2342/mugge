@@ -94,7 +94,7 @@ def test_open_gate_draws_solid_lines_and_limits_no_banner(sv_page):
 def test_closed_gate_banner_and_faded_dashed_lines(sv_page):
     sv_page.mount(view("closed"))
     expect(sv_page.locator(".setup-view-banner[data-banner='closed']")).to_have_text(
-        "Gate CLOSED: nothing reaches the speakers now. The lines show what you get after OPEN GATE.")
+        "MUTED: nothing reaches the speakers now. The lines show what you get after applying the venue levels.")
     p = sv_page.locator("path[data-channel='left']")
     assert p.get_attribute("stroke-dasharray") == "6,4" and p.get_attribute("opacity") == "0.55"
 
@@ -102,7 +102,7 @@ def test_closed_gate_banner_and_faded_dashed_lines(sv_page):
 def test_unknown_gate_red_banner_lines_as_open(sv_page):
     sv_page.mount(view("unknown"))
     expect(sv_page.locator(".setup-view-banner[data-banner='unknown']")).to_have_text(
-        "Gate state unknown: outputs may be live")
+        "Output state unknown: outputs may be live")
     assert sv_page.locator("path[data-channel='left']").get_attribute("stroke-dasharray") == ""
 
 
