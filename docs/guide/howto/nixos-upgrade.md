@@ -220,7 +220,7 @@ pinned `known_hosts` file with `StrictHostKeyChecking=yes`; never
 |---------------|---------|
 | `pi5-installer` | RAM-only NixOS installer, booted once via firmware tryboot. Key-only root login for nixos-anywhere (owner-approved, installer only). |
 | `mugge-pi5-bootstrap` | First install: cached non-RT nixpkgs kernel, no audio stack. |
-| `mugge-pi5-deploy` | Production configuration: PREEMPT_RT 6.12.62 (`bcm2711_defconfig`, 4K pages), full audio stack. |
+| `mugge-pi5-deploy` | Production configuration: PREEMPT_RT 6.18.60 from Sprint B (#97; 6.12.62 before), `bcm2711_defconfig`, 4K pages, full audio stack. |
 
 Builds run on the Mac's aarch64-linux builder (nix-darwin `linux-builder`).
 

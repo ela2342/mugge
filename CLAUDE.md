@@ -357,7 +357,7 @@ US-059 (GraphManager Core + Production Filter-Chain) is in IMPLEMENT phase.
 GraphManager manages PipeWire link topology and mode transitions. Two reconciler
 bugs block automated routing — manual `pw-link` used for GM-12.
 
-**The Pi 5 (since 2026-10-24) is on a PREEMPT_RT 6.12.62 kernel, headless.**
+**The Pi 5 (since 2026-10-24) runs a PREEMPT_RT kernel, headless: 6.12.62 up to Sprint A, 6.18.60 from Sprint B (#97) on.**
 D-022 (hardware V3D GL) is NOT re-confirmed on the Pi 5: there is no
 `/dev/dri` (F-367; US-172). The Pi 4B ran `6.12.62+rpt-rpi-v8-rt` with
 hardware V3D GL (historical). CamillaDSP service stopped (D-040).
@@ -395,8 +395,11 @@ session records (step 1 tryboot, step 2 deploy, 2026-11-28).
   see Audio), passive cooling only (metal case, no fan). Identity: ED25519
   host key `SHA256:a5kILUyr7XhT3D5Vdm4Z0lBDtitGOW2gb33socC/xSE`, MAC
   `88:a2:9e:8c:8d:4e`.
-- **OS:** NixOS, flake configuration `mugge-pi5-deploy`. PREEMPT_RT kernel
-  6.12.62 built from the flake (`bcm2711_defconfig`, 4K pages).
+- **OS:** NixOS, flake configuration `mugge-pi5-deploy`. Builds up to Sprint A:
+  NixOS 25.11, PREEMPT_RT kernel 6.12.62. From Sprint B (#97): NixOS 26.11,
+  PREEMPT_RT kernel 6.18.60 from nixos-hardware's Raspberry Pi kernel
+  (`nix/nixos/kernel-rt.nix`). Both built from the flake on
+  `bcm2711_defconfig`, 4K pages.
 - **Boot:** no U-Boot. The firmware boots the generation that the
   `os_prefix=g/<id8>/` line in `/boot/firmware/config.txt` points to
   (layout L1s, US-172; `<id8>` = first 8 characters of the toplevel hash;
@@ -421,7 +424,8 @@ session records (step 1 tryboot, step 2 deploy, 2026-11-28).
   overlays: v3d and vc4 up, HDMI connected, labwc running, GL renderer V3D
   7.1.10.2, Bluetooth disabled in the device tree. D-022 (hardware V3D GL)
   is NOT yet re-confirmed: that needs the US-172 AC2 soak.
-- **Audio:** PipeWire 1.6.2 at SCHED_FIFO 88 without RTKit
+- **Audio:** PipeWire 1.6.2 (Sprint B, #97: 1.6.12 with WirePlumber 0.5.19,
+  F-554) at SCHED_FIFO 88 without RTKit
   (`configs/pipewire/05-rt-direct.conf`, F-358); D-013 re-confirmed on the
   Pi 5. The WirePlumber allowlist disables every ALSA card except the
   USBStreamer (and UMIK-1 capture); the HiFiBerry modules are blacklisted.
@@ -543,7 +547,7 @@ pre-flight checklists, and PREEMPT_RT as a safety requirement (D-013).
 
 ## Software Stack
 
-- **PipeWire 1.6.2** — Audio server, JACK bridge, AND DSP engine (filter-chain convolver with FFTW3/NEON for FIR crossover + room correction). Single audio graph — no external DSP process.
+- **PipeWire 1.6.12** (Pi 5 from Sprint B, #97; 1.6.2 before) — Audio server, JACK bridge, AND DSP engine (filter-chain convolver with FFTW3/NEON for FIR crossover + room correction). Single audio graph — no external DSP process.
 - **CamillaDSP v3.0.1** — Installed but **service stopped** (D-040). Previously handled DSP via ALSA Loopback. Historical data in US-001/US-002.
 - **Mixxx** — DJ software (DJ/PA mode)
 - **Reaper** — DAW for live mixing (Live mode, installed via Pi-Apps or manual download)

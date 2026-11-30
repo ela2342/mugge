@@ -198,8 +198,10 @@ benchmarking.
 The kernel version, `apt` delivery and `kernel8_rt.img` above describe the
 Pi 4B on Raspberry Pi OS. On the Pi 5 (NixOS):
 
-- **Kernel:** PREEMPT_RT 6.12.62, built from the flake
-  (`nix/nixos/kernel-rt.nix`) on `bcm2711_defconfig` with 4K pages. Not an
+- **Kernel:** PREEMPT_RT, built from the flake (`nix/nixos/kernel-rt.nix`) on
+  `bcm2711_defconfig` with 4K pages: 6.12.62 up to Sprint A; 6.18.60 from
+  Sprint B (#97), from nixos-hardware's Raspberry Pi kernel (nixos-26.11 has
+  no linux_rpi packages), with our PREEMPT_RT config on top. Not an
   `apt` package; updates come with a flake change and a deploy.
 - **Boot:** no U-Boot. `config.txt` sets `kernel=Image` explicitly, and its
   `os_prefix=g/<id8>/` line selects the NixOS generation directory on the
@@ -591,7 +593,10 @@ On the Pi 5 the USBStreamer is the only driver of the PipeWire graph, and nothin
   x 2 (`configs/pipewire/21-usbstreamer-playback-irq.conf`, Pi 5 only; the Pi 4 keeps
   `21-usbstreamer-playback.conf`). One quantum of 256 in every mode (D-108).
 - Priorities: the USBStreamer's xhci IRQ thread at SCHED_FIFO 90 (`nix/nixos/audio/usb-audio-irq-prio.nix`,
-  F-549), the PipeWire data loop at 88, the PipeWire client data loops at 83. The PipeWire main thread,
+  F-549), the PipeWire data loop at 88, the kernel timer threads `ktimers/N` at 87 (from Sprint B, #97, a boot
+  oneshot in `nix/nixos/boards/pi5/ktimers.nix`; general hardening for timerfd-woken threads, NOT part of the
+  clock path; if the kernel has no ktimers threads it logs that and does nothing), the PipeWire client data
+  loops at 83. The PipeWire main thread,
   GraphManager (with `CPUSchedulingResetOnFork=true` and no periodic subprocesses) and WirePlumber run at
   SCHED_OTHER; other IRQ threads at 50; no other RT task at 88 or above.
 
@@ -872,7 +877,7 @@ Run these on the Pi to verify the RT audio stack is correctly configured.
 ```bash
 # Check running kernel:
 uname -r
-# Expected: 6.12.62+rpt-rpi-v8-rt (Pi 4B; or later RT kernel). Pi 5: a 6.12.62 flake kernel
+# Expected: 6.12.62+rpt-rpi-v8-rt (Pi 4B; or later RT kernel). Pi 5: a 6.12.62 (to Sprint A) or 6.18.60 (Sprint B on) flake kernel
 
 # Confirm PREEMPT_RT:
 uname -v | grep -o 'PREEMPT_RT'
