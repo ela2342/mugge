@@ -42,6 +42,11 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- PLAN 2026-11-30 (v404; D-126, owner): Sprint B STACKS ON Sprint A;
+  full CI + the 7-reviewer round for A, then for B; both left
+  MERGE-READY with only the Pi tests outstanding (the Pi hold is in
+  force). Owner note r4 (b1fd3ccf) sent: the Mixxx and PipeWire
+  upstream kits are ready for the owner to file.
 - GIG-BLOCKING SAFETY BUG (v403; F-626, AE): in PipeWire 1.6.2 a NaN
   sample becomes FULL SCALE at the f32 -> s32 output (S32_MIN), past
   the clamp and the gain. Fix: a PW patch NaN -> 0 (worker-10 for
@@ -5092,6 +5097,75 @@ priority!"
     review round); US-184 phase 1; F-580; the Mixxx upstream kit r10
     -> handover; the PipeWire upstream kit (owner, later). The amps-on
     state (header) applies. Others as in v402.
+  - v403 PUSHED (CM): 3d71f3c44edad46ee0ec138a67f95c3bbb498cff. v404
+    bases on it and consumes PM addendum 213
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v404-add213-20261130.txt,
+    sha256
+    223a98f81bb6b15e726e60916662efb1288d9e90d4e90627f1022222cd3fe294;
+    the full records are there). Built at MILESTONE: owner decision
+    D-126 (+ the Mixxx kit done, owner note r4).
+  - D-126 (owner, verbatim): "12 hours of Pi access wasted. Sigh.
+    Since it will be a bit of time until we get Pi access back, we
+    could as well ensure that both sprint PRs build upon each other,
+    i.e., rebase B off of A, make sure CI is green, do all the
+    approval rounds, etc." Sprint B stacks on Sprint A (by merge;
+    worker-9 resolves); #97's base becomes ws/A-part3; then full CI +
+    the 7-reviewer round for A, then for B; both MERGE-READY with only
+    the Pi tests outstanding (A's kit, then B's with AC13). The Pi
+    HOLD in force.
+  - SPRINT A CONTENTS: part 3 + F-348 (#99) + F-614 + D-124 (b3997bfc)
+    + F-625 (a285584d, CLOSED) + D-123 (2a8325af) + F-626 (the PW NaN
+    -> 0 patch, 67cddfc5) + US-184 phase 1 (9a530400; the API +
+    module, not mounted) + F-624 (cherry-picked); F-609 (the one mute
+    control: part 1 e23097c4, part 2 ab131a4e, the wiring after D-123)
+    merges into Sprint A BEFORE its Pi test (team-lead). US-184 PHASE
+    2 (the mount + the dialog preview) moves to the NEXT sprint.
+    SPRINT B: F-554 pin + WS-B + D-098 443-only + F-623 (cfdea68e) +
+    F-624 (311b09c8) + F-626 on 1.6.12 (a6c8683e).
+  - D-123 / F-628 RECORD: the web-UI restart-skip is DROPPED
+    (team-lead FINAL; a brief reversal is VOID); F-628 stands OPEN
+    (P2, Architect, the GM-side restart-skip) with the acceptance
+    criteria: an atomic tmp + rename marker; compare the g<N>/ dirs,
+    not `current`; exact bit equality of the audio (samples + rate +
+    channels + subtype; any difference or read error -> restart); the
+    marker moves only with the gate CLOSED; the AE's stated-risk fact
+    (a wrong marker only applies another published generation's
+    limits, bounded by the amp cap + G1 SHA256SUMS; the F-348 / F-037
+    class). The "Amps off? + restart" flow stays after Activate AND
+    Set limiter. worker-6's D-123 UX defaults (on the owner's list):
+    the owner's value wins ("you: X dBFS; from data: Y dBFS"); Set
+    limiter saves into the profile (active profile: publishes like
+    Activate, with the restart prompt; others: "Saved. The new limit
+    takes effect after the next Activate of this profile."); the boxes
+    show the selected profile, else the active one; no separate
+    min-impedance field; a no-speaker slot amber "off": "No speaker on
+    <node>: this output stays silent."
+  - NEW ITEMS: F-627 (the shared stereo mains limiter: exact only for
+    identical mains; one silent main pulls the other to -48 dBFS),
+    F-628 (above), F-629 (the CI artifact upload of the e2e screenshot
+    + trace; the SecSpec pin
+    actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    v7.0.2, if: failure(), E2E_DIAG_DIR only, retention <= 7 days).
+    NOT NEW: F-504 re-confirmed (test-graph-manager hard-codes
+    ~/.cargo-target/pi4audio-gm: worktrees share a target dir;
+    workaround: a fresh target dir, 379 passed). The F-609 docs ("Gate
+    not opened" -> "Not applied: …"; the UX r1 Section 5 list) and the
+    dead .gate-* CSS ride with F-609. KIT DEFECT (process note):
+    worker-5's C2-derived kits did not export BOOT (rc 127 in
+    70-ready); fixed in Sprint A kit r2, the old kits retired; the
+    warm-series END READY was a manual CM + team-lead call on the
+    identity facts (the scripted verdict was NOT READY). The Mixxx
+    upstream kit r10a DONE (9ef82ea9; QE f762f389): "all 10 started
+    without a hang" + the xrun +2 per restart sentence. Mac disk 3.4
+    GiB (a staged macOS update + the builder qcow2; cleanup = the
+    owner).
+  - OPEN TRACKING (v404; supersedes v403's line): D-126 (the stack +
+    CI + review rounds for A then B); the F-609 wiring; the Pi tests
+    when access returns (A's kit r2, then B with AC13); the owner
+    files the upstream kits (Mixxx: issue + dev-mode question anytime,
+    the PR after a DJ session on the exact-upstream build; PipeWire:
+    anytime); F-580; F-627; F-628; F-629. The amps-on state (header)
+    applies. Others as in v403.
 
 ## Reserved IDs
 
@@ -5403,6 +5477,8 @@ Next free (v401; supersedes the line above; F-624, D-124 and D-125
 filed in this version): F-625, US-185, D-126, T66.
 Next free (v402; supersedes the line above; F-625 and F-626 filed in
 this version): F-627, US-185, D-126, T66.
+Next free (v404; supersedes the line above; F-627 to F-629 and D-126
+filed in this version): F-630, US-185, D-127, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -19522,6 +19598,18 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P2
 
+- **F-628** P2 (Architect; the GM-SIDE restart-skip; the web-UI
+  version was dropped): GraphManager accepts a new generation whose 5
+  filter files hold the SAME AUDIO (samples + rate + channels +
+  subtype; NOT bytes, because of the PEAK chunk), so a LIMITER-ONLY
+  change needs no PW restart. ACCEPTANCE: an atomic marker replace
+  (tmp + rename); compare from the g<N>/ dirs, not `current`; EXACT
+  bit equality of the audio (any difference or read error -> restart);
+  the marker moves only with the gate CLOSED. AE stated-risk fact: a
+  wrong marker can only apply another published generation's limits,
+  bounded by the amp cap + G1 SHA256SUMS (the F-348 / F-037 class).
+  Related: D-123, F-581, F-348.
+
 - **F-624** P2 (a quick CI change; any worker): every push to a sprint
   PR AUTO-FIRES ci.yml (pull_request synchronize), and the CM cancels
   those runs by hand. Fix: ci.yml skips DRAFT PRs (run on
@@ -20141,6 +20229,21 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-627** P3 (AE + Architect; no effect today: both mains CHN-50P):
+  the mains share ONE stereo limiter with mains_th = min(L, R): (1)
+  exact only while both mains are the SAME speaker; (2) if one main is
+  a SILENT no-data slot (D-124), the limiter sits at the LSP minimum
+  (-48 dBFS) and the main WITH data plays nearly silent too (only its
+  clamp open). Fix options: per-channel mains limiters, or exclude a
+  silent slot from the min. Related: D-124, D-123, D-109.
+
+- **F-629** P3 (QE + any worker): upload the e2e failure screenshot +
+  trace (E2E_DIAG_DIR) as a CI artifact; the SecSpec pin:
+  actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+  (v7.0.2), `if: failure()`, path E2E_DIAG_DIR only, retention <= 7
+  days (public repo; local-demo artifacts hold no secrets). Today the
+  page facts print to the CI log. Related: F-580, F-606, F-612, F-614.
 
 - **F-625** P3 (defence in depth, NOT a bug; the Architect's proposal;
   the AE + Architect: the clamp at 0 is enough; team-lead withdrew a
