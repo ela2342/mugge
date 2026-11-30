@@ -26,6 +26,9 @@ import pytest
 # the level check; a real capture must stand out from its own late tail.
 IR_PEAK_FLOOR_DBFS = -120.0
 IR_SNR_MIN_DB = 40.0        # AE: peak >= 40 dB above the tail RMS
+# QE ruling 52a0924a (until F-636 lands): the F-636 signature is a peak in
+# the last 5 % of the IR window.
+F636_WINDOW_END_FRACTION = 0.05
 IR_TAIL_FRACTION = 0.25     # AE: the tail = the last 25 % of the IR
 # An empty filter: its PASSBAND gain (max |H(f)|) below this. Not the peak
 # sample: an 80 Hz low-pass FIR at unity gain peaks at about 2*fc/fs
@@ -333,18 +336,27 @@ class TestLocalDemoPostHocValidation:
         peak_dbfs = 20.0 * np.log10(abs(data[peak_idx]))
         assert peak_dbfs > IR_PEAK_FLOOR_DBFS, (
             f"IR {path} peak {peak_dbfs:.1f} dBFS: numerical noise only")
-        tail = data[int(len(data) * (1.0 - IR_TAIL_FRACTION)):]
-        tail_rms = float(np.sqrt(np.mean(tail ** 2)))
-        snr_db = peak_dbfs - 20.0 * np.log10(max(tail_rms, 1e-30))
-        assert snr_db >= IR_SNR_MIN_DB, (
-            f"IR {path}: peak {peak_dbfs:.1f} dBFS at {peak_idx / sr * 1000:.1f} ms "
-            f"is only {snr_db:.1f} dB above the RMS of its last "
-            f"{IR_TAIL_FRACTION:.0%} (need >= {IR_SNR_MIN_DB} dB): no real capture")
-
         energy_ratio = peak_energy / total_energy
         assert energy_ratio < 0.95, (
             f"IR looks like a dirac ({energy_ratio:.4f} energy in one sample) "
             f"— room-sim reflections not captured?")
+
+        tail = data[int(len(data) * (1.0 - IR_TAIL_FRACTION)):]
+        tail_rms = float(np.sqrt(np.mean(tail ** 2)))
+        snr_db = peak_dbfs - 20.0 * np.log10(max(tail_rms, 1e-30))
+        snr_msg = (
+            f"IR {path}: peak {peak_dbfs:.1f} dBFS at {peak_idx / sr * 1000:.1f} ms "
+            f"is only {snr_db:.1f} dB above the RMS of its last "
+            f"{IR_TAIL_FRACTION:.0%} (need >= {IR_SNR_MIN_DB} dB): no real capture")
+        if snr_db < IR_SNR_MIN_DB and peak_idx >= int(len(data) * (1.0 - F636_WINDOW_END_FRACTION)):
+            # QE ruling 52a0924a: ONLY the F-636 signature (SNR fails AND the
+            # peak sits in the last 5 % of the IR window) xfails, imperatively
+            # (no marker, so no XPASS). The hard asserts above never xfail;
+            # any other SNR failure FAILS. The F-636 branch removes this
+            # branch in the same commit that adds the window-margin check
+            # (QE addendum dd16f10c).
+            pytest.xfail(f"F-636: direct sound past the 1 s IR window ({snr_msg})")
+        assert snr_db >= IR_SNR_MIN_DB, snr_msg
 
     def test_correction_filters_generated(self, meas_lookup):
         """Combined correction filter WAV files were generated."""
