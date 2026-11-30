@@ -443,8 +443,12 @@ impl ProcessState {
             self.burst_remaining = None;
         }
 
-        // 6. Check if sweep finished (generator-level auto-stop).
-        if self.generator.is_finished() && self.play_state == PlayState::Playing {
+        // 6. Check if sweep finished (generator-level auto-stop). Arm the
+        // fade-out ONCE (F-636): re-arming it every quantum kept a finished
+        // generator Playing forever (output zeros, state never Stopped).
+        if self.generator.is_finished() && self.play_state == PlayState::Playing
+            && !self.pending_stop
+        {
             self.fade = FadeRamp::new(1.0, 0.0, self.ramp_samples);
             self.pending_stop = true;
         }
