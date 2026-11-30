@@ -432,11 +432,13 @@ session records (step 1 tryboot, step 2 deploy, 2026-11-28).
   All 8 linear gain nodes boot with Mult and Add exactly 0; any other value
   after a boot is a FAIL. The GraphManager gate boots closed.
 - **Services:** GraphManager (4002), signal-gen (4001), pcm-bridge (x2),
-  level-bridge (x3) and the web UI (8080, uvicorn as `ela`) all active.
+  level-bridge (x3) and the web UI (uvicorn as `ela` on 8080 internally) all active.
   Meter ports 9090/9091 and 9100-9102 are localhost-only.
-- **Network:** nftables input policy drop; allowed inbound tcp 22, 443 and 8080,
-  udp 5353, ICMP echo, DHCPv6 client. The web UI is open on the LAN by owner ruling (known F-037 risk,
-  no auth): https://mugge.local/ on 443 (an nftables redirect to 8080, F-548) and directly on 8080.
+- **Network:** nftables input policy drop; allowed inbound tcp 22 and 443, udp 5353, ICMP echo,
+  DHCPv6 client. The web UI is open on the LAN by owner ruling (known F-037 risk, no auth) on 443
+  only (D-098, from Sprint B, #97): https://mugge.local/ on 443, an nftables redirect to uvicorn's
+  8080 (F-548); 8080 is admitted only as redirected 443 traffic, a direct LAN connect to 8080 is
+  dropped. Builds before Sprint B also allow 8080 directly.
   VNC is off. RPC and meter ports are localhost-only.
 
 ## Pi 4B Hardware State (historical, verified 2026-03-10)

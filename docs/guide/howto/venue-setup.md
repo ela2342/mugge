@@ -5,7 +5,7 @@ venue. It covers everything from power-on through verified room correction and
 readiness to perform. The audience is the operator standing at the rig -- it is
 meant to be read sequentially, top to bottom, one step at a time.
 
-The web UI runs at `https://mugge.local/` (or the Pi's IP; port 443, and port 8080 directly).
+The web UI runs at `https://mugge.local/` (or the Pi's IP), on port 443 only (D-098, from Sprint B). An old `https://mugge.local:8080` bookmark no longer works; use `https://mugge.local/`.
 All steps that say "open" or "go to" refer to tabs in this interface.
 
 ---

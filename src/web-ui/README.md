@@ -15,7 +15,7 @@ pip install fastapi uvicorn
 uvicorn app.main:app --host 0.0.0.0 --port 8080
 ```
 
-Open `http://<pi-ip>:8080` in a browser.
+Open `http://<pi-ip>:8080` in a browser (dev server). On the Pi 5 the web UI is reachable from the LAN at `https://mugge.local` (port 443 only, D-098).
 
 ### Kiosk mode (Pi HDMI output)
 

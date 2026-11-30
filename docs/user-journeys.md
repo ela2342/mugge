@@ -941,8 +941,8 @@ but differ in application, CamillaDSP configuration, and interaction model.
 - All hardware connected and powered (in correct order)
 - MIDI controllers connected (Hercules DJControl Mix Ultra for DJ, APCmini mk2 for both)
 - Web UI accessible on phone/tablet for monitoring
-- Firewall port 8080 open in nftables (required for phone/tablet web UI access; see
-  Journey 10 "Web UI Not Accessible" for setup instructions)
+- Web UI reachable at `https://mugge.local` (port 443; the firewall is set by NixOS, see
+  Journey 10 "Web UI Not Accessible")
 
 ### Startup Sequence (Both Modes)
 
@@ -957,7 +957,7 @@ but differ in application, CamillaDSP configuration, and interaction model.
    power LED stops flickering.
 
 3. **Verify system health via web UI.**
-   Open the engineer dashboard on your phone/tablet (`https://mugge:8080`). Check:
+   Open the engineer dashboard on your phone/tablet (`https://mugge.local`). Check:
    - DSP health: "Running" (green)
    - PipeWire: quantum correct (1024 for DJ, 256 for live)
    - All meters visible and responding
@@ -1017,7 +1017,7 @@ but differ in application, CamillaDSP configuration, and interaction model.
 
 2. **Verify singer IEM.**
    Have the singer confirm IEM audio is present and at a comfortable level. The singer
-   can adjust levels via the Singer IEM web UI on her phone (`https://mugge:8080`,
+   can adjust levels via the Singer IEM web UI on her phone (`https://mugge.local`,
    singer role login).
 
 3. **Load the set list in Reaper.**
@@ -1205,7 +1205,7 @@ are in Journey 9.
 
 #### Web UI Not Accessible
 
-**Symptoms:** Browser cannot connect to `https://mugge:8080`.
+**Symptoms:** Browser cannot connect to `https://mugge.local`.
 
 **Diagnostic procedure:**
 1. **Check web UI service:**
@@ -1221,29 +1221,20 @@ are in Journey 9.
    ```
 
 3. **Check firewall:**
-   Port 8080 MUST be allowed in nftables for phone/tablet access during shows (singer
-   IEM control, engineer monitoring). This is the same risk profile as the existing
-   VNC 5900 allowance.
-
-   **Prerequisite (one-time setup):** Add `tcp dport 8080 accept` to the nftables
-   ruleset. Without this rule, the web UI is only accessible from localhost (SSH
-   tunnel would be required, which is impractical during a show).
-
-   Verify the rule is present:
+   The firewall is set by NixOS (`nix/nixos/network.nix`), never by hand. Since
+   D-098 the web UI is reachable from the LAN on port 443 only; 8080 is admitted
+   only as redirected 443 traffic. Do not add a `tcp dport 8080 accept` rule: it
+   would re-open 8080 against the ruling. Check that the 443 rules are present
+   (read only; expect 443 in the allowed ports and in the `ct original proto-dst
+   443` rule for 8080):
    ```bash
-   sudo nft list ruleset | grep 8080
-   ```
-   If missing, add it to the nftables configuration and reload:
-   ```bash
-   # Add to the input chain in /etc/nftables.conf:
-   #   tcp dport 8080 accept
-   sudo nft add rule inet filter input tcp dport 8080 accept
+   sudo nft list ruleset | grep 443
    ```
 
 4. **Self-signed certificate issues:**
    The first connection to the HTTPS endpoint requires accepting the self-signed
    certificate. If the browser refuses: try clearing certificate cache or navigating
-   directly to `https://<pi-ip>:8080` by IP address.
+   directly to `https://<pi-ip>/` by IP address.
 
 #### MIDI Controller Not Responding
 
