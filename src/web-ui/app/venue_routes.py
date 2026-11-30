@@ -212,6 +212,7 @@ async def gate_open():
     refusal = _open_refusal(gain_guard)
     if refusal is not None:
         return refusal
+    gain_guard.note_level_raise()   # F-580 (AE 2): before the gate opens
     try:
         gm = _gm_client()
         try:
