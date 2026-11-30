@@ -5530,3 +5530,9 @@ body.gate-banner-visible .view {
     color: var(--text-dim);
 }
 
+/* F-637: the wizard's "no active profile" sentence next to the select. */
+.mw-profile-note {
+    font-size: 0.85em;
+    margin-top: 4px;
+}
+

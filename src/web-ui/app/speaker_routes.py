@@ -880,15 +880,21 @@ def _limiter_preview(name: str) -> dict:
 @router.get("/active-profile")
 async def active_profile():
     """D-123: the profile of the current coefficient generation (what plays
-    after the next restart / Open Gate), for the Speakers tab boxes."""
+    after the next restart / Open Gate), for the Speakers tab boxes (the
+    Arch: the boxes EDIT, and the next publish builds on `current`).
+    F-637: ``pending`` = current differs from the generation PipeWire loaded
+    (what plays now, which a measurement uses), so the tab says the values
+    apply after the next restart."""
     from . import filter_routes as fr
     try:
         cs = fr._store()
         gen = cs.current_generation()
         prof = cs.meta(gen).get("profile") if gen else None
+        loaded = cs.loaded_generation()
     except Exception:
-        gen, prof = None, None
-    return {"profile": prof, "generation": gen}
+        gen, prof, loaded = None, None, None
+    return {"profile": prof, "generation": gen, "loaded_generation": loaded,
+            "pending": bool(gen and loaded and gen != loaded)}
 
 
 @router.get("/profiles/{name}/limiter-preview")

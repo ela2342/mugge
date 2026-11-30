@@ -33,17 +33,45 @@
 
     // -- Setup screen enhancements --
 
+    // F-637 (UX, verbatim): no active profile and nothing chosen.
+    var NO_ACTIVE_PROFILE_TEXT = "Choose a speaker profile first: no profile " +
+        "is active, so there's nothing to measure for.";
+    var ACTIVE_PROFILE_URL = "/api/v1/measurement/active-profile";
+    var activeProfile = null;
+
+    function updateProfileNote() {
+        var note = $("mw-setup-profile-note");
+        var sel = $("mw-setup-profile");
+        if (!note || !sel) return;
+        var show = !sel.value && !activeProfile;
+        note.textContent = show ? NO_ACTIVE_PROFILE_TEXT : "";
+        note.classList.toggle("hidden", !show);
+    }
+
     function loadSetupProfiles() {
         var sel = $("mw-setup-profile");
         if (!sel) return;
 
-        fetch(PROFILES_URL)
+        // F-637: preselect the ACTIVE profile (what the server measures when
+        // none is chosen); picking another stays possible.
+        var active = fetch(ACTIVE_PROFILE_URL)
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) { return d && d.profile ? d.profile : null; })
+            .catch(function () { return null; });
+
+        Promise.all([fetch(PROFILES_URL)
             .then(function (r) {
                 if (!r.ok) throw new Error("HTTP " + r.status);
                 return r.json();
-            })
-            .then(function (data) {
+            }), active])
+            .then(function (res) {
+                var data = res[0];
+                activeProfile = res[1];
                 var profiles = data.profiles || [];
+                // A re-fill (every Measure tab show) keeps the user's choice
+                // if it is still listed; otherwise the active one is picked.
+                var keep = sel.value && profiles.indexOf(sel.value) >= 0 ? sel.value : null;
+                var pick = keep || activeProfile;
                 sel.innerHTML = "";
                 var def = document.createElement("option");
                 def.value = "";
@@ -52,9 +80,12 @@
                 for (var i = 0; i < profiles.length; i++) {
                     var opt = document.createElement("option");
                     opt.value = profiles[i];
-                    opt.textContent = profiles[i];
+                    opt.textContent = profiles[i] === activeProfile ?
+                        profiles[i] + " (active)" : profiles[i];
+                    if (profiles[i] === pick) opt.selected = true;
                     sel.appendChild(opt);
                 }
+                if (activeProfile && profiles.indexOf(activeProfile) < 0) activeProfile = null;
                 updatePreflightProfile();
             })
             .catch(function () {
@@ -66,6 +97,7 @@
     function updatePreflightProfile() {
         var sel = $("mw-setup-profile");
         if (!sel) return;
+        updateProfileNote();
         if (sel.value) {
             setIndicator("#rc-pf-profile", "...", "c-warning");
             fetchProfileSpeakers(sel.value);

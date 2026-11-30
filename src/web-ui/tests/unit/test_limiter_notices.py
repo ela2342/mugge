@@ -151,9 +151,18 @@ def test_limiter_preview_unknown_profile_404(client):
 
 def test_active_profile_endpoint(client, tmp_path, monkeypatch):
     monkeypatch.setenv("MUGGE_COEFFS_DIR", str(tmp_path))
-    assert client.get("/api/v1/speakers/active-profile").json() == {"profile": None, "generation": None}
+    marker = tmp_path / "loaded-marker"
+    monkeypatch.setenv("MUGGE_COEFFS_LOADED", str(marker))
+    assert client.get("/api/v1/speakers/active-profile").json() == {
+        "profile": None, "generation": None, "loaded_generation": None, "pending": False}
     (tmp_path / "g3").mkdir()
     (tmp_path / "g3" / "meta.json").write_text('{"profile": "pa-2way-80hz-s218"}')
     (tmp_path / "current").symlink_to("g3")
+    # PipeWire's loaded generation unknown: not "pending" (no claim).
     assert client.get("/api/v1/speakers/active-profile").json() == {
-        "profile": "pa-2way-80hz-s218", "generation": "g3"}
+        "profile": "pa-2way-80hz-s218", "generation": "g3",
+        "loaded_generation": None, "pending": False}
+    marker.write_text("g2\n")      # F-637: PipeWire still runs g2
+    assert client.get("/api/v1/speakers/active-profile").json()["pending"] is True
+    marker.write_text("g3\n")
+    assert client.get("/api/v1/speakers/active-profile").json()["pending"] is False

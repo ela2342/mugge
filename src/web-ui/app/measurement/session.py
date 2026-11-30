@@ -50,7 +50,32 @@ def _ensure_rc_path() -> None:
 
 
 # Profile used for filter generation when the session names none.
-_DEFAULT_PROFILE_NAME = "2way-80hz-sealed"
+# F-631 (AE): a session measures the ACTIVE profile by default (the loaded
+# generation's meta.json "profile"), never a hard-coded one: a measurement of
+# a profile that isn't connected still plays through the active chain, but
+# its filters would not fit the connected speakers.
+# UX (F-637), verbatim: the server's refusal. The wizard shows its own
+# sentence next to its select (rc-wizard.js).
+NO_ACTIVE_PROFILE_TEXT = (
+    "No active speaker profile. Activate a profile in Config > Speakers "
+    "first, or choose the profile to measure.")
+
+
+def active_profile_name() -> Optional[str]:
+    """The ACTIVE profile: the profile of the coefficient generation PipeWire
+    loaded (its meta.json "profile"). None if none is loaded or it names
+    none."""
+    _ensure_rc_path()
+    try:
+        from room_correction import coeffs_store as cs
+        gen = cs.loaded_generation()
+        if not gen:
+            return None
+        prof = cs.meta(gen).get("profile")
+    except Exception as exc:  # noqa: BLE001 — unknown = none, never a guess
+        log.warning("Active profile unknown: %s", exc)
+        return None
+    return str(prof) if prof else None
 
 # F-636: the speaker delays are "not measured" (the user-facing word) until
 # a timing reference exists in the same recording; never offered for a
@@ -618,6 +643,14 @@ class MeasurementSession:
         finally:
             await self._cleanup()
 
+    def _session_profile_name(self) -> str:
+        """The profile this session measures. The start route sets it (the
+        chosen profile, else the active one); a session without one refuses
+        (F-631, AE: never a hard-coded fallback)."""
+        if not self._config.profile_name:
+            raise RuntimeError(NO_ACTIVE_PROFILE_TEXT)
+        return self._config.profile_name
+
     def _check_profile_crossover(self) -> None:
         """Run the generator's crossover check on the session's profile (F-374).
 
@@ -632,7 +665,7 @@ class MeasurementSession:
             validate_profile_crossover,
         )
 
-        profile_name = self._config.profile_name or _DEFAULT_PROFILE_NAME
+        profile_name = self._session_profile_name()
         profiles_dir, _ = _profile_dirs()
         try:
             profile = load_profile(profile_name, profiles_dir=profiles_dir)
@@ -1235,7 +1268,7 @@ class MeasurementSession:
         self._check_abort("CP-5a")
 
         # Resolve profile name from session config or default.
-        profile_name = self._config.profile_name or _DEFAULT_PROFILE_NAME
+        profile_name = self._session_profile_name()
         profiles_dir, identities_dir = _profile_dirs()
 
         profile, identities = load_profile_with_identities(

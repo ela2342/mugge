@@ -140,6 +140,19 @@ async def start_measurement(body: StartRequest, request: Request):
                      "detail": "Already in measurement mode"},
         )
 
+    # F-631 (AE): the chosen profile, else the ACTIVE one; with neither,
+    # refuse before any audio action (no hard-coded fallback).
+    from . import session as _session
+    profile_name = body.profile_name or _session.active_profile_name()
+    if not profile_name:
+        return JSONResponse(
+            status_code=409,
+            content={"error": "no_active_profile",
+                     "detail": _session.NO_ACTIVE_PROFILE_TEXT},
+        )
+    log.info("Measurement profile: %s (%s)", profile_name,
+             "chosen" if body.profile_name else "active")
+
     gm_host = os.environ.get("PI4AUDIO_GM_HOST", "127.0.0.1")
     gm_port = int(os.environ.get("PI4AUDIO_GM_PORT", "4002"))
 
@@ -168,7 +181,7 @@ async def start_measurement(body: StartRequest, request: Request):
         gm_port=gm_port,
         input_device_name=body.input_device_name,
         output_device_name=body.output_device_name,
-        profile_name=body.profile_name,
+        profile_name=profile_name,
     )
 
     mock_mode = os.environ.get("PI_AUDIO_MOCK", "1") == "1"
@@ -294,6 +307,15 @@ async def abort_measurement(request: Request):
         )
     session.request_abort()
     return {"status": "abort_requested"}
+
+
+@router.get("/active-profile")
+async def measurement_active_profile():
+    """F-637: the profile a session measures when none is chosen (the
+    generation PipeWire loaded, F-631/AE), for the wizard's preselect;
+    profile None = none active."""
+    from . import session as _session
+    return {"profile": _session.active_profile_name()}
 
 
 @router.get("/status", response_model=StatusResponse)

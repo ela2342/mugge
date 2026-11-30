@@ -224,3 +224,26 @@ def test_activate_result_lists_the_no_data_speakers(page):
     expect(lines).to_have_text("⚠ " + NODATA_TEXT)
     expect(page.locator("#fir-reload-section")).not_to_have_class(
         re.compile(r"\bhidden\b"), timeout=UI_TIMEOUT_MS)
+
+
+def test_pending_restart_note(page):
+    """F-637 (Arch): when the published generation differs from the one
+    PipeWire runs, the Speakers tab says the values apply after the restart."""
+    page.route("**/api/v1/speakers/active-profile", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({
+            "profile": S218, "generation": "g8", "loaded_generation": "g7",
+            "pending": True})))
+    _open_config(page)
+    note = page.locator('[data-testid="spk-pending-restart"]')
+    expect(note).to_have_text(       # UX's final wording, verbatim
+        "These values apply after the next audio engine restart; until then the "
+        "previous set (g7) is still playing.", timeout=UI_TIMEOUT_MS)
+    expect(note).to_have_class(re.compile(r"\bc-warning\b"))     # amber
+    expect(_box(page)).to_have_count(1)
+
+
+def test_no_pending_note_when_running_the_published_set(page):
+    _route_active(page, S218)          # no "pending" key: running = published
+    _open_config(page)
+    expect(_box(page)).to_have_count(1, timeout=UI_TIMEOUT_MS)
+    expect(page.locator('[data-testid="spk-pending-restart"]')).to_have_count(0)

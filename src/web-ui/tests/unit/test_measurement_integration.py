@@ -587,6 +587,14 @@ class TestFutureEndpoints:
 #   - connect() / close()
 # ===========================================================================
 
+@pytest.fixture(autouse=True)
+def _active_profile(monkeypatch):
+    """F-631: a start without a profile measures the ACTIVE one; these tests
+    start sessions that way, so provide one (as a Pi after boot has)."""
+    from app.measurement import session as _s
+    monkeypatch.setattr(_s, "active_profile_name", lambda: "2way-80hz-sealed")
+
+
 def _make_session(**overrides) -> MeasurementSession:
     """Create a MeasurementSession with minimal config for unit tests."""
     channels = overrides.pop("channels", [

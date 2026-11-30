@@ -363,6 +363,9 @@ class TestCalibrationMeasurementIntegration:
                 "positions": 1,
                 "sweep_duration_s": 1.0,
                 "sweep_level_dbfs": -40.0,
+                # F-631: a session measures the active profile unless one
+                # is chosen; local-demo has none published, so choose.
+                "profile_name": "2way-80hz-sealed",
             },
             timeout=15.0,
         )
