@@ -1171,19 +1171,45 @@ fn limiter_verdict(
     // F-628: a new generation with the same audio in all 5 filter files is
     // adopted without a PipeWire restart (gate closed only); otherwise G1
     // below refuses as before ("filters changed, restart needed").
-    if let Some(gate_closed) = adopt {
-        match open_guard::adopt_same_audio(dir, marker, gate_closed) {
-            Ok(Some((from, to))) => info!(
-                "F-628: {} -> {}, the same audio in all 5 filter files; no restart needed", from, to),
-            Ok(None) => {}
-            Err(why) => info!("F-628: no restart-skip ({})", why),
+    let gen = match adopt {
+        Some(gate_closed) => {
+            match open_guard::adopt_same_audio(dir, marker, gate_closed) {
+                Ok(Some((from, to))) => info!(
+                    "F-628: {} -> {}, the same audio in all 5 filter files; no restart needed", from, to),
+                Ok(None) => {}
+                Err(why) => info!("F-628: no restart-skip ({})", why),
+            }
+            // (b) G1 + G2 + the f_max rule, (c) the cap, (d) the writes.
+            open_guard::load_generation(dir, marker, shipped)?
         }
-    }
-    // (b) G1 + G2 + the f_max rule, (c) the cap, (d) the writes.
-    let gen = open_guard::load_generation(dir, marker, shipped)?;
+        // The periodic check (Arch, F-628): READ-ONLY. A same-audio
+        // `current` is checked as the generation the next Open Gate will
+        // adopt (no "restart needed": none is); the marker is not touched.
+        None => match open_guard::pending_same_audio(dir, marker) {
+            Some((loaded, current)) => {
+                log_pending_once(&loaded, &current);
+                open_guard::load_generation_as(dir, current, shipped)?
+            }
+            None => open_guard::load_generation(dir, marker, shipped)?,
+        },
+    };
     open_guard::check_f_max(&dir.join(&gen.name), &gen)?;
     let writes = open_guard::plan_writes(shipped, &gen, &params)?;
     Ok(Some(OpenPlan { gen, writes }))
+}
+
+/// F-628: log "no restart needed" once per (loaded, current) pair, not on
+/// every 30-s check.
+#[cfg(feature = "pipewire-backend")]
+fn log_pending_once(loaded: &str, current: &str) {
+    static LAST: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+    let key = (loaded.to_string(), current.to_string());
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.as_ref() != Some(&key) {
+        info!("F-628: no restart needed: {} -> {} holds the same audio; the new settings \
+               apply at the next Open Gate", loaded, current);
+        *last = Some(key);
+    }
 }
 
 /// F-348: what open_gate writes and then reads back before the gains.
