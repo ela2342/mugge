@@ -37,6 +37,7 @@ from fixtures.backend import (  # noqa: F401
     nonzero_gains,
     read_back_gains,
     SETTLE_S,
+    LOWPASSED_HW_OUT_CHANNELS,
     SILENT_AFTER_OPEN_HW_OUT_CHANNELS,
     SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS,
     STIMULUS_HW_OUT_CHANNELS,
@@ -63,9 +64,10 @@ TONE_TIMEOUT_S = 2.0
 def _tone_on_hw_out(port: int, expected: float) -> list[float]:
     """Assert the tone on hw-out with the gate open; return the mains peaks.
 
-    Mains: within HW_OUT_TONE_WINDOW_DB of expected (AE Q1 V2). Subs: presence
-    only (AE Q1 V3), since the L+R sum level is not pinned. Sub 2 has no
-    speaker in local-demo's boot profile, so it must stay silent (D-124).
+    Mains: within HW_OUT_TONE_WINDOW_DB of expected (AE Q1 V2), and present.
+    Sub 1 is low-passed at 200 Hz, so the 1 kHz tone proves nothing there
+    (~-136 dB): not checked. Sub 2 has no speaker in local-demo's boot
+    profile, so it must stay silent (D-124).
     """
     time.sleep(SETTLE_S)
     mains = wait_for_peaks(port, tone_channels(),
@@ -81,6 +83,8 @@ def _tone_on_hw_out(port: int, expected: float) -> list[float]:
                 f"hw-out ch {ch + 1} (no speaker, D-124) peak {peak} dBFS: must stay "
                 f"silent with the gate open")
             continue
+        if ch in LOWPASSED_HW_OUT_CHANNELS:
+            continue   # 1 kHz is in sub 1's stopband: no control either way
         assert ch in SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS
         assert peak >= SIGNAL_MIN_DB and peak >= LEVEL_FLOOR_DB + ABOVE_FLOOR_DB, (
             f"hw-out ch {ch + 1} {'sub ' if ch in subs else ''}peak {peak} dBFS: "

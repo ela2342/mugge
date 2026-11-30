@@ -502,8 +502,15 @@ STIMULUS_HW_OUT_CHANNELS = (0, 1, 2, 3)
 # ch 3 stays SILENT after Open Gate (clamp 0). team-lead: assert it silent,
 # don't drop it. Floor checks still cover all four stimulus channels.
 SILENT_AFTER_OPEN_HW_OUT_CHANNELS = (3,)
-SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS = tuple(
-    ch for ch in STIMULUS_HW_OUT_CHANNELS if ch not in SILENT_AFTER_OPEN_HW_OUT_CHANNELS)
+# The channels a 1 kHz positive control (mixxx-substitute TONE_FREQ_HZ) can
+# prove sound on after Open Gate: the MAINS only. Sub 1 (ch 2) is low-passed
+# at 200 Hz, so a 1 kHz tone reads ~-136 dB there (worker-10): it is neither
+# a positive nor a negative control for that tone. A sub-band stimulus would
+# need its own set for ch 2.
+SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS = (0, 1)
+LOWPASSED_HW_OUT_CHANNELS = (2,)
+assert sorted(SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS + LOWPASSED_HW_OUT_CHANNELS
+              + SILENT_AFTER_OPEN_HW_OUT_CHANNELS) == list(STIMULUS_HW_OUT_CHANNELS)
 # The same slot's gain node: GM opens it at 0 (Mult 0, "-INF dB" in the
 # Config tab), not at the venue's gain_db (GM log "D-124: silent").
 SILENT_AFTER_OPEN_GAIN_NODES = ("gain_sub2_lp",)
