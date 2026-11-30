@@ -328,6 +328,54 @@ class SessionConfig:
         return self._run_dir
 
 
+# -- F-631: name the failed verification check -----------------------------
+
+# verify.verify_minimum_phase's limits (energy ratio and peak position).
+MIN_PHASE_ENERGY_LIMIT = 0.90
+MIN_PHASE_PEAK_LIMIT = 0.10
+
+
+def _round_or_none(x, nd):
+    try:
+        return None if x is None else round(float(x), nd)
+    except (TypeError, ValueError):
+        return None
+
+
+def check_failures(d009, min_phase, fmt) -> list[str]:
+    """One text per failed check: the check, its measured value, its limit."""
+    out = []
+    if not d009.passed:
+        out.append(f"D-009: {d009.message}")
+    if not min_phase.passed:
+        d = min_phase.details
+        if "energy_ratio" in d:
+            out.append(
+                "minimum phase: energy in the first half "
+                f"{float(d['energy_ratio']) * 100:.1f}% (needs > "
+                f"{MIN_PHASE_ENERGY_LIMIT * 100:.0f}%), peak at sample "
+                f"{int(d['peak_index'])} = {float(d['peak_fraction']) * 100:.1f}% "
+                f"of the length (needs < {MIN_PHASE_PEAK_LIMIT * 100:.0f}%)")
+        else:
+            out.append(f"minimum phase: {min_phase.message}")
+    if not fmt.passed:
+        out.append(f"format: {fmt.message}")
+    return out
+
+
+def verification_failure_text(verifications: list[dict]) -> str:
+    """The session's error: every failed channel with its failed checks."""
+    parts = []
+    for v in verifications or []:
+        if v.get("all_pass"):
+            continue
+        fails = v.get("failures") or ["a check failed"]
+        parts.append(f"{v.get('channel')}: " + "; ".join(fails))
+    if not parts:
+        return "Filter verification failed"
+    return "Filter verification failed: " + " | ".join(parts)
+
+
 # ---------------------------------------------------------------------------
 # Session
 # ---------------------------------------------------------------------------
@@ -1108,7 +1156,7 @@ class MeasurementSession:
             })
             if not result["all_pass"]:
                 raise RuntimeError(
-                    "Filter verification failed — see verification results")
+                    verification_failure_text(result["verification"]))
             log.info("Filter generation complete: %d channels, all_pass=%s",
                      len(result["channels"]), result["all_pass"])
         except _AbortError:
@@ -1238,13 +1286,27 @@ class MeasurementSession:
             fmt = verify_format(path, expected_taps=n_taps, expected_sr=sr)
             ch_pass = bool(
                 d009.passed and fmt.passed and min_phase.passed)
+            # F-631: which check failed, with its measured value and limit.
+            failures = check_failures(d009, min_phase, fmt)
+            for f in failures:
+                log.error("Filter verification FAILED: channel %s, %s", name, f)
             ch_result = {
                 "channel": name,
                 "d009_pass": bool(d009.passed),
                 "d009_peak_db": float(round(
                     d009.details.get("max_gain_db", 0.0), 2)),
+                "d009_peak_freq_hz": _round_or_none(d009.details.get("max_gain_freq"), 1),
                 "min_phase_pass": bool(min_phase.passed),
+                "min_phase_energy_ratio": _round_or_none(
+                    min_phase.details.get("energy_ratio"), 4),
+                "min_phase_peak_index": (
+                    int(min_phase.details["peak_index"])
+                    if "peak_index" in min_phase.details else None),
+                "min_phase_peak_fraction": _round_or_none(
+                    min_phase.details.get("peak_fraction"), 4),
                 "format_pass": bool(fmt.passed),
+                "format_message": fmt.message,
+                "failures": failures,
                 "all_pass": ch_pass,
             }
             verifications.append(ch_result)

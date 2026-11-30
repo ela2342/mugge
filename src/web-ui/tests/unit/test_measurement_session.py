@@ -1103,3 +1103,121 @@ class TestMeasurementOutputDir:
         uid = os.getuid()
         monkeypatch.setattr(os, "getuid", lambda: uid + 1)
         self._assert_refused(dirs)
+
+
+# ---------------------------------------------------------------------------
+# F-631: the session names the failed verification check, with its value
+# ---------------------------------------------------------------------------
+
+from app.measurement import session as _session_mod  # noqa: E402
+from room_correction.verify import VerificationResult  # noqa: E402
+
+
+def _vr(name, passed, message, **details):
+    return VerificationResult(name, passed, message, details)
+
+
+_D009_OK = _vr("D-009 Gain Limit", True, "Max gain: -0.60dB at 80.0Hz (limit: -0.5dB)",
+               max_gain_db=-0.6, max_gain_freq=80.0)
+_MP_OK = _vr("Minimum Phase", True, "ok", energy_ratio=0.99, peak_index=12, peak_fraction=0.0007)
+_FMT_OK = _vr("Format", True, "Format OK", taps=16384, sr=48000)
+
+
+class TestF631CheckFailures:
+
+    def test_all_pass_has_no_failures(self):
+        assert _session_mod.check_failures(_D009_OK, _MP_OK, _FMT_OK) == []
+
+    def test_min_phase_names_value_and_limits(self):
+        mp = _vr("Minimum Phase", False, "x", energy_ratio=0.623, peak_index=4410,
+                 peak_fraction=0.2692)
+        assert _session_mod.check_failures(_D009_OK, mp, _FMT_OK) == [
+            "minimum phase: energy in the first half 62.3% (needs > 90%), peak at "
+            "sample 4410 = 26.9% of the length (needs < 10%)"]
+
+    def test_min_phase_without_details_uses_the_message(self):
+        mp = _vr("Minimum Phase", False, "Filter has near-zero energy")
+        assert _session_mod.check_failures(_D009_OK, mp, _FMT_OK) == [
+            "minimum phase: Filter has near-zero energy"]
+
+    def test_d009_and_format_carry_their_messages(self):
+        d = _vr("D-009 Gain Limit", False, "Max gain: 0.42dB at 31.2Hz (limit: -0.5dB)",
+                max_gain_db=0.42, max_gain_freq=31.2)
+        f = _vr("Format", False, "Tap count 8192 != expected 16384")
+        assert _session_mod.check_failures(d, _MP_OK, f) == [
+            "D-009: Max gain: 0.42dB at 31.2Hz (limit: -0.5dB)",
+            "format: Tap count 8192 != expected 16384"]
+
+    def test_failure_text_lists_every_failed_channel(self):
+        text = _session_mod.verification_failure_text([
+            {"channel": "sat_left", "all_pass": False, "failures": ["minimum phase: A"]},
+            {"channel": "sub1", "all_pass": True, "failures": []},
+            {"channel": "sat_right", "all_pass": False, "failures": ["D-009: B", "format: C"]},
+        ])
+        assert text == ("Filter verification failed: sat_left: minimum phase: A | "
+                        "sat_right: D-009: B; format: C")
+
+    def test_failure_text_without_details(self):
+        assert _session_mod.verification_failure_text([]) == "Filter verification failed"
+
+
+class TestF631FilterGenLogsTheFailure:
+    """A failing min-phase check on one channel: the result, the log and the
+    session error name the channel, the check and the measured value."""
+
+    @pytest.fixture()
+    def failing(self, tmp_path, caplog):
+        import room_correction.verify as rv
+        real = rv.verify_minimum_phase
+        calls = []
+
+        def fake(path):
+            calls.append(path)
+            if "sat_left" in os.path.basename(path):
+                return _vr("Minimum Phase", False, "x", energy_ratio=0.5,
+                           peak_index=3000, peak_fraction=0.1831)
+            return real(path)
+
+        caplog.set_level("ERROR", logger=_session_mod.log.name)
+        with patch("room_correction.verify.verify_minimum_phase", side_effect=fake):
+            result = _run_filter_gen_sync(_PROFILE_2WAY, _IDENTITIES_2WAY, str(tmp_path))
+        return result, caplog
+
+    def test_result_carries_the_values(self, failing):
+        result, _ = failing
+        assert result["all_pass"] is False
+        v = {x["channel"]: x for x in result["verification"]}
+        left = v["sat_left"]
+        assert left["min_phase_pass"] is False
+        assert left["min_phase_energy_ratio"] == 0.5
+        assert left["min_phase_peak_index"] == 3000
+        assert left["min_phase_peak_fraction"] == 0.1831
+        assert left["failures"] == [
+            "minimum phase: energy in the first half 50.0% (needs > 90%), peak at "
+            "sample 3000 = 18.3% of the length (needs < 10%)"]
+        assert v["sub1"]["all_pass"] is True and v["sub1"]["failures"] == []
+        assert v["sub1"]["d009_peak_freq_hz"] is not None
+        assert v["sub1"]["format_message"] == "Format OK"
+
+    def test_log_names_channel_check_and_value(self, failing):
+        _, caplog = failing
+        lines = [r.getMessage() for r in caplog.records
+                 if r.getMessage().startswith("Filter verification FAILED")]
+        assert lines == [
+            "Filter verification FAILED: channel sat_left, minimum phase: energy in "
+            "the first half 50.0% (needs > 90%), peak at sample 3000 = 18.3% of the "
+            "length (needs < 10%)"]
+
+    def test_session_error_names_the_failure(self, failing):
+        result, _ = failing
+        session = _make_session()
+        prev = next(st for st, nxt in _session_mod._TRANSITIONS.items()
+                    if MeasurementState.FILTER_GEN in nxt)
+        session._state = prev
+        with patch.object(session, "_filter_gen_sync", return_value=result):
+            with pytest.raises(RuntimeError) as exc:
+                asyncio.run(session._run_filter_gen())
+        assert str(exc.value) == (
+            "Filter verification failed: sat_left: minimum phase: energy in the "
+            "first half 50.0% (needs > 90%), peak at sample 3000 = 18.3% of the "
+            "length (needs < 10%)")
