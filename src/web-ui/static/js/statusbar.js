@@ -268,6 +268,16 @@
     var sbTempLevel = 0;  // UX: temperature colour hysteresis state
 
     function onSystem(data) {
+        // F-608 O3 (app.js): /ws/system lost, so the gate state is unknown;
+        // MUTE then runs the real mute. The rest keeps its last values.
+        if (data.stale) {
+            if (gateState !== "unknown") {
+                gateState = "unknown";
+                updatePanicButton();
+            }
+            updateLimiterChips(null);  // state 7: can't be read
+            return;
+        }
         // Temperature gauge (scale 40-90°C to 0-100%)
         var temp = data.cpu.temperature;
         var tempPct = Math.min(100, Math.max(0, (temp - 40) / 50 * 100));
@@ -397,12 +407,68 @@
             thermalPollSb();
         }
 
+        // UX r2 b8717e63: per-speaker limiter chips.
+        updateLimiterChips(data.limiter);
+
         // Sync gate state from server (F-040, F-439)
         var newGate = (data.gate && data.gate.state) || "unknown";
         if (newGate !== gateState) {
             gateState = newGate;
             updatePanicButton();
         }
+    }
+
+    // -- Limiter chips (UX r2 b8717e63; states from app/limiter_indicators.py) --
+
+    var LIM_CHIPS = ["L", "R", "S1", "S2"];
+    var LIM_UNKNOWN_WORDS = "Limiter state can't be read.";
+    var LIM_CLASS = {
+        peak: "c-danger", missing: "c-danger", mismatch: "c-danger",
+        off: "c-warning", user_set: "c-warning", normal: "c-grey", unknown: "c-grey"
+    };
+
+    function limChipText(chip, c) {
+        switch (c.state) {
+            case "peak": return chip + " PEAK " + c.count;
+            case "missing": return chip + " \u2715";
+            case "mismatch": return chip + " \u2260";
+            case "off": return chip + " off";          // D-123 (UX ade8f7c7): no power data, silent
+            case "user_set": return chip + " \u270e";  // D-123 (UX r4): set by the owner
+            case "normal": return chip;
+            default: return chip + " ?";
+        }
+    }
+
+    function updateLimiterChips(limiter) {
+        var chips = (limiter && limiter.chips) || {};
+        for (var i = 0; i < LIM_CHIPS.length; i++) {
+            var chip = LIM_CHIPS[i];
+            var el = document.getElementById("sb-lim-" + chip);
+            if (!el) continue;
+            var c = chips[chip] || { state: "unknown", count: 0, words: LIM_UNKNOWN_WORDS };
+            if (!LIM_CLASS[c.state]) c = { state: "unknown", count: 0, words: LIM_UNKNOWN_WORDS };
+            var key = c.state + "|" + c.count + "|" + c.words;
+            if (el._limKey === key) continue;
+            el._limKey = key;
+            el.textContent = limChipText(chip, c);
+            el.title = c.words;
+            el.setAttribute("aria-label", c.words);
+            el.setAttribute("data-state", c.state);
+            el.className = "sb-lim-chip " + LIM_CLASS[c.state] +
+                (c.state === "peak" ? " lim-peak" : "");
+        }
+    }
+
+    function onLimiterChipClick(ev) {
+        var el = ev.currentTarget;
+        // Only a PEAK chip acts: it acknowledges the backstop hits. Read-only
+        // otherwise (no gain, gate or limiter change).
+        if (el.getAttribute("data-state") !== "peak") return;
+        fetch("/api/v1/limiter/backstop/clear", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ chip: el.getAttribute("data-chip") })
+        }).catch(function () {});
     }
 
     function updateSafetyAlert(alerts) {
@@ -706,6 +772,11 @@
                 : captureState;
             if (arr[ch]) arr[ch].clipLatched = false;
         });
+
+        for (var li = 0; li < LIM_CHIPS.length; li++) {
+            var limEl = document.getElementById("sb-lim-" + LIM_CHIPS[li]);
+            if (limEl) limEl.addEventListener("click", onLimiterChipClick);
+        }
 
         // F-136: Click sb-clip to clear all latched clips
         var clipEl = document.getElementById("sb-clip");

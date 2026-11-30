@@ -22,6 +22,7 @@ import json
 import os
 import re
 import socket
+import tempfile
 import urllib.request
 
 import pytest
@@ -70,10 +71,10 @@ def _probe_server(url: str) -> bool:
 
 
 @pytest.fixture(scope="module")
-def local_demo_url():
+def local_demo_url(require_stack):
     url = os.environ.get("LOCAL_DEMO_URL", "http://localhost:8080")
     if not _probe_server(url):
-        pytest.skip(
+        require_stack(
             f"Local-demo server not reachable at {url}. "
             f"Start it with: nix run .#local-demo")
     return url
@@ -91,13 +92,68 @@ def _get(url: str, path: str) -> dict:
         return json.loads(resp.read())
 
 
+# F-614/F-580 (team-lead, worker-10): on a failure, record what the page
+# showed. The text facts go to the test log (CI keeps it); the screenshot
+# and the Playwright trace go to E2E_DIAG_DIR (default: a /tmp dir).
+DIAG_DIR = os.environ.get("E2E_DIAG_DIR") or os.path.join(
+    tempfile.gettempdir(), "test-e2e-diag")
+DIAG_JS = """() => {
+    const ov = document.getElementById('reconnect-overlay');
+    const btn = document.querySelector('[data-testid="panic-button"]');
+    const view = document.querySelector('.view.active');
+    return {
+        overlay_class: ov ? ov.className : null,
+        button_text: btn ? btn.textContent : null,
+        button_title: btn ? btn.title : null,
+        active_view: view ? view.id : null,
+        dsp_state: (document.getElementById('sb-dsp-state') || {}).textContent || null,
+    };
+}"""
+
+
+def _write_diagnostics(request, page, context, requests_seen) -> None:
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", request.node.nodeid)
+    os.makedirs(DIAG_DIR, exist_ok=True)
+    base = os.path.join(DIAG_DIR, name)
+    facts = {"test": request.node.nodeid}
+    try:
+        facts.update(page.evaluate(DIAG_JS))
+    except Exception as exc:
+        facts["page_error"] = repr(exc)
+    facts["requests"] = list(requests_seen)
+    for what, fn in (("screenshot", lambda: page.screenshot(path=base + ".png", full_page=True)),
+                     ("trace", lambda: context.tracing.stop(path=base + "-trace.zip"))):
+        try:
+            fn()
+            facts[what] = base + (".png" if what == "screenshot" else "-trace.zip")
+        except Exception as exc:
+            facts[what] = f"not recorded: {exc!r}"
+    text = json.dumps(facts, indent=1, sort_keys=True)
+    with open(base + "-facts.json", "w") as fh:
+        fh.write(text + "\n")
+    print(f"[e2e-diag] {text}")
+
+
 @pytest.fixture()
-def demo_page(browser, local_demo_url):
+def demo_page(browser, local_demo_url, request):
     """Fresh browser page navigated to the local-demo server."""
     context = browser.new_context()
+    context.tracing.start(screenshots=True, snapshots=True)
     pg = context.new_page()
+    # Every API request of the test (F-580: which frames sent what).
+    requests_seen: list[str] = []
+    pg.on("request", lambda r: requests_seen.append(f"{r.method} {r.url}")
+          if "/api/" in r.url else None)
     pg.goto(local_demo_url)
     yield pg
+    rep = getattr(request.node, "rep_call", None)
+    if rep is not None and rep.failed:
+        _write_diagnostics(request, pg, context, requests_seen)
+    else:
+        try:
+            context.tracing.stop()
+        except Exception:
+            pass
     # Leave the gate closed (= muted); there is no unmute (F-439).
     try:
         _post(local_demo_url, "/api/v1/audio/mute")

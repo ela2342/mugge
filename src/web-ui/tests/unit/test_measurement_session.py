@@ -810,16 +810,16 @@ class TestMeasureOnlyRun:
         # Spies around the real functions. The defaults were bound at
         # import, so the temp dirs are passed explicitly.
         real_filters = rc_deploy.deploy_filters
-        real_conf = rc_deploy.deploy_pw_config
+        # F-348: deploy_pw_config is gone; a spy on the name still proves
+        # nothing calls it (raising=False adds the attribute for the test).
         spies = {
             "deploy_filters": MagicMock(side_effect=lambda *a, **kw: real_filters(
                 *a, **{**kw, "coeffs_dir": str(coeffs)})),
-            "deploy_pw_config": MagicMock(side_effect=lambda *a, **kw: real_conf(
-                *a, **{**kw, "pw_conf_dir": str(conf)})),
+            "deploy_pw_config": MagicMock(),
             "reload_convolver": MagicMock(return_value=True),
         }
         for name, spy in spies.items():
-            monkeypatch.setattr(rc_deploy, name, spy)
+            monkeypatch.setattr(rc_deploy, name, spy, raising=False)
         return {"out": out, "coeffs": coeffs, "conf": conf, "spies": spies}
 
     @staticmethod
@@ -880,7 +880,8 @@ class TestMeasureOnlyRun:
         skipped = [m for m in sent if m.get("type") == "deploy_progress"]
         assert skipped == [{"type": "deploy_progress", "phase": "skipped",
                             "message": _MEASURE_ONLY_MSG}]
-        assert "F-348" in _MEASURE_ONLY_MSG
+        assert _MEASURE_ONLY_MSG == ("Measure only for now: installing filters from a measurement "
+                                     "comes with a later update (US-174d).")   # UX r4 §6
 
     @pytest.mark.parametrize("mock", [False, True], ids=["real", "mock"])
     def test_normal_end(self, env, mock):
@@ -975,7 +976,9 @@ class TestMeasurementOutputDir:
         assert os.stat(run_dir).st_mode & 0o777 == 0o700
         assert result["output_dir"] == run_dir
         written = set(os.listdir(run_dir))
-        assert "30-filter-chain-convolver.conf" in written
+        # F-348 (Arch N1): a non-deployable reference, never a *.conf.
+        assert "30-filter-chain-convolver.conf.reference" in written
+        assert not any(n.endswith(".conf") for n in written)
         for path in result["channels"].values():
             assert os.path.dirname(path) == run_dir
             assert os.path.isfile(path)

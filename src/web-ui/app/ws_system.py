@@ -57,6 +57,9 @@ async def ws_system(
                 data["gate"]["mute_in_progress"] = gain_guard.mute_in_progress()
                 data["is_muted"] = data["gate"]["state"] == "closed"
                 data["thermal_limiter"] = _thermal_limiter_section(ws.app)
+                # The mock has no GM limiter status: the chips read unknown,
+                # unless the mock data sets them.
+                data.setdefault("limiter", _limiter_section(ws.app, None))
                 await ws.send_text(json.dumps(data))
                 await asyncio.sleep(1.0)
         except WebSocketDisconnect:
@@ -96,6 +99,24 @@ def _thermal_limiter_section(app) -> dict:
     return {"degraded": bool(faults), "faults": faults}
 
 
+def _limiter_section(app, cdsp_col) -> dict:
+    """Per-speaker limiter chips (UX r2 b8717e63; app/limiter_indicators.py)."""
+    from . import limiter_indicators, limiter_notices
+    gm_limiter = cdsp_col.limiter_state() if cdsp_col else None
+    # D-123: the no-data / user-set notices name the speakers in the chips'
+    # tooltips (UX r4: no new status-bar item).
+    try:
+        from .speaker_routes import _read_yaml
+        notices = limiter_notices.status_notices(gm_limiter, _read_yaml)
+    except Exception:
+        notices = []
+    speakers = {c: n["speaker"] for n in notices for c in n.get("chips", [])}
+    out = limiter_indicators.chips(
+        gm_limiter, getattr(app.state, "backstop_detector", None), speakers)
+    out["notices"] = notices
+    return out
+
+
 def _gate_section(cdsp_col) -> dict:
     """Build the gate state fragment from FilterChainCollector's GM state.
 
@@ -122,6 +143,8 @@ def _gate_section(cdsp_col) -> dict:
             "state": state,
             "mute_unverified": latched,
             "mute_in_progress": in_progress,
+            # F-320 E c2 (AE): why GM last closed the gate on its own.
+            "close_reason": gm_state.get("close_reason"),
         }
     return {"gate_open": False, "venue": None, "venue_loaded": False,
             "state": state, "mute_unverified": latched,
@@ -226,4 +249,5 @@ def _build_system_snapshot(app) -> dict:
         }),
         "gate": _gate_section(cdsp_col),
         "thermal_limiter": _thermal_limiter_section(app),
+        "limiter": _limiter_section(app, cdsp_col),
     }

@@ -83,8 +83,8 @@ class TestParseSpaConfig:
 class TestExtractTopology:
     def test_node_count(self, topology):
         # D-063: 8 convolver + 8 gain; limiter r4: + 3 limiters (mains stereo,
-        # sub1, sub2) + 4 backstop clamps = 23 nodes
-        assert len(topology["nodes"]) == 23
+        # sub1, sub2) + 4 backstop clamps; F-348 C5: + 4 speaker delays = 27
+        assert len(topology["nodes"]) == 27
 
     def test_clamp_nodes(self, topology):
         """Limiter r2/r4: the clamps are backstops AFTER the limiters, at the
@@ -93,7 +93,11 @@ class TestExtractTopology:
         assert {n["name"] for n in clamps} == {
             "clamp_left_hp", "clamp_right_hp", "clamp_sub1_lp", "clamp_sub2_lp"}
         for n in clamps:
-            assert 0.0 < n["control"]["Max"] < 1.0
+            # Owner rule #99: sub 2 has no speaker in the boot profile: silent (0).
+            if n["name"] == "clamp_sub2_lp":
+                assert n["control"]["Max"] == 0.0
+            else:
+                assert 0.0 < n["control"]["Max"] < 1.0
             assert n["control"]["Min"] == -n["control"]["Max"]
 
     def test_limiter_nodes(self, topology):
@@ -142,16 +146,18 @@ class TestExtractTopology:
         assert gain["control"]["Mult"] == 0.0
 
     def test_link_count(self, topology):
-        # 4 speaker channels conv -> gain -> limiter -> clamp (3 links each)
-        # + 4 HP/IEM conv -> gain = 16
-        assert len(topology["links"]) == 16
+        # 4 speaker channels conv -> delay -> gain -> limiter -> clamp (4
+        # links each, F-348 C5) + 4 HP/IEM conv -> gain = 20
+        assert len(topology["links"]) == 20
 
     def test_link_pairing(self, topology):
         pairs = {(l["output_node"], l["input_node"]) for l in topology["links"]}
         lim = {"left_hp": "limiter_mains", "right_hp": "limiter_mains",
                "sub1_lp": "limiter_sub1", "sub2_lp": "limiter_sub2"}
         for ch, l in lim.items():
-            assert (f"conv_{ch}", f"gain_{ch}") in pairs
+            assert (f"conv_{ch}", f"delay_{ch}") in pairs
+            assert (f"delay_{ch}", f"gain_{ch}") in pairs
+            assert (f"conv_{ch}", f"gain_{ch}") not in pairs
             assert (f"gain_{ch}", l) in pairs
             assert (l, f"clamp_{ch}") in pairs
         for ch in lim:   # the limiter is the last level-changing stage: nothing bypasses it

@@ -100,6 +100,7 @@ WS_GATE_OVERRIDE = """
                     data.gate.gate_open = o.state === "open";
                     data.gate.mute_unverified = o.latched;
                     data.gate.mute_in_progress = o.inProgress;
+                    data.gate.close_reason = window.__closeReason || null;
                 }
                 return fn.call(this, new MessageEvent("message",
                     { data: JSON.stringify(data) }));
@@ -401,6 +402,9 @@ ACTIVATE_MUTE_FAILED = (
 OPEN_REFUSED_IN_PROGRESS = (  # W8a
     "Open Gate refused: a mute is still running. Wait until it finishes, "
     "then try again.")
+OPEN_REFUSED_GATE_STATE_UNKNOWN = (  # F-320 E, UX r1 74edd8a7
+    "Not opened: the system is still checking that every output is at 0 "
+    "(normally a few seconds after a start). Try again in a moment.")
 OPEN_REFUSED_UNVERIFIED = (  # W8b
     "Open Gate refused: the last mute could not be confirmed, so outputs may "
     "still be live. Press MUTE until it succeeds, then open the gate. If MUTE "
@@ -597,6 +601,18 @@ class TestMuteInFlightBanner:
         expect(_banner(pg)).to_have_text(
             BANNER_CLOSED if ok else BANNER_MUTE_FAILED, timeout=UI_TIMEOUT_MS)
 
+    def test_config_indicator_reads_muting(self, open_page):
+        """QE N-1 (#93): the Config indicator shows MUTING in red during the
+        sweep, as the banner does; when the sweep ends it follows the server."""
+        pg = open_page("unknown", latched=True, in_progress=True)
+        pg.locator('.nav-tab[data-view="config"]').click()
+        ind = pg.locator("#gate-indicator")
+        expect(ind).to_have_text("MUTING", timeout=UI_TIMEOUT_MS)
+        expect(ind).to_have_class(re.compile(r"\bc-danger\b"))
+        _set_gate(pg, "closed", False, False)
+        expect(ind).to_have_text("CLOSED", timeout=UI_TIMEOUT_MS)
+        expect(ind).not_to_have_class(re.compile(r"\bc-danger\b"))
+
     def test_client_timeout_during_sweep_then_ok(self, open_page):
         """The client's MUTE fails (e.g. its 10 s timeout) while the server
         still sweeps: W7 shows, and the sweep's ok outcome then wins."""
@@ -617,12 +633,49 @@ def _config_with_gate_closed(pg):
     expect(pg.locator("#gate-open-btn")).to_be_enabled(timeout=UI_TIMEOUT_MS)
 
 
+class TestOwnActionHold:
+    """QE N-2 (#93): the 1.5 s own-action hold in venue.js must not hide a
+    server-side change for good. /ws/system resends its snapshot even
+    without a change (real mode: ws_system.py _HEARTBEAT_S = 1.0 with a
+    0.25 s change check, _CHANGE_CHECK_S; mock mode: every 1.0 s), so the
+    first frame after the hold corrects the indicator."""
+
+    def test_server_close_during_hold_shows_closed(self, open_page):
+        pg = open_page("closed")
+        _config_with_gate_closed(pg)
+        _route_json(pg, "**/api/v1/venue/gate/open", 200,
+                    {"ok": True, "gate_open": True})
+        ind = pg.locator("#gate-indicator")
+        # The server keeps reporting closed (a close right after this tab's
+        # Open): OPEN during the hold, then CLOSED within hold + 2 s.
+        pg.locator("#gate-open-btn").click()
+        expect(ind).to_have_text("OPEN", timeout=UI_TIMEOUT_MS)
+        expect(ind).to_have_text("CLOSED", timeout=1_500 + 2_000)
+
+
+class TestCloseReason:
+    """F-320 E c2 (AE): GM's close reason shows in the gate state line."""
+
+    def test_close_reason_in_the_state_line(self, open_page):
+        pg = open_page("closed")
+        _config_with_gate_closed(pg)
+        expect(pg.locator("#gate-status")).not_to_contain_text("Gate closed:")
+        pg.evaluate("r => { window.__closeReason = r; }",
+                    "a gain was above 0 while muted; set back to 0 (Left)")
+        status = pg.locator("#gate-status")
+        expect(status).to_have_text(
+            "Gate closed: a gain was above 0 while muted; set back to 0 (Left)",
+            timeout=UI_TIMEOUT_MS)
+        expect(status).to_have_class(re.compile(r"\bc-warning\b"))
+
+
 class TestOpenGateRefused:
     """W8a/W8b: 409 by exact code, c-danger, button stays usable."""
 
     @pytest.mark.parametrize("code,text", [
         ("mute_in_progress", OPEN_REFUSED_IN_PROGRESS),
         ("mute_unverified", OPEN_REFUSED_UNVERIFIED),
+        ("gate_state_unknown", OPEN_REFUSED_GATE_STATE_UNKNOWN),
     ])
     def test_refusal_text(self, open_page, code, text):
         pg = open_page("unknown", latched=True)

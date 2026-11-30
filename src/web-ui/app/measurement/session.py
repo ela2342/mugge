@@ -55,7 +55,9 @@ _DEFAULT_PROFILE_NAME = "2way-80hz-sealed"
 # F-348 (PO c06db0a8 item 2): a session run is measure only. It stops after
 # filter generation into the output dir; deploy and verify are skipped with
 # this message. There is no opt-in; re-enabling is US-174d's deploy gate.
-_MEASURE_ONLY_MSG = "Measure only: install disabled until F-348 fix and US-174d"
+# TW (#99): F-348 is fixed; the install waits for US-174d only.
+_MEASURE_ONLY_MSG = ("Measure only for now: installing filters from a measurement "
+                     "comes with a later update (US-174d).")
 
 # F-348/B1 (Architect a49947b8): the client output_dir is ignored for all
 # writes. Each session writes into a fresh run dir under a service-owned
@@ -1267,9 +1269,10 @@ class MeasurementSession:
             identities_dir=identities_dir,
             validate=False,
         )
-        pw_conf_path = os.path.join(output_dir, "30-filter-chain-convolver.conf")
+        from ..filter_routes import REFERENCE_CONF_HEADER, REFERENCE_CONF_NAME
+        pw_conf_path = os.path.join(output_dir, REFERENCE_CONF_NAME)
         with open(pw_conf_path, "w") as f:
-            f.write(pw_conf)
+            f.write(REFERENCE_CONF_HEADER + pw_conf)
 
         crossover_raw = profile.get("crossover", {}).get("frequency_hz")
 
@@ -1363,7 +1366,7 @@ class MeasurementSession:
     def _deploy_sync(self, fg_result: dict) -> dict:
         """Run deployment synchronously (called in thread pool)."""
         _ensure_rc_path()
-        from room_correction.deploy import deploy_filters, deploy_pw_config
+        from room_correction.deploy import deploy_filters
 
         self._check_abort("CP-6a")
 
@@ -1390,14 +1393,8 @@ class MeasurementSession:
             "message": f"Deployed {len(deployed_wavs)} WAV files, installing PW config",
         })
 
-        # Deploy PW filter-chain .conf
-        pw_conf_content = fg_result.get("pw_conf_content", "")
+        # F-348: no PipeWire conf is written (deploy_pw_config is gone).
         pw_conf_path = ""
-        if pw_conf_content:
-            pw_conf_path = deploy_pw_config(
-                conf_content=pw_conf_content,
-                dry_run=dry_run,
-            )
 
         # Reload PipeWire convolver so it picks up the new coefficients.
         # Destroy the convolver node; PipeWire re-reads .conf.d/ and recreates

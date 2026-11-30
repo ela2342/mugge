@@ -39,10 +39,10 @@ def _probe_server(url: str) -> bool:
 
 
 @pytest.fixture(scope="module")
-def local_demo_url():
+def local_demo_url(require_stack):
     url = os.environ.get("LOCAL_DEMO_URL", "http://localhost:8080")
     if not _probe_server(url):
-        pytest.skip(
+        require_stack(
             f"Local-demo server not reachable at {url}. "
             f"Start it with: nix run .#local-demo")
     return url
@@ -124,17 +124,21 @@ class TestGateStartsClosed:
             "(gate starts closed)")
 
     def test_gate_api_confirms_closed(self, demo_page, local_demo_url):
-        """API confirms gate is closed."""
-        try:
-            resp = urllib.request.urlopen(
-                f"{local_demo_url}/api/v1/venue/gate/status", timeout=5)
-            data = json.loads(resp.read())
-            gate_open = data.get("gate_open", True)
-            assert not gate_open, (
-                f"D-063 safety violation: API reports gate_open={gate_open}")
-        except Exception:
-            # If the endpoint doesn't exist, skip gracefully
-            pytest.skip("Gate status API not available")
+        """The API confirms the gate is closed (D-063).
+
+        F-613 #1 (QE 226f018a): the real endpoints, no try/except around the
+        assert; a missing endpoint or an HTTP error FAILS (urlopen raises),
+        it never skips. /api/v1/audio/mute-status reads the gate fresh
+        (gain_guard); /api/v1/venue/current is GM's get_gate.
+        """
+        mute = json.loads(urllib.request.urlopen(
+            f"{local_demo_url}/api/v1/audio/mute-status", timeout=5).read())
+        assert mute.get("gate") == "closed" and mute.get("is_muted") is True, (
+            f"D-063 safety violation: mute-status reports {mute}")
+        current = json.loads(urllib.request.urlopen(
+            f"{local_demo_url}/api/v1/venue/current", timeout=5).read())
+        assert current.get("gate_open") is False, (
+            f"D-063 safety violation: venue/current reports {current}")
 
     def test_open_gate_button_exists_and_visible(self, demo_page):
         """OPEN GATE button exists and is visible on Config tab."""

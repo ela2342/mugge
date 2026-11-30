@@ -107,8 +107,9 @@
   # 1.x, and the daemon is the one that matters.
   # PipeWire: source (audio-pins.nix) + recipe/patches from nixos-26.11
   # (pwUnstablePkg, flake.nix mkPipewire; the name is historical), build deps
-  # from the base nixpkgs, plus the US-112 convolver-reload patch. Bluetooth
-  # and libcamera off.
+  # from the base nixpkgs, plus the US-112 convolver-reload patch and the
+  # F-626 NaN -> 0 patch (both in pipewire-system.nix). Bluetooth and
+  # libcamera off.
   services.pipewire.package = import ../pkgs/pipewire-system.nix {
     inherit lib;
     base = pkgs.pipewire;

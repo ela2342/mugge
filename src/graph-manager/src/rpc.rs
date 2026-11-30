@@ -89,9 +89,20 @@ pub struct StateResponse {
     pub devices: HashMap<String, String>,
     /// US-123 AC #7: boot state fields.
     pub gate_open: bool,
+    /// F-320 E: "open", "closed" or "unknown" ("unknown" until GM has read
+    /// all 8 gains back at 0 since its start, or after a closed-gate gain
+    /// was found).
+    pub gate_state: String,
+    /// F-320 E c2 (AE): why GM last closed the gate on its own, e.g. "a
+    /// gain was above 0 while muted; set back to 0 (Left)"; cleared when
+    /// the gate opens. null when there is none.
+    pub close_reason: Option<String>,
     pub venue_loaded: bool,
     pub persisted_venue: Option<String>,
     pub quantum: u32,
+    /// UX r2 b8717e63 limiter indicators: the record facts and the last
+    /// guard check (limiter_guard::status_json); null without a PW thread.
+    pub limiter: serde_json::Value,
 }
 
 /// Device query response.
@@ -146,9 +157,20 @@ pub struct StateSnapshot {
     pub devices: HashMap<String, String>,
     /// US-123 AC #7: boot state fields.
     pub gate_open: bool,
+    /// F-320 E: "open", "closed" or "unknown" ("unknown" until GM has read
+    /// all 8 gains back at 0 since its start, or after a closed-gate gain
+    /// was found).
+    pub gate_state: String,
+    /// F-320 E c2 (AE): why GM last closed the gate on its own, e.g. "a
+    /// gain was above 0 while muted; set back to 0 (Left)"; cleared when
+    /// the gate opens. null when there is none.
+    pub close_reason: Option<String>,
     pub venue_loaded: bool,
     pub persisted_venue: Option<String>,
     pub quantum: u32,
+    /// UX r2 b8717e63 limiter indicators: the record facts and the last
+    /// guard check (limiter_guard::status_json); null without a PW thread.
+    pub limiter: serde_json::Value,
 }
 
 impl StateSnapshot {
@@ -165,9 +187,12 @@ impl StateSnapshot {
             links: Vec::new(),
             devices,
             gate_open: false,
+            gate_state: "unknown".to_string(),
+            close_reason: None,
             venue_loaded: false,
             persisted_venue: None,
             quantum: 0,
+            limiter: serde_json::Value::Null,
         }
     }
 }
@@ -323,6 +348,8 @@ impl GraphInfoSnapshot {
 #[derive(Debug, Clone, Serialize)]
 pub struct GateStatus {
     pub gate_open: bool,
+    /// F-320 E: "open", "closed" or "unknown" (see StateSnapshot).
+    pub gate_state: String,
     pub has_pending_gains: bool,
     pub venue: Option<String>,
 }
@@ -662,9 +689,12 @@ fn handle_get_state(
             links: snap.links,
             devices: snap.devices,
             gate_open: snap.gate_open,
+            gate_state: snap.gate_state,
+            close_reason: snap.close_reason,
             venue_loaded: snap.venue_loaded,
             persisted_venue: snap.persisted_venue,
             quantum: snap.quantum,
+            limiter: snap.limiter,
         };
         return HandleResult::ResponseJson(
             serde_json::to_string(&resp).unwrap_or_default(),
@@ -682,9 +712,12 @@ fn handle_get_state(
                 links: snap.links,
                 devices: snap.devices,
                 gate_open: snap.gate_open,
+                gate_state: snap.gate_state,
+                close_reason: snap.close_reason,
                 venue_loaded: snap.venue_loaded,
                 persisted_venue: snap.persisted_venue,
                 quantum: snap.quantum,
+                limiter: snap.limiter,
             };
             HandleResult::ResponseJson(
                 serde_json::to_string(&resp).unwrap_or_default(),
@@ -705,9 +738,12 @@ fn handle_get_state(
                 links: snap.links,
                 devices: snap.devices,
                 gate_open: snap.gate_open,
+                gate_state: snap.gate_state,
+                close_reason: snap.close_reason,
                 venue_loaded: snap.venue_loaded,
                 persisted_venue: snap.persisted_venue,
                 quantum: snap.quantum,
+                limiter: snap.limiter,
             };
             HandleResult::ResponseJson(
                 serde_json::to_string(&resp).unwrap_or_default(),
@@ -1182,6 +1218,7 @@ fn handle_get_gate(cmd_tx: &mpsc::Sender<RpcCommand>) -> HandleResult {
                 "cmd": "get_gate",
                 "ok": true,
                 "gate_open": false,
+                "gate_state": "unknown",
                 "has_pending_gains": false,
                 "venue": null,
             }))
@@ -1196,6 +1233,7 @@ fn handle_get_gate(cmd_tx: &mpsc::Sender<RpcCommand>) -> HandleResult {
                 "cmd": "get_gate",
                 "ok": true,
                 "gate_open": status.gate_open,
+                "gate_state": status.gate_state,
                 "has_pending_gains": status.has_pending_gains,
                 "venue": status.venue,
             }))
@@ -1207,6 +1245,7 @@ fn handle_get_gate(cmd_tx: &mpsc::Sender<RpcCommand>) -> HandleResult {
                 "cmd": "get_gate",
                 "ok": true,
                 "gate_open": false,
+                "gate_state": "unknown",
                 "has_pending_gains": false,
                 "venue": null,
             }))
@@ -1429,6 +1468,7 @@ pub fn handle_pw_command(cmd: RpcCommand, current_mode: &Mutex<String>, venues_d
         RpcCommand::GetGate { reply } => {
             let _ = reply.send(GateStatus {
                 gate_open: false,
+                gate_state: "closed".to_string(),
                 has_pending_gains: false,
                 venue: None,
             });
@@ -1483,6 +1523,48 @@ pub fn start_rpc_thread(
     })
 }
 
+/// F-320 E: right after a GM crash, the old process's sockets on the fixed
+/// RPC port may still be closing; retry the bind for a while instead of
+/// running without RPC.
+const BIND_RETRY_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+const BIND_RETRY_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
+fn bind_with_retry(addr: &str, retry_for: std::time::Duration, every: std::time::Duration)
+    -> std::io::Result<TcpListener>
+{
+    let deadline = std::time::Instant::now() + retry_for;
+    loop {
+        match TcpListener::bind(addr) {
+            Ok(l) => return Ok(l),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse
+                && std::time::Instant::now() < deadline => {
+                log::warn!("RPC bind {}: {}; retrying", addr, e);
+                std::thread::sleep(every);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// GM's exit code when the RPC port cannot be bound (after the retry).
+pub const RPC_BIND_EXIT_CODE: i32 = 75; // EX_TEMPFAIL: systemd restarts it
+
+/// Bind with retry; on failure log, call `exit(RPC_BIND_EXIT_CODE)` and
+/// return None (`exit` is injectable for the tests; GM passes
+/// `std::process::exit`, which does not return).
+fn bind_or_exit(addr: &str, retry_for: std::time::Duration, every: std::time::Duration,
+                exit: impl FnOnce(i32)) -> Option<TcpListener> {
+    match bind_with_retry(addr, retry_for, every) {
+        Ok(l) => Some(l),
+        Err(e) => {
+            error!("RPC server failed to bind {}: {}; exiting {} so it is restarted",
+                   addr, e, RPC_BIND_EXIT_CODE);
+            exit(RPC_BIND_EXIT_CODE);
+            None
+        }
+    }
+}
+
 fn run_rpc_server(
     addr: &str,
     initial_mode: &str,
@@ -1491,12 +1573,12 @@ fn run_rpc_server(
     shutdown: Arc<AtomicBool>,
     port_file: Option<&str>,
 ) {
-    let listener = match TcpListener::bind(addr) {
-        Ok(l) => l,
-        Err(e) => {
-            error!("RPC server failed to bind {}: {}", addr, e);
-            return;
-        }
+    // Team-lead (F-320 E): a GM without its RPC port looks alive but the
+    // web UI and MUTE cannot reach it (fail-open). After the retry, EXIT
+    // non-zero so systemd restarts it (Restart=on-failure).
+    let listener = match bind_or_exit(addr, BIND_RETRY_FOR, BIND_RETRY_EVERY, |code| std::process::exit(code)) {
+        Some(l) => l,
+        None => return,
     };
 
     let actual_addr = listener.local_addr().expect("failed to get local_addr");
@@ -2631,15 +2713,56 @@ mod tests {
     }
 
     #[test]
+    fn bind_retries_while_the_port_is_taken() {
+        let held = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = held.local_addr().unwrap().to_string();
+        let a2 = addr.clone();
+        let t = std::thread::spawn(move || {
+            bind_with_retry(&a2, std::time::Duration::from_secs(5),
+                            std::time::Duration::from_millis(20))
+        });
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        drop(held);
+        let l = t.join().unwrap().expect("bind after the port was freed");
+        assert_eq!(l.local_addr().unwrap().to_string(), addr);
+        // Still taken at the deadline: the error, not a hang.
+        let held = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = held.local_addr().unwrap().to_string();
+        let e = bind_with_retry(&addr, std::time::Duration::from_millis(100),
+                                std::time::Duration::from_millis(20)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AddrInUse);
+    }
+
+    #[test]
+    fn bind_failure_exits_non_zero() {
+        let held = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = held.local_addr().unwrap().to_string();
+        let mut code = None;
+        let l = bind_or_exit(&addr, std::time::Duration::from_millis(60),
+                             std::time::Duration::from_millis(20), |c| code = Some(c));
+        assert!(l.is_none());
+        assert_eq!(code, Some(RPC_BIND_EXIT_CODE));
+        assert_ne!(RPC_BIND_EXIT_CODE, 0);
+        // A free port: no exit.
+        drop(held);
+        let mut called = false;
+        assert!(bind_or_exit(&addr, std::time::Duration::from_millis(60),
+                             std::time::Duration::from_millis(20), |_| called = true).is_some());
+        assert!(!called);
+    }
+
+    #[test]
     fn gate_status_serializes() {
         let status = GateStatus {
             gate_open: true,
+            gate_state: "open".to_string(),
             has_pending_gains: true,
             venue: Some("test-venue".to_string()),
         };
         let json = serde_json::to_string(&status).unwrap();
         let v: Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["gate_open"], true);
+        assert_eq!(v["gate_state"], "open");
         assert_eq!(v["has_pending_gains"], true);
         assert_eq!(v["venue"], "test-venue");
     }

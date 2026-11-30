@@ -454,11 +454,28 @@
             builtLimiters.push({ node: ln, name: lname });
         }
 
+        // F-348 C5: the speaker delays (conv -> delay_X -> gain) are not
+        // drawn; a conv -> delay -> gain path shows as one conv -> gain hop,
+        // as before (the delay value is GM's, written at Open Gate).
+        var viaDelay = {};
+        for (var di = 0; di < internal.links.length; di++) {
+            var dl = internal.links[di];
+            if (dl.output_node.indexOf("delay_") === 0) viaDelay[dl.output_node] = dl;
+        }
+        var links = [];
+        for (var dj = 0; dj < internal.links.length; dj++) {
+            var l0 = internal.links[dj];
+            if (l0.output_node.indexOf("delay_") === 0) continue;
+            var next = l0.input_node.indexOf("delay_") === 0 ? viaDelay[l0.input_node] : null;
+            links.push(next ? { output_node: l0.output_node, output_port: l0.output_port,
+                                input_node: next.input_node, input_port: next.input_port } : l0);
+        }
+
         // Internal links: every hop drawn.
         var allBuilt = builtGains.concat(builtClamps, builtLimiters);
         var intLinks = [];
-        for (var li = 0; li < internal.links.length; li++) {
-            var lnk = internal.links[li];
+        for (var li = 0; li < links.length; li++) {
+            var lnk = links[li];
             var srcBuilt = findBuiltNode(builtConvs, allBuilt, lnk.output_node);
             var dstBuilt = findBuiltNode(builtConvs, allBuilt, lnk.input_node);
             if (srcBuilt && dstBuilt) {
