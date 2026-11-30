@@ -37,6 +37,8 @@ from fixtures.backend import (  # noqa: F401
     nonzero_gains,
     read_back_gains,
     SETTLE_S,
+    SILENT_AFTER_OPEN_HW_OUT_CHANNELS,
+    SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS,
     STIMULUS_HW_OUT_CHANNELS,
     in_window,
     max_peak,
@@ -62,7 +64,8 @@ def _tone_on_hw_out(port: int, expected: float) -> list[float]:
     """Assert the tone on hw-out with the gate open; return the mains peaks.
 
     Mains: within HW_OUT_TONE_WINDOW_DB of expected (AE Q1 V2). Subs: presence
-    only (AE Q1 V3), since the L+R sum level is not pinned.
+    only (AE Q1 V3), since the L+R sum level is not pinned. Sub 2 has no
+    speaker in local-demo's boot profile, so it must stay silent (D-124).
     """
     time.sleep(SETTLE_S)
     mains = wait_for_peaks(port, tone_channels(),
@@ -73,6 +76,12 @@ def _tone_on_hw_out(port: int, expected: float) -> list[float]:
     subs = [ch for ch in STIMULUS_HW_OUT_CHANNELS if ch not in tone_channels()]
     every = max_peak(read_live_levels(port, count=3), STIMULUS_HW_OUT_CHANNELS)
     for ch, peak in zip(STIMULUS_HW_OUT_CHANNELS, every):
+        if ch in SILENT_AFTER_OPEN_HW_OUT_CHANNELS:
+            assert peak <= LEVEL_FLOOR_DB, (
+                f"hw-out ch {ch + 1} (no speaker, D-124) peak {peak} dBFS: must stay "
+                f"silent with the gate open")
+            continue
+        assert ch in SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS
         assert peak >= SIGNAL_MIN_DB and peak >= LEVEL_FLOOR_DB + ABOVE_FLOOR_DB, (
             f"hw-out ch {ch + 1} {'sub ' if ch in subs else ''}peak {peak} dBFS: "
             f"no signal with the gate open")

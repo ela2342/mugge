@@ -5482,3 +5482,51 @@ body.gate-banner-visible .view {
 #view-system.sys-stale [id$="-fill"] {
     background-color: var(--text-dim) !important;
 }
+
+/* D-123 (UX r4 §2): one full-width amber box per no-data speaker, bold and
+   larger than body text; a user-set speaker gets the smaller amber line. */
+.spk-nodata-boxes {
+    grid-column: 1 / -1;
+}
+.spk-nodata-boxes:empty {
+    display: none;
+}
+.lim-notice-banner {
+    border: 2px solid var(--warning);
+    border-left-width: 6px;
+    background: rgba(226, 192, 57, 0.15);
+    color: var(--warning);
+    font-weight: 700;
+    font-size: 1.15em;
+    padding: 10px 12px;
+    margin: 6px 0 10px;
+    border-radius: 3px;
+}
+.lim-notice-line {
+    color: var(--warning);
+    font-weight: 600;
+    margin: 4px 0 8px;
+}
+.lim-box-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 0.87em;
+    font-weight: 600;
+}
+.lim-box-field input {
+    width: 7em;
+}
+.lim-box-note,
+.lim-box-alt,
+.lim-box-result {
+    font-size: 0.8em;
+    font-weight: 500;
+    margin-top: 4px;
+}
+.lim-box-alt {
+    color: var(--text-dim);
+}
+

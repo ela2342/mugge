@@ -362,8 +362,11 @@ def records_for(files: dict[str, str], profile_name: str, profile: dict, identit
     never trusts it."""
     from limiter_ceilings import profile_record
     identity_review_hook(profile, identities)
-    rec = profile_record(profile_name, profile, identities, pathlib.Path(hw_dir),
-                         {n: files[n] for n, *_ in SLOTS})
+    try:
+        rec = profile_record(profile_name, profile, identities, pathlib.Path(hw_dir),
+                             {n: files[n] for n, *_ in SLOTS})
+    except ValueError as exc:   # incl. CeilingError, a bad D-123 override
+        raise StoreError(f"the limiter ceilings can't be computed: {exc}") from exc
     if handed_limiter is not None and handed_limiter != rec:
         raise StoreError("the limiter record does not match its recomputation for "
                          "these filters and this profile; not published")

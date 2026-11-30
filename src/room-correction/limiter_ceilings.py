@@ -26,6 +26,12 @@ expectations and GM's gate guard all use its output (r2 section 4).
   speaker has no power data, or that has no speaker, is SILENT (its backstop
   clamp at 0, its limiter at the LSP minimum th), with a warning, until the
   owner enters power data or sets the slot's limiter (D-123).
+- D-123 (owner): a profile speaker entry may set the slot's limiter itself,
+  ``limiter_ceiling_override_dbfs``. The owner's value wins over a value
+  computed from power data (team-lead), always capped at the slot's amp-chain
+  cap (amp_clip_cap), with limit "user-set"; the record notes the value, the
+  data-derived dBFS (if any) and whether it was capped. A set value unmutes a
+  silent slot.
 """
 
 from __future__ import annotations
@@ -56,6 +62,22 @@ def role_k_isp_db(kind: str) -> float:
 K_CAL_DB = 1.0
 F_MAX_FLOOR_DB = -60.0
 Z_MIN_FACTOR = 0.8
+OVERRIDE_KEY = "limiter_ceiling_override_dbfs"
+LIMIT_USER_SET = "user-set"
+
+
+def override_dbfs(spk: dict) -> float | None:
+    """The speaker entry's D-123 user-set limiter (dBFS), or None.
+
+    Raises ValueError for a value that is set but not a finite number <= 0
+    (the publish validator then refuses the profile)."""
+    v = (spk or {}).get(OVERRIDE_KEY)
+    if v is None or v == "":
+        return None
+    x = float(v)
+    if not math.isfinite(x) or x > 0:
+        raise ValueError(f"{OVERRIDE_KEY} must be a number <= 0 dBFS, got {v!r}")
+    return x
 
 
 class CeilingError(ValueError):
@@ -125,6 +147,10 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
         if ch in by_ch:
             key, spk = by_ch[ch]
             entry["speaker"] = key
+            entry["identity"] = spk.get("identity")
+            ov = override_dbfs(spk)
+            if ov is not None:
+                entry["override_dbfs"] = ov
             ident = identities.get(spk.get("identity")) or {}
             try:
                 p = float(ident["max_power_watts"])
@@ -139,6 +165,17 @@ def compute_ceilings(profile: dict, identities: dict, amp: dict, dac: dict,
                 entry["limit"] = "heat" if heat <= clip else "amp"
                 entry["mult"] = min(heat, clip) / full_scale_v
         out[name] = entry
+
+    # D-123: the owner's value wins over the data, capped at the amp limit.
+    for name, _, kind, _ in SLOTS:
+        e = out[name]
+        if "override_dbfs" not in e:
+            continue
+        own_clip = v_amp / _lin(role_k_isp_db(kind)) / full_scale_v
+        req = _lin(e["override_dbfs"])
+        e["data_dbfs"] = round(_db(e["mult"]), 2) if "mult" in e else None
+        e["override_clamped"] = req > own_clip
+        e["mult"], e["limit"] = min(req, own_clip), LIMIT_USER_SET
 
     # Owner rule (#99): no borrowing; an unknown speaker is SILENT.
     for name, _, kind, _ in SLOTS:
@@ -272,7 +309,8 @@ def record(result: dict, profile_name: str) -> dict:
                       for inst, (plugin, _, _) in INSTANCES.items()},
         "backstop": {f"clamp_{n}": float(_fmt(v)) for n, v in backstop(result).items()},
         "fir_sha256": {n: e["fir_sha256"] for n, e in result["slots"].items()},
-        "slots": {n: {k: e[k] for k in ("node", "speaker", "dbfs", "limit", "k_isp_db", "f_max_hz")}
+        "slots": {n: {**{k: e[k] for k in ("node", "speaker", "dbfs", "limit", "k_isp_db", "f_max_hz")},
+                      **{k: e[k] for k in ("override_dbfs", "override_clamped", "data_dbfs") if k in e}}
                   for n, e in result["slots"].items()},
     }
 

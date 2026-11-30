@@ -424,7 +424,7 @@
     var LIM_UNKNOWN_WORDS = "Limiter state can't be read.";
     var LIM_CLASS = {
         peak: "c-danger", missing: "c-danger", mismatch: "c-danger",
-        failsafe: "c-warning", normal: "c-grey", unknown: "c-grey"
+        off: "c-warning", user_set: "c-warning", normal: "c-grey", unknown: "c-grey"
     };
 
     function limChipText(chip, c) {
@@ -432,7 +432,8 @@
             case "peak": return chip + " PEAK " + c.count;
             case "missing": return chip + " \u2715";
             case "mismatch": return chip + " \u2260";
-            case "failsafe": return chip + " \u2193";  // UX 9d38c226 (b)
+            case "off": return chip + " off";          // D-123 (UX ade8f7c7): no power data, silent
+            case "user_set": return chip + " \u270e";  // D-123 (UX r4): set by the owner
             case "normal": return chip;
             default: return chip + " ?";
         }
