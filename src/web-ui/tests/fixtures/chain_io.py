@@ -109,17 +109,21 @@ class Capture:
 
     def __init__(self, name: str, fmt: str = "f32"):
         self.name, self.fmt = name, fmt
-        # .w64, not .wav: pw-cat picks the container by the first libsndfile
-        # major format whose extension ends the name, and NIST (SPHERE) also
-        # claims "wav" ahead of WAV; it cannot hold 8 x s32/f32, so sndfile
-        # refused to open (CI 46403021798, "Format not recognised").
-        self.path = Path(tempfile.mkdtemp(prefix=f"{name}-")) / "cap.w64"
+        # .aiff: pw-cat 1.6.2 (format_from_filename) forces SF_ENDIAN_CPU on
+        # every container but OGG/FLAC/MPEG/AIFF, and libsndfile refuses that
+        # for WAVEX (any WAV with > 2 channels) and W64: "Format not
+        # recognised" (CI 46403021798 .wav, 46413563347 .w64). AIFF gets
+        # SF_ENDIAN_FILE there and in 1.6.12, and holds 8 x s32 / f32.
+        self.path = Path(tempfile.mkdtemp(prefix=f"{name}-")) / "cap.aiff"
         self.proc = None
         self.err = ""
 
     def __enter__(self):
         self.proc = subprocess.Popen(
-            ["pw-record", "-P", f"node.name={self.name},node.autoconnect=false,node.dont-fallback=true",
+            # --target 0: pw-cat clears PW_STREAM_FLAG_AUTOCONNECT (the props
+            # alone may be overridden by the flag); nothing links it but us.
+            ["pw-record", "--target", "0",
+             "-P", f"node.name={self.name},node.autoconnect=false,node.dont-fallback=true",
              "--format", self.fmt, "--rate", str(RATE), "--channels", str(CH), str(self.path)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         link_all(CONVOLVER_OUT, self.name, self.proc)
@@ -156,7 +160,8 @@ class Source:
 
     def __enter__(self):
         self.proc = subprocess.Popen(
-            ["pw-play", "-P", f"node.name={self.name},node.autoconnect=false,node.dont-fallback=true",
+            ["pw-play", "--target", "0",
+             "-P", f"node.name={self.name},node.autoconnect=false,node.dont-fallback=true",
              str(self.path)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         link_all(self.name, CONVOLVER, self.proc)
