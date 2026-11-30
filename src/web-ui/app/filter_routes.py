@@ -488,7 +488,8 @@ async def list_profiles():
 AMPS_OFF_TEXT = (
     "Amps off? New filters take effect when the audio engine restarts. The "
     "restart resets the USBStreamer, which can thump through the amps. "
-    "Outputs stay muted afterwards; apply the venue levels when you are ready.")
+    "Outputs stay muted afterwards; press MUTED · Apply venue levels… when "
+    "you are ready.")
 RESTART_NEEDED_TEXT = "Filters changed, restart needed."
 
 
