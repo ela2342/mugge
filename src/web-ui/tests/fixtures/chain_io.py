@@ -109,7 +109,11 @@ class Capture:
 
     def __init__(self, name: str, fmt: str = "f32"):
         self.name, self.fmt = name, fmt
-        self.path = Path(tempfile.mkdtemp(prefix=f"{name}-")) / "cap.wav"
+        # .w64, not .wav: pw-cat picks the container by the first libsndfile
+        # major format whose extension ends the name, and NIST (SPHERE) also
+        # claims "wav" ahead of WAV; it cannot hold 8 x s32/f32, so sndfile
+        # refused to open (CI 46403021798, "Format not recognised").
+        self.path = Path(tempfile.mkdtemp(prefix=f"{name}-")) / "cap.w64"
         self.proc = None
         self.err = ""
 
