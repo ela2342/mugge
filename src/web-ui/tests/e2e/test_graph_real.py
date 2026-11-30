@@ -215,6 +215,19 @@ def _renderable_external_links(topo: dict) -> int:
     )
 
 
+def _drawn_internal_nodes(internal: dict) -> list:
+    """The internal nodes graph.js draws: all but the speaker delays (F-348
+    C5: conv -> delay_X -> gain is drawn as one conv -> gain hop)."""
+    return [n for n in internal.get("nodes", []) if n.get("label") != "delay"]
+
+
+def _drawn_internal_links(internal: dict) -> int:
+    """The internal links graph.js draws: a link out of a delay node is
+    folded into the link into it (F-348 C5), so it is not drawn."""
+    return sum(1 for lk in internal.get("links", [])
+               if not str(lk.get("output_node", "")).startswith("delay_"))
+
+
 def _get_svg_node_count(page) -> int:
     return page.evaluate(
         "document.querySelectorAll('#gv-svg .gv-node').length")
@@ -347,8 +360,8 @@ class TestConvolverInternalExpansion:
         if internal is None:
             pytest.fail("Convolver has no internal topology data", pytrace=False)
 
-        # Count expected internal nodes from API
-        api_internal_nodes = internal.get("nodes", [])
+        # Count expected internal nodes from API (the ones graph.js draws)
+        api_internal_nodes = _drawn_internal_nodes(internal)
         api_convolver_count = sum(
             1 for n in api_internal_nodes if n.get("label") == "convolver")
         api_gain_count = sum(
@@ -381,7 +394,7 @@ class TestConvolverInternalExpansion:
         if convolver_node is None or "internal" not in convolver_node:
             pytest.fail("No convolver internal topology", pytrace=False)
 
-        api_internal_links = convolver_node["internal"].get("links", [])
+        api_internal_links = _drawn_internal_links(convolver_node["internal"])
 
         # graph.js only renders links where BOTH endpoints resolve to a
         # rendered node.  Links to nodes classified as "other" or "skip"
@@ -392,12 +405,12 @@ class TestConvolverInternalExpansion:
         svg_total_links = _get_svg_link_count(demo_page)
 
         # SVG total = renderable external + internal links
-        expected_total = renderable_external + len(api_internal_links)
+        expected_total = renderable_external + api_internal_links
         # Allow small tolerance (port resolution may differ slightly)
         assert abs(svg_total_links - expected_total) <= 3, (
             f"SVG links ({svg_total_links}) should be close to "
             f"renderable external ({renderable_external}) + "
-            f"internal ({len(api_internal_links)}) = {expected_total}")
+            f"internal ({api_internal_links}) = {expected_total}")
 
 
 # ---------------------------------------------------------------------------
@@ -429,7 +442,7 @@ class TestLinkCountCorrelation:
         for node in topo.get("nodes", []):
             if node.get("name") == "pi4audio-convolver":
                 internal = node.get("internal", {})
-                api_internal_links = len(internal.get("links", []))
+                api_internal_links = _drawn_internal_links(internal)
                 break
 
         expected_total = renderable_external + api_internal_links
