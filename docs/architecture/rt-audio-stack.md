@@ -414,6 +414,15 @@ either (F-348, #99): it publishes a generation to the coefficient store `/var/li
 plus the generation's `limiter.json` and `delays.json`), which takes effect at the next PipeWire restart, with
 the gate closed. room_correction's `deploy_pw_config` is removed.
 
+**The PipeWire build (on the Pi 5).** The system audio stack (the daemon, WirePlumber, Mixxx and the Rust
+services that link libpipewire) runs one PipeWire build, `nix/pkgs/pipewire-system.nix`: PipeWire 1.6.12 and
+WirePlumber 0.5.19, pinned ahead of nixpkgs in `nix/pkgs/audio-pins.nix` (F-554), with two local patches on top
+of the recipe's: `nix/patches/pipewire-convolver-reload.patch` (US-112) and `nix/patches/pipewire-ftoi-nan.patch`
+(F-626: at the f32 -> integer output conversion a NaN sample becomes 0, silence, instead of negative full scale;
++/-Inf still clamp). It is not a global overlay: the desktop libraries keep the stock cached PipeWire. A
+PipeWire bump must keep both patches; the `pipewire-ftoi-nan` flake check and a board-guard row fail without
+the F-626 patch.
+
 The convolver creates two PipeWire nodes:
 - **pi4audio-convolver** (`Audio/Sink`): Capture node — receives audio from
   Mixxx/Reaper via PipeWire links
