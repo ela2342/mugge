@@ -5281,6 +5281,41 @@ priority!"
     change (mirror on landing); the Pi tests when access returns (A
     then B); Sprint C. The amps-on state (header) applies. Others as
     in v405.
+  - v406 PUSHED (CM): 52f147e42ff102d1321f6d1df5ea4cc13e6b5081. v407
+    bases on it and consumes PM addendum 216
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v407-add216-20261130.txt,
+    sha256
+    6577b2124f5f6644633105da8b5a3780a1a13b49e3a5d5922fed84c21db68518).
+    Built for AUDIO SAFETY: the amps-on rows 6 + 25 mirror and the
+    21-row count.
+  - AMPS-ON ROWS 6 (F-037: 443-only, the r7 text + the AE's r8 risk
+    sentence + the F-609 words) and NEW 25 (F-632: the AE's addendum-1
+    clamp-patch precondition; "Hazard: HIGH while unverified")
+    MIRRORED from the TW's e00b051e (docs/sprint-gaps, on Sprint B);
+    the count is now 21 rows, 1-14 and 19-25. The SecSpec re-checks
+    row 6's network / auth facts; a change = a new TW commit + a
+    re-mirror.
+  - F-626 TEST NEVER RAN (worker-9, from the code):
+    test_f626_nan_silence never ran NaN through the stack (WP F-318
+    no-bypass + GM F-164 removing the sink links -> 0 frames); being
+    REWRITTEN in Sprint A (fix/F-626-nan-harness). The F-626 / F-632
+    "passed by name" conditions stay OPEN until it captures audio. The
+    QE audits the other audio tests for the same EMPTY-CAPTURE pattern
+    (team-lead).
+  - F-633 FILED, then CORRECTED by the AE: first a P2 owner option (a
+    finite DC offset passes the UMII18-22 sub, the D-031 exception
+    with a lowpass FIR, up to its limiter level -14.87 dBFS, about 37
+    V; a 2-5 Hz DC-blocking highpass as the owner's option);
+    CORRECTED: the ADA8200 outputs and PA4504 inputs are very likely
+    AC-COUPLED, so DC from the Pi most likely never reaches the sub:
+    F-633 = P3, a FACT TO VERIFY (datasheet or a multimeter); NOT an
+    owner option for now. The AE on F-632: the NaN -> -clamp IS also
+    DC: AC-coupled a LOUD THUMP on every speaker, DC-coupled a
+    sustained DC; the clamp fix stays TOP PRIORITY either way.
+  - OPEN TRACKING (v407; supersedes v406's line): F-632 (the clamp fix
+    + the rewritten F-626 test); the QE's empty-capture audit; both
+    sprints' CI by name; the SecSpec row-6 re-check; the Pi tests;
+    Sprint C. The amps-on state (header) applies. Others as in v406.
 
 ## Reserved IDs
 
@@ -5598,6 +5633,8 @@ Next free (v405; supersedes the line above; F-630 filed in this
 version): F-631, US-185, D-127, T66.
 Next free (v406; supersedes the line above; F-631 and F-632 filed in
 this version): F-633, US-185, D-127, T66.
+Next free (v407; supersedes the line above; F-633 filed in this
+version): F-634, US-185, D-127, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -8425,6 +8462,52 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      before that session's first real Apply venue levels with the amps
      on. If it fails (the levels apply), press MUTE at once; no
      amps-on on that build."
+  6. F-037 (v407; MIRRORED from the TW's safety.md commit
+     e00b051e34c973beb8d38f28545a47b198e9ec2f on docs/sprint-gaps (on
+     Sprint B); SUPERSEDES every earlier row 6 text in this list;
+     reaches main with Sprint B; the SecSpec re-checks its network /
+     auth facts), verbatim: "Web UI (LAN port 443) has no active
+     authentication. It is reachable from the LAN only through
+     https://mugge.local on port 443 (an nftables redirect to
+     uvicorn's internal 8080, which the LAN cannot reach directly).
+     The passkey login (US-110) is in the code but OFF on the Pi
+     (PI4AUDIO_AUTH_ENABLED is not set), so no route is protected.
+     When it is switched on, every HTTP and WebSocket route needs a
+     login except /static/, /favicon.ico, the login and register pages
+     (registering a passkey needs a one-time invite) and /auth/api/;
+     requests from the Pi itself (localhost) always bypass it, LAN
+     clients do not (the 443 redirect keeps the client's own address).
+     Risk:" up to (not including) "Owner ruling:" with: "Risk: any LAN
+     client, or any web page open in a browser that trusts the Pi's
+     certificate, can use the UI without a login, including selecting
+     a venue, applying the venue levels and changing gains. A gain
+     edit can no longer reach full amp power: each speaker channel
+     passes a per-speaker limiter and a backstop clamp (D-109), which
+     hold the output at that speaker's limit (the 7 W CHN-50P mains at
+     -33.85 dBFS) whatever the gain. What the UI CAN raise is the
+     limit itself: a user-set limiter value (D-123, up to the
+     amp-chain limit, -17.8 dBFS on the mains, 16 dB above the mains'
+     7 W limit) or edited speaker power data, both taking effect after
+     an Activate and the audio engine restart. A speaker without power
+     data stays silent until a value is set. Owner ruling: accepted
+     for home-lab amps-on use, not for gigs (D-070)"
+  25. F-632 (v407; MIRRORED from the TW's safety.md commit
+     e00b051e34c973beb8d38f28545a47b198e9ec2f on docs/sprint-gaps (on
+     Sprint B); SUPERSEDES every earlier row 25 text in this list;
+     reaches main with Sprint B; NEW row), verbatim: "The F-626 patch,
+     including the clamp NaN -> 0 line, is in the default-boot build's
+     PipeWire (asserted by board-guard), AND test_f626_nan_silence
+     PASSED by name on the ARM runner for that build with the gate
+     open, AND its negative control fails on unpatched PipeWire.
+     Hazard: HIGH while unverified. A persistent NaN that turned into
+     -clamp DC would put a constant DC at the speaker limit into the
+     drivers (heating, cone offset), gate open or closed (AE)"
+     COUNT (v407; from e00b051e; SUPERSEDES the earlier counts): "The
+     list has 21 rows: 1-14 and 19-25 (rows 15-18 are reserved for the
+     US-174d PR, not merged yet). On the Pi 5, rows 1-3, 5-14 and
+     19-25 must ALL hold"; the Gate rule: "Pi 5 row (1-3, 5-14,
+     19-25)". The F-632 operating note is a Pi 5 rules bullet, not a
+     row.
   LEAD-IN AND GATE RULE (MIRRORED v316 from safety.md blob 4bec2343;
      SUPERSEDE every earlier lead-in and Gate rule text in this list).
      Lead-in, verbatim: "The list has 17 rows: 1-14 and 19-21 (rows
@@ -20448,6 +20531,17 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-633** P3, A FACT TO VERIFY (the AE; hardware fact; dup check:
+  D-031 / F-632 related, no item for a finite DC offset): are the
+  ADA8200 outputs / the PA4504 inputs AC-COUPLED (datasheet or a
+  multimeter)? If they are DC-coupled, a finite DC offset would pass
+  the UMII18-22 sub (the D-031 exception, no subsonic HPF, a lowpass
+  FIR) up to its limiter level (-14.87 dBFS, about 37 V DC; heating, a
+  held cone offset); then a DC-blocking highpass (e.g. 2-5 Hz) in the
+  sub FIR becomes an owner option. The answer also decides how bad
+  F-632's NaN DC is (AC-coupled: a loud thump; DC-coupled: a sustained
+  DC). Related: D-031, F-632.
 
 - **F-631** P3 (OWNER the AE; the QE checks the test point): in
   local-demo the measurement session ENDS with "Filter verification
