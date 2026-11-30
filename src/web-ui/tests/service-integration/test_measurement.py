@@ -21,7 +21,12 @@ import pytest
 
 # QE empty-capture audit (5a385b5b, items 2 + 3): floors below which a
 # measured IR / a generated filter counts as empty.
-IR_PEAK_FLOOR_DBFS = -60.0
+# QE + AE ruling (qe-F-IR-level-ruling-r1, af8de0d5): no absolute IR level
+# floor (it bakes in the path gain). Only all-zero / numerical noise fails
+# the level check; a real capture must stand out from its own late tail.
+IR_PEAK_FLOOR_DBFS = -120.0
+IR_SNR_MIN_DB = 40.0        # AE: peak >= 40 dB above the tail RMS
+IR_TAIL_FRACTION = 0.25     # AE: the tail = the last 25 % of the IR
 FILTER_PEAK_FLOOR_DB = -40.0
 # D-124: a slot without its own speaker + amp data (local-demo: sub 2) is
 # silent by design; its filter is exempt from the empty-filter floor (still
@@ -327,8 +332,14 @@ class TestLocalDemoPostHocValidation:
         assert total_energy > 0, f"IR {path} is all zeros: no capture"
         peak_dbfs = 20.0 * np.log10(abs(data[peak_idx]))
         assert peak_dbfs > IR_PEAK_FLOOR_DBFS, (
-            f"IR {path} peak {peak_dbfs:.1f} dBFS <= {IR_PEAK_FLOOR_DBFS} dBFS: "
-            f"no real capture")
+            f"IR {path} peak {peak_dbfs:.1f} dBFS: numerical noise only")
+        tail = data[int(len(data) * (1.0 - IR_TAIL_FRACTION)):]
+        tail_rms = float(np.sqrt(np.mean(tail ** 2)))
+        snr_db = peak_dbfs - 20.0 * np.log10(max(tail_rms, 1e-30))
+        assert snr_db >= IR_SNR_MIN_DB, (
+            f"IR {path}: peak {peak_dbfs:.1f} dBFS at {peak_idx / sr * 1000:.1f} ms "
+            f"is only {snr_db:.1f} dB above the RMS of its last "
+            f"{IR_TAIL_FRACTION:.0%} (need >= {IR_SNR_MIN_DB} dB): no real capture")
 
         energy_ratio = peak_energy / total_energy
         assert energy_ratio < 0.95, (

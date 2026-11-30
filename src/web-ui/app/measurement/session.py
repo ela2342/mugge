@@ -944,6 +944,29 @@ class MeasurementSession:
                     n_taps=len(ir), sr=self._config.sample_rate)
                 log.info("Deconvolved IR for %s: %d samples, saved %s",
                          key, len(ir), ir_path)
+                # IR level diagnosis (QE qe-F-IR-level-ruling-r1): where the
+                # IR peak is, and where the sweep starts in the recording.
+                # A peak near the end of the IR window means the sweep onset
+                # sits about that late in the trimmed recording.
+                try:
+                    _ir = np.asarray(ir, dtype=np.float64)
+                    _rec = np.asarray(recording, dtype=np.float64)
+                    _sr = self._config.sample_rate
+                    _pk = int(np.argmax(np.abs(_ir))) if len(_ir) else 0
+                    _ir_pk = float(np.max(np.abs(_ir))) if len(_ir) else 0.0
+                    _thr = 0.1 * float(np.max(np.abs(_rec))) if len(_rec) else 0.0
+                    _on = int(np.argmax(np.abs(_rec) >= _thr)) if _thr > 0 else -1
+                    log.info(
+                        "IR diag %s: IR peak %.1f dBFS at %.1f ms of %.1f ms; "
+                        "recording %d samples, peak %.1f dBFS, onset (10%% of "
+                        "peak) at %.1f ms; reference sweep peak %.1f dBFS",
+                        key, 20 * np.log10(max(_ir_pk, 1e-30)), _pk / _sr * 1000,
+                        len(_ir) / _sr * 1000, len(_rec),
+                        20 * np.log10(max(float(np.max(np.abs(_rec))) if len(_rec) else 0.0, 1e-30)),
+                        _on / _sr * 1000,
+                        20 * np.log10(max(float(np.max(np.abs(sweep))), 1e-30)))
+                except Exception as exc:  # diagnostics never break a session
+                    log.warning("IR diag %s failed: %s", key, exc)
 
                 peak_dbfs = float(
                     20 * np.log10(max(np.max(np.abs(recording)), 1e-10)))
