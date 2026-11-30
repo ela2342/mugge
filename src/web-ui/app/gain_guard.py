@@ -125,6 +125,27 @@ _mute_unverified = False
 _sweep_task: Optional[asyncio.Task] = None
 
 
+# F-580: called (awaited) at the end of a sweep that ended ok, while the
+# sweep still counts as in progress: the collector re-reads GM's state, so
+# the first frame after the mute carries a reading taken after the close.
+_verified_mute_hooks: list[Callable[[], Awaitable[object]]] = []
+VERIFIED_MUTE_HOOK_TIMEOUT_S = 2.0
+
+
+def register_verified_mute_hook(fn: Callable[[], Awaitable[object]]) -> None:
+    if fn not in _verified_mute_hooks:
+        _verified_mute_hooks.append(fn)
+
+
+async def _run_verified_mute_hooks() -> None:
+    for fn in list(_verified_mute_hooks):
+        try:
+            await asyncio.wait_for(fn(), VERIFIED_MUTE_HOOK_TIMEOUT_S)
+        except Exception as exc:  # noqa: BLE001 — the mute result stands
+            log.warning("After-mute state refresh failed (%s: %s)",
+                        type(exc).__name__, exc)
+
+
 def mute_unverified() -> bool:
     return _mute_unverified
 
@@ -233,6 +254,8 @@ async def _sweep() -> MuteResult:
         log.exception("Mute sweep raised; latch stays set")
         return MuteResult(False, MUTE_UNVERIFIED,
                           detail=f"sweep: {type(exc).__name__}: {exc}")
+    if result.ok:
+        await _run_verified_mute_hooks()
     _mute_unverified = not result.ok
     if result.ok:
         log.info("Muted: gate closed, %d gains at 0", len(result.zeroed))

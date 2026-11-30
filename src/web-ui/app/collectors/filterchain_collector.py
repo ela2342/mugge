@@ -63,6 +63,12 @@ class FilterChainCollector:
         # time.monotonic() of the last successful get_state (F-439: gate
         # freshness; _state survives a disconnect).
         self._state_time: float | None = None
+        # F-580: time.monotonic() at which the stored get_state was SENT. An
+        # answer to an older request never replaces a newer reading.
+        self._state_sent: float | None = None
+        # F-580: one RPC at a time on the shared stream (the poll loop and
+        # refresh_state); created lazily inside the running loop.
+        self._rpc_lock: asyncio.Lock | None = None
         self._watchdog: dict | None = None
         self._gain_integrity: dict | None = None
 
@@ -345,7 +351,43 @@ class FilterChainCollector:
         await self._wait_backoff()
         return False
 
+    def _lock(self) -> asyncio.Lock:
+        if self._rpc_lock is None:
+            self._rpc_lock = asyncio.Lock()
+        return self._rpc_lock
+
     async def _send_command(self, cmd: dict) -> dict | None:
+        """One RPC under the stream lock (F-580: refresh_state and the poll
+        loop share this connection)."""
+        async with self._lock():
+            return await self._send_command_unlocked(cmd)
+
+    async def _get_state_stamped(self) -> tuple[float, dict | None]:
+        """get_state, with the monotonic time it was sent (under the lock)."""
+        async with self._lock():
+            sent = time.monotonic()
+            return sent, await self._send_command_unlocked({"cmd": "get_state"})
+
+    def _store_state(self, sent: float, resp: dict | None) -> bool:
+        """Keep ``resp`` unless a reading requested later is already stored."""
+        if not (resp and resp.get("ok")):
+            return False
+        if self._state_sent is not None and sent < self._state_sent:
+            return False
+        self._state = resp
+        self._state_time = time.monotonic()
+        self._state_sent = sent
+        return True
+
+    async def refresh_state(self) -> bool:
+        """F-580: read GM's state now (after a verified mute), so no frame
+        after the mute carries a reading requested before it."""
+        if not self._connected:
+            return False
+        sent, resp = await self._get_state_stamped()
+        return self._store_state(sent, resp)
+
+    async def _send_command_unlocked(self, cmd: dict) -> dict | None:
         """Send a JSON command and read the response line.
 
         Returns the parsed response dict, or None on failure.
@@ -405,10 +447,8 @@ class FilterChainCollector:
                     self._links = links_resp
 
                 # Query full state (mode, nodes, devices).
-                state_resp = await self._send_command({"cmd": "get_state"})
-                if state_resp and state_resp.get("ok"):
-                    self._state = state_resp
-                    self._state_time = time.monotonic()
+                sent, state_resp = await self._get_state_stamped()
+                self._store_state(sent, state_resp)
 
                 # Query safety status (F-072: watchdog + gain integrity).
                 wd_resp = await self._send_command(

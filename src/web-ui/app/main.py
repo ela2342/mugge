@@ -198,6 +198,9 @@ async def lifespan(app: FastAPI):
             await app.state.levels_hw_in.start()
         app.state.cdsp = FilterChainCollector(host=gm_host, port=gm_port)
         await app.state.cdsp.start()
+        # F-580: after a verified mute, re-read GM's state before the sweep
+        # ends, so /ws/system never shows a pre-close reading after it.
+        gain_guard.register_verified_mute_hook(app.state.cdsp.refresh_state)
         app.state.system_collector = SystemCollector()
         await app.state.system_collector.start()
         app.state.pw = PipeWireCollector(host=gm_host, port=gm_port)
