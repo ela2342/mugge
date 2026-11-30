@@ -27,6 +27,11 @@ pub const CAPTURE_NODE_NAME: &str = "pi4audio-signal-gen-capture";
 /// measure; ~1 MB per second of capture).
 pub const RING_FRAMES: usize = 48_000 * 10;
 
+/// The capture ring, set once at startup when the capture stream exists;
+/// the `measure` RPC (non-RT) arms, drains and disarms it.
+pub static CAPTURE_RING: std::sync::OnceLock<std::sync::Arc<CaptureRing>> =
+    std::sync::OnceLock::new();
+
 /// RT side: push interleaved 5-channel samples (a whole number of frames)
 /// into the ring; a partial trailing frame is ignored. No allocation.
 #[inline]

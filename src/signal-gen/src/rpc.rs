@@ -49,7 +49,7 @@ pub const MIN_LEVEL_DBFS: f64 = -60.0;
 // ---------------------------------------------------------------------------
 
 /// Raw JSON request from a client (before validation).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct RpcRequest {
     pub cmd: String,
     #[serde(default)]
@@ -73,6 +73,10 @@ pub struct RpcRequest {
     /// and last samples 0). Default true.
     #[serde(default)]
     pub fade: Option<bool>,
+    /// F-636 (c2c) `measure`: seconds to keep capturing after the file ends
+    /// (the room's decay). Default 1.0, at most 10.
+    #[serde(default)]
+    pub tail_s: Option<f64>,
 }
 
 // ---------------------------------------------------------------------------
@@ -256,6 +260,7 @@ pub fn handle_request(
         "set_channel" => handle_set_channel(req, cmd_queue),
         "set_freq" => handle_set_freq(req, cmd_queue),
         "status" => handle_status(latest_state, limits),
+        "measure" => handle_measure(req, cmd_queue, max_level_dbfs, file_samples, sample_rate),
         other => HandleResult::Error(
             other.to_string(),
             format!("unknown command: \"{}\"", other),
@@ -386,6 +391,111 @@ fn handle_play(
     } else {
         HandleResult::AckLevel("play".to_string(), dbfs_to_linear(level_dbfs as f32))
     }
+}
+
+/// F-636 (c2c): `measure` = play B's exact file once ("fade": false) on
+/// `channels`, and capture [mic, ref0..ref3] from the capture stream for
+/// the file's length + tail_s into `<file>.capture.wav` beside it (under
+/// the measurement root). Blocks this RPC connection until done (the
+/// session waits for it anyway). The ack carries the capture path, the
+/// frames written, the frames DROPPED (ring overflow; any > 0 voids the
+/// measure) and the exact level_linear. The sweep's offset inside the
+/// capture is not known and not needed: the analysis uses the IR peak
+/// window and the mic x ref cross-correlation (AE).
+fn handle_measure(
+    req: &RpcRequest,
+    cmd_queue: &CommandQueue,
+    max_level_dbfs: f64,
+    file_samples: &SharedFileSamples,
+    sample_rate: u32,
+) -> HandleResult {
+    let err = |e: String| HandleResult::Error("measure".to_string(), e);
+    let ring = match crate::capture::CAPTURE_RING.get() {
+        Some(r) => std::sync::Arc::clone(r),
+        None => return err("measure needs the capture stream (--measurement-file-root)".into()),
+    };
+    let tail_s = req.tail_s.unwrap_or(1.0);
+    if !(0.0..=10.0).contains(&tail_s) {
+        return err(format!("tail_s {} outside 0..10 s", tail_s));
+    }
+    let path = match &req.path {
+        Some(p) if !p.is_empty() => p.clone(),
+        _ => return err("missing \"path\"".into()),
+    };
+    let real = match check_measurement_path(&path) {
+        Ok(r) => r,
+        Err(e) => return err(e),
+    };
+    let cap_path = real.with_extension("capture.wav");
+    let file = match std::fs::File::create(&cap_path) {
+        Ok(f) => f,
+        Err(e) => return err(format!("cannot create {}: {}", cap_path.display(), e)),
+    };
+    let mut writer = match crate::capture::WavWriter::new(std::io::BufWriter::new(file), sample_rate) {
+        Ok(w) => w,
+        Err(e) => return err(format!("capture file: {}", e)),
+    };
+
+    // Arm first, then play: the capture holds some cycles before the sweep
+    // (fine, and not counted on).
+    ring.arm();
+    let mut play = req.clone();
+    play.cmd = "play".to_string();
+    play.signal = Some("file".to_string());
+    play.fade = Some(false);
+    play.duration = None;
+    let level_linear = match handle_play(&play, cmd_queue, max_level_dbfs, file_samples, sample_rate) {
+        HandleResult::AckLevel(_, l) => l,
+        HandleResult::Error(_, e) => {
+            ring.disarm();
+            return err(e);
+        }
+        _ => {
+            ring.disarm();
+            return err("unexpected play result".into());
+        }
+    };
+    let n_file = match file_samples.lock() {
+        Ok(g) => g.len(),
+        Err(p) => p.into_inner().len(),
+    };
+    let secs = n_file as f64 / sample_rate as f64 + tail_s;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f64(secs);
+    let mut buf = Vec::with_capacity(sample_rate as usize * crate::capture::CAPTURE_CHANNELS);
+    let mut write_err = None;
+    loop {
+        let done = std::time::Instant::now() >= deadline;
+        if done {
+            ring.disarm();
+        }
+        buf.clear();
+        ring.pop_into(&mut buf);
+        if write_err.is_none() {
+            if let Err(e) = writer.write_interleaved(&buf) {
+                write_err = Some(e);
+            }
+        }
+        if done {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let frames = writer.frames();
+    if let Some(e) = write_err {
+        return err(format!("capture write: {}", e));
+    }
+    if let Err(e) = writer.finish() {
+        return err(format!("capture finish: {}", e));
+    }
+    let json = serde_json::json!({
+        "type": "ack", "cmd": "measure", "ok": true,
+        "capture_path": cap_path.to_string_lossy(),
+        "frames": frames,
+        "dropped": ring.dropped(),
+        "level_linear": level_linear as f64,
+        "channels": crate::capture::CAPTURE_CHANNELS,
+    });
+    HandleResult::StatusJson(json.to_string())
 }
 
 /// The level in dBFS (PEAK: a full-scale sample of 1.0 plays at this
@@ -1428,5 +1538,66 @@ mod tests {
         let p = outside_dir.join("old.wav");
         f636_wav(&p, &vec![0.25f32; 1000]);
         assert!(matches!(f636_play(&p, true), HandleResult::Ack(_)));
+    }
+
+    // -- F-636 (c2c): measure ---------------------------------------------
+
+    fn f636_measure_req(path: &std::path::Path, tail: f64) -> RpcRequest {
+        serde_json::from_str(&format!(
+            r#"{{"cmd":"measure","channels":[1],"level_dbfs":-20.0,"path":"{}","tail_s":{}}}"#,
+            path.to_str().unwrap(), tail)).unwrap()
+    }
+
+    #[test]
+    fn f636_measure_captures_frames_and_refuses_bad_requests() {
+        let root = f636_root();
+        let ring = std::sync::Arc::new(crate::capture::CaptureRing::new(48_000));
+        let ring = std::sync::Arc::clone(crate::capture::CAPTURE_RING.get_or_init(|| ring));
+        let p = root.join("measure.wav");
+        f636_wav(&p, &ramp(2400)); // 50 ms at 48 kHz
+        // A producer standing in for the capture stream's RT callback.
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (r2, s2) = (std::sync::Arc::clone(&ring), std::sync::Arc::clone(&stop));
+        let producer = std::thread::spawn(move || {
+            let mut i = 0u32;
+            while !s2.load(std::sync::atomic::Ordering::Relaxed) {
+                let x = i as f32;
+                r2.push_frame(&[x, x + 0.1, x + 0.2, x + 0.3, x + 0.4]);
+                i = i.wrapping_add(1);
+                if i % 256 == 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
+        });
+        let q = CommandQueue::new();
+        let res = handle_request(&f636_measure_req(&p, 0.1), &q, -20.0, &test_limits(),
+                                 &StateSnapshot::default(), &test_file_samples(), 48000);
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        producer.join().unwrap();
+        let json = match res {
+            HandleResult::StatusJson(j) => j,
+            other => panic!("expected the measure ack, got {:?}", other),
+        };
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["channels"], 5);
+        assert!(v["frames"].as_u64().unwrap() > 0, "{}", json);
+        assert_eq!(v["level_linear"].as_f64().unwrap() as f32, dbfs_to_linear(-20.0));
+        let cap = std::path::PathBuf::from(v["capture_path"].as_str().unwrap());
+        assert!(cap.starts_with(std::fs::canonicalize(&root).unwrap()), "{}", cap.display());
+        let bytes = std::fs::read(&cap).unwrap();
+        assert_eq!(&bytes[0..4], b"RIFF");
+        assert_eq!(u16::from_le_bytes([bytes[22], bytes[23]]), 5);
+        assert!(!ring.is_armed(), "measure left the capture armed");
+
+        // Refusals: a tail out of range, a path outside the root.
+        assert!(matches!(handle_request(&f636_measure_req(&p, 20.0), &q, -20.0, &test_limits(),
+            &StateSnapshot::default(), &test_file_samples(), 48000), HandleResult::Error(..)));
+        let outside_dir = std::env::temp_dir().join(format!("sg-f636-mout-{}", std::process::id()));
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        let outside = outside_dir.join("m.wav");
+        f636_wav(&outside, &ramp(2400));
+        assert!(matches!(handle_request(&f636_measure_req(&outside, 0.1), &q, -20.0, &test_limits(),
+            &StateSnapshot::default(), &test_file_samples(), 48000), HandleResult::Error(..)));
     }
 }

@@ -684,6 +684,7 @@ fn run_pipewire(
         &(0..capture::CAPTURE_CHANNELS as u32).map(|i| spa_channel::AUX0 + i).collect::<Vec<_>>(),
     );
     let _capture = if args.measurement_file_root.is_some() {
+        let _ = capture::CAPTURE_RING.set(Arc::clone(&capture_ring));
         let mut props = pipewire::properties::properties! {
             "media.type" => "Audio",
             "media.category" => "Capture",
