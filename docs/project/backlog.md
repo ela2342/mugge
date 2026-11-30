@@ -42,6 +42,13 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- GIG-BLOCKING SAFETY BUG (v406; F-632, the Architect confirmed): with
+  the gate OPEN, PipeWire's builtin clamp turns a NaN into its lower
+  limit: a sustained DC at -(th + 0.5 dB), about 40 V on sub 1 (1.6.2
+  and 1.6.12). Fix in progress (top priority): NaN -> 0 in the clamp,
+  in the F-626 patch for both sprints. REVIEWS: Sprint A #95 and
+  Sprint B #97 at 7/7; open: CI by name, F-632, the Pi tests, the docs
+  gaps.
 - PLAN 2026-11-30 (v404; D-126, owner): Sprint B STACKS ON Sprint A;
   full CI + the 7-reviewer round for A, then for B; both left
   MERGE-READY with only the Pi tests outstanding (the Pi hold is in
@@ -5193,6 +5200,87 @@ priority!"
   - OPEN TRACKING (v405; supersedes v404's line): as v404, plus F-574
     / F-594 (worker-9), the US-184 phase 2 ruling (next sprint),
     F-630. The amps-on state (header) applies. Others as in v404.
+  - v405 PUSHED (CM): d9b213071fb1aa21789104e4d95d7512f7c0ed76. v406
+    bases on it and consumes PM addendum 215
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v406-add215-20261130.txt,
+    sha256
+    75c50c547b628408bddf23ba50694bb9ed570bf196988d07b4291311d60dff67;
+    the full records are there). Built for AUDIO SAFETY: F-632 is a
+    confirmed gig-blocking bug; + both sprint review rounds at 7/7.
+  - RULE 13 ROUNDS (in PARALLEL, team-lead; the PM request file
+    pm-review-request-sprintA-sprintB-r1-20261130.md e677a88c): SPRINT
+    A #95 @ 8edd708e 7/7 POSTED (SecSpec f42d8003, UX a0ced72b, AE
+    9b15f950, TW a33a911a, Architect cf3f508f, QE 85876311 with C1, AD
+    1b84577e with H1 + M1). SPRINT B #97 @ 60a17a24 7/7 POSTED
+    (SecSpec eb2c366e, UX e03195d8, TW 9a1afd2b, AE bb64a0be
+    conditional on the Pi test P-B1..P-B5, Architect 459d3e9c, AD
+    cc84db4a with N1-N3, QE b693b5a5 with C1 + C2). CONDITIONS OPEN:
+    both CIs green BY NAME; F-632 fixed + test_f626_nan_silence passed
+    by name on ARM (fail unpatched / pass patched); the Pi tests (A:
+    kit r2; B: P-B1 per-pair th / clamp + sub2 silent + pins + gains 0
+    + one convolver, P-B2 clock = Internal by name, P-B3 WP 0.5.19
+    allowlist-only + linking off, P-B4 AC13 at q256, P-B5 PW 1.6.12
+    with both patches + an RT kernel; the AD's N1 FAT free space with
+    3 pins, N2 the xhci IRQ thread on 6.18, N3 :8080 -> 443); the TW
+    docs gaps (one branch docs/sprint-gaps: A G1 / G2 before A is the
+    default boot, B B1-B4 (B1 changes amps-on row 6) before B's
+    deploy, + the F-632 row + the LSP-recovery note).
+  - F-632 (the AD's Sprint A H1; the AE ruling r1 a285ade0 +
+    addendum-1
+    71ea1da46cfe3be04d242aeafaacd7d5d904dd6f5965a69dcd4c40ba3d3979e4;
+    the Architect's confirmation 2d6cbf4f): the PW builtin clamp
+    (plugin_builtin.c l.1434, fminf(fmaxf)) turns a NaN into its LOWER
+    limit with the gate OPEN: a sustained DC at -(th + 0.5 dB), about
+    40 V on SUB 1, in 1.6.2 AND 1.6.12; gate CLOSED safe (the linear
+    Mult 0 clears the buffer). The F-626 FTOI fix never sees these
+    NaNs (the clamp made them finite). M1 closed: no NEON f32 -> s32
+    path. +-Inf: no change. FIX (top priority, team-lead; AE OK):
+    worker-10 adds the clamp_run NaN -> 0 line to the F-626 patch (the
+    same file in both sprints) + a negative-control C check + an
+    assertion that the clamp is the LAST stage on every speaker
+    channel; worker-9 makes test_f626_nan_silence capture audio and
+    inject with the gate OPEN (FAIL today, PASS fixed); Sprint A's CI
+    re-runs after. AMPS-ON ROW (the AE's text, verbatim; the TW writes
+    the safety.md row; the PM mirrors it on landing): "the F-626
+    patch, including the clamp NaN -> 0 line, is in the default-boot
+    build's PipeWire (asserted by board-guard), AND
+    test_f626_nan_silence PASSED by name on the ARM runner for that
+    build with the gate open, AND its negative control fails on
+    unpatched PipeWire." LSP recovery after a NaN burst is NOT part of
+    it (it fails silent until a PW restart); a safety.md OPERATING
+    NOTE: "silent outputs with the levels applied and no reason shown:
+    restart PipeWire with the amps off". Sprint C (worker-9): the
+    gate-closed case.
+  - SPRINT C (team-lead; branch sprint/C at Sprint B 60a17a24; no PR
+    yet; A / B review + CI fixes take priority): worker-10 F-628 (the
+    GM-side restart-skip; the Architect: the status check reports "no
+    restart needed" read-only); worker-6 F-631 (owner: the AE; the
+    verification logging; worker-6: F-262's cause 1 is still in the
+    code (the session passes the RAW room IR as correction_filter,
+    without generate_correction_filter), the likely cause; cause 2 is
+    history only); worker-9 the F-626 / F-632 test harness (highest);
+    later US-184 phase 2 (needs the UX / Architect ruling on
+    worker-9's Deploy-preview default) and F-627 (after F-628). The
+    TW: F-598 after the review round. F-574 (clock = Internal at boot;
+    29ff83f4; docs e5115c50, a Section 5 check row, NOT an amps-on
+    row) and F-594 (1787d8a0; pinned lxfvf6k4 + 9v245cbq + 7b61698i,
+    the Architect's default; 89p0njyd dropped; on the owner's defaults
+    list) are in Sprint B. Sprint A additions: worker-10's U2 comment
+    fix f8c9f9ca; worker-6's "L ✎" tooltip with the speaker-data value
+    (the AE F1, done in A instead of the owner list).
+  - OTHER: F-631 filed (owner the AE). F-504 DONE. The kit defect
+    (BOOT not exported) fixed in kit r2. The UX follow-ups placed
+    (US-184 phase 2 header; F-630 back to the CSS cleanup only; F-589
+    (10) the CLAUDE.md 8080 line; F-615; F-597 (2)). The SecSpec's B
+    LOW (ktimers chrt PPID 2) under F-589 (1). PROCESS NOTE: the QE,
+    one read-only `git show` in the shared main checkout
+    (self-reported). Owner note r4 b1fd3ccf sent (F-609 IS part of
+    Sprint A, team-lead).
+  - OPEN TRACKING (v406; supersedes v405's line): F-632 FIRST; both
+    sprints' CI by name; the docs gaps + the F-632 row + the row 6
+    change (mirror on landing); the Pi tests when access returns (A
+    then B); Sprint C. The amps-on state (header) applies. Others as
+    in v405.
 
 ## Reserved IDs
 
@@ -5508,6 +5596,8 @@ Next free (v404; supersedes the line above; F-627 to F-629 and D-126
 filed in this version): F-630, US-185, D-127, T66.
 Next free (v405; supersedes the line above; F-630 filed in this
 version): F-631, US-185, D-127, T66.
+Next free (v406; supersedes the line above; F-631 and F-632 filed in
+this version): F-633, US-185, D-127, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -6844,6 +6934,21 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-632** P1, GIG-BLOCKING until the fix is on the DEFAULT boot (the
+  AD's Sprint A H1; the Architect confirmed 2d6cbf4f; the AE rulings
+  a285ade0 + addendum-1 71ea1da4): with the gate OPEN the PW builtin
+  clamp (plugin_builtin.c l.1434, fminf(fmaxf)) turns a NaN into its
+  LOWER limit: a sustained DC at -(th + 0.5 dB), about 40 V on sub 1
+  (1.6.2 and 1.6.12); gate closed safe. F-626's FTOI fix does not
+  reach it. FIX: the clamp_run NaN -> 0 line in the F-626 patch (both
+  sprints; worker-10) + a negative control + "the clamp is the LAST
+  stage" assertion; test_f626_nan_silence captures audio, injects with
+  the gate OPEN (worker-9). AMPS-ON ROW (pending the TW's safety.md
+  text): the patch in the default-boot PW (board-guard) AND the test
+  passed by name on ARM with the gate open AND its negative control
+  fails unpatched. Dup check: F-626 is the output conversion only.
+  Related: F-626, D-124, D-109.
 
 - **F-626 UPDATE (v403; supersedes "P3 theoretical" in the entry
   below): GIG-BLOCKING, a real bug.** PW 1.6.2 f32 -> s32: NaN ->
@@ -20343,6 +20448,16 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-631** P3 (OWNER the AE; the QE checks the test point): in
+  local-demo the measurement session ENDS with "Filter verification
+  failed" (so it never reaches deploy) while the tests PASS, and it
+  does not LOG which channel or check failed. Likely cause (worker-6):
+  F-262's CAUSE 1 is still in the code: the session passes the RAW
+  room IR as correction_filter without generate_correction_filter, so
+  the peak sits late. Fix: log the channel + check + value; the QE
+  decides whether the tests assert that the session reaches deploy.
+  Related: F-262, F-614, D-009.
 
 - **F-630** P3 (cleanup; team-lead: backlog): remove the unused
   .gate-* styles in style.css after F-609 (the one mute control). Dup
