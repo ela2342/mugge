@@ -23,6 +23,8 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
+from fixtures.f262 import XFAIL_REASON, F262Signature, raise_if_f262
+
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 SCREENSHOTS_DIR = Path("/tmp/pi4audio-e2e-screenshots/local-demo")
@@ -240,12 +242,9 @@ class TestLocalDemoBrowserUI:
 class TestLocalDemoMeasurementBrowser:
     """Drive a full measurement session through the browser UI."""
 
-    @pytest.mark.xfail(
-        reason="F-262: session starts (F-285 signal-gen fix works) but ends "
-               "in ERROR — room-sim IRs fail filter verification (min-phase "
-               "check). Same root cause as API test.",
-        strict=False,
-    )
+    # QE (F-631): xfail ONLY F-262's exact signature; anything else FAILS,
+    # an unexpected pass turns red (strict).
+    @pytest.mark.xfail(reason=XFAIL_REASON, raises=F262Signature, strict=True)
     def test_full_session_browser(self, demo_page, local_demo_url):
         """Click START, wait for COMPLETE — full E2E through browser."""
         _ensure_gate_open(local_demo_url)
@@ -284,7 +283,19 @@ class TestLocalDemoMeasurementBrowser:
 
         _screenshot(demo_page, "ld-04-gain-cal.png")
 
-        _wait_for_state(demo_page, "complete", timeout=SESSION_TIMEOUT)
+        # Wait for ANY terminal state (not 10 min for "complete" when it
+        # ended in error), then judge the outcome from the session status.
+        demo_page.wait_for_function(
+            """() => {
+                const el = document.querySelector('[data-testid="measurement-state"]');
+                return el && ["COMPLETE", "ERROR", "ABORTED"].includes(el.textContent);
+            }""",
+            timeout=SESSION_TIMEOUT)
+        status = _api_get(local_demo_url, "/api/v1/measurement/status")
+        raise_if_f262(status)
+        assert status.get("state") == "complete", (
+            f"Expected complete, got {status.get('state')}. "
+            f"Error: {status.get('error_message', 'none')}")
 
         badge = demo_page.locator('[data-testid="measurement-state"]')
         expect(badge).to_have_text("COMPLETE")
