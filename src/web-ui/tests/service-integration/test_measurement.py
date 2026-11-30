@@ -19,6 +19,11 @@ import urllib.request
 
 import pytest
 
+# QE empty-capture audit (5a385b5b, items 2 + 3): floors below which a
+# measured IR / a generated filter counts as empty.
+IR_PEAK_FLOOR_DBFS = -60.0
+FILTER_PEAK_FLOOR_DB = -40.0
+
 
 pytestmark = [pytest.mark.service_integration, pytest.mark.slow]
 
@@ -308,16 +313,23 @@ class TestLocalDemoPostHocValidation:
 
         assert sr == 48000, f"Expected 48kHz, got {sr}"
         assert len(data) > 1000, f"IR too short: {len(data)} samples"
+        # QE empty-capture audit (5a385b5b) item 2: an all-zero (or NaN) IR
+        # must FAIL, not skip the energy check.
+        assert np.all(np.isfinite(data)), f"IR {path} has non-finite samples"
 
         peak_idx = int(np.argmax(np.abs(data)))
-        total_energy = np.sum(data ** 2)
+        total_energy = float(np.sum(data ** 2))
         peak_energy = data[peak_idx] ** 2
+        assert total_energy > 0, f"IR {path} is all zeros: no capture"
+        peak_dbfs = 20.0 * np.log10(abs(data[peak_idx]))
+        assert peak_dbfs > IR_PEAK_FLOOR_DBFS, (
+            f"IR {path} peak {peak_dbfs:.1f} dBFS <= {IR_PEAK_FLOOR_DBFS} dBFS: "
+            f"no real capture")
 
-        if total_energy > 0:
-            energy_ratio = peak_energy / total_energy
-            assert energy_ratio < 0.95, (
-                f"IR looks like a dirac ({energy_ratio:.4f} energy in one sample) "
-                f"— room-sim reflections not captured?")
+        energy_ratio = peak_energy / total_energy
+        assert energy_ratio < 0.95, (
+            f"IR looks like a dirac ({energy_ratio:.4f} energy in one sample) "
+            f"— room-sim reflections not captured?")
 
     def test_correction_filters_generated(self, meas_lookup):
         """Combined correction filter WAV files were generated."""
@@ -357,10 +369,16 @@ class TestLocalDemoPostHocValidation:
             if data.ndim > 1:
                 data = data[:, 0]
 
+            # QE empty-capture audit (5a385b5b) item 3: an all-zero (or NaN)
+            # filter must FAIL; it passed the <= 0 dB check at -200 dB.
+            assert np.all(np.isfinite(data)), f"{fname} has non-finite samples"
             peak_abs = float(np.max(np.abs(data)))
             peak_db = 20.0 * np.log10(max(peak_abs, 1e-10))
             assert peak_db <= 0.0, (
                 f"D-009 violation in {fname}: peak {peak_db:.2f} dB > 0 dB")
+            assert peak_db > FILTER_PEAK_FLOOR_DB, (
+                f"{fname} peak {peak_db:.2f} dB <= {FILTER_PEAK_FLOOR_DB} dB: "
+                f"an empty filter")
 
     def test_pw_convolver_config_generated(self, meas_lookup):
         """PW filter-chain convolver config was generated.
