@@ -254,7 +254,7 @@ Before the reboot into a generation with the per-speaker limiters (F-627), run t
 `scripts/limiter/pre-f627-note.sh` on the Pi (default `/var/lib/mugge/coeffs`; it writes nothing). It reads
 the current coefficient generation's `limiter.json` and prints one line for the deploy record. If that
 generation was published before F-627 it prints "F-627 note: <generation> was published before the
-per-speaker limiters. Open Gate will ask you to publish the filters again; one click." After the reboot,
+per-speaker limiters. Apply venue levels will ask you to publish the filters again; one click." After the reboot,
 GraphManager refuses to apply the venue levels on that generation with "these filters were published before
 the per-speaker limiters; publish them again" until the filters are published again (Activate or a filter
 deploy).
