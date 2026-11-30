@@ -214,6 +214,7 @@ fn validate_level(level_dbfs: f64, max_level_dbfs: f64) -> Result<(), String> {
 // ---------------------------------------------------------------------------
 
 /// Result of handling a parsed RPC request.
+#[derive(Debug)]
 pub enum HandleResult {
     /// Command accepted, pushed to queue. Send ack to client.
     Ack(String),
