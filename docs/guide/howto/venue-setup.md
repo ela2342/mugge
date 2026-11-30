@@ -79,7 +79,7 @@ appropriate crossover and protection filters.
     every channel gain to zero and confirms it), then stores the
     profile as a new filter generation (F-348). The profile's status line
     reads (amber): "Stored <profile name> as <generation>. It takes effect
-    after the audio engine restart (see Filters below). The gate is closed."
+    after the audio engine restart (see Filters below). Outputs are muted."
     The profile does not run yet. If the mute cannot be confirmed, nothing is
     stored: the previous profile stays active, and some outputs may be silent
     while others are still live (see step 33 for what to do).
@@ -329,8 +329,8 @@ reports only the static filter-generation checks from 4e.
     | Chip | Colour | Meaning | Text |
     |------|--------|---------|------|
     | L PEAK 2 | red | a peak got past the limiter; the backstop clip caught it (count shown). The speaker got at most about 0.5 dB over its rating. It stays until you click the chip | "A peak got past the Left limiter. The backstop caught it (2 times). Click to clear." |
-    | L ✕ | red | the limiter is missing: that speaker has no protection, so the gate won't open | "Gate not opened: the Left limiter is missing, so Left is not protected." (mains: "Gate not opened: the mains limiter (Left and Right) is missing, so Left and Right are not protected.") |
-    | L ≠ | red | the limiter setting doesn't match the speaker profile or the loaded filters; the gate won't open until the setup is regenerated | "Gate not opened: the Left limiter setting doesn't match the speaker profile." (or "... the loaded filters.") |
+    | L ✕ | red | the limiter is missing: that speaker has no protection, so the venue levels are not applied | "Not applied: the Left limiter is missing, so Left is not protected." (mains: "Not applied: the mains limiter (Left and Right) is missing, so Left and Right are not protected.") |
+    | L ≠ | red | the limiter setting doesn't match the speaker profile or the loaded filters; the venue levels are not applied until the setup is regenerated | "Not applied: the Left limiter setting doesn't match the speaker profile." (or "... the loaded filters.") |
     | L off | amber | no power data for that speaker and no limiter value set: the output stays silent (D-124) | "No power data for <speaker>: silent until you set its limiter or enter its power data." |
     | L ✎ | amber | the limiter value was set by you, not from speaker data; never shown as ready or safe | "Limiter set by you: <value> dBFS. Your value, not checked against this speaker." |
     | L | grey | normal | "Limiter ready." |
