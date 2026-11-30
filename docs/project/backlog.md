@@ -5286,15 +5286,17 @@ priority!"
     (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v407-add216-20261130.txt,
     sha256
     6577b2124f5f6644633105da8b5a3780a1a13b49e3a5d5922fed84c21db68518).
-    Built for AUDIO SAFETY: the amps-on rows 6 + 25 mirror and the
-    21-row count.
-  - AMPS-ON ROWS 6 (F-037: 443-only, the r7 text + the AE's r8 risk
-    sentence + the F-609 words) and NEW 25 (F-632: the AE's addendum-1
-    clamp-patch precondition; "Hazard: HIGH while unverified")
-    MIRRORED from the TW's e00b051e (docs/sprint-gaps, on Sprint B);
-    the count is now 21 rows, 1-14 and 19-25. The SecSpec re-checks
-    row 6's network / auth facts; a change = a new TW commit + a
-    re-mirror.
+    Built for AUDIO SAFETY: the amps-on row 25 mirror and the 21-row
+    count (v407b; v407 70a0cc8a271d4b5bd9c9cd499fbfdb09b07150378819bab6e50908cbbfacbf2e VOID: it mirrored row 6 with a stray
+    edit text).
+  - AMPS-ON ROW 6 (F-037: 443-only) NOT YET MIRRORED (a stray edit
+    text inside it at e00b051e, found by the SecSpec; the TW fixes it;
+    mirror from the fix commit). NEW ROW 25 (F-632: the AE's
+    addendum-1 clamp-patch precondition; "Hazard: HIGH while
+    unverified") MIRRORED from the TW's e00b051e (docs/sprint-gaps, on
+    Sprint B); the count is now 21 rows, 1-14 and 19-25. The SecSpec
+    re-checks row 6's network / auth facts; a change = a new TW commit
+    + a re-mirror.
   - F-626 TEST NEVER RAN (worker-9, from the code):
     test_f626_nan_silence never ran NaN through the stack (WP F-318
     no-bypass + GM F-164 removing the sink links -> 0 frames); being
@@ -8462,35 +8464,6 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      before that session's first real Apply venue levels with the amps
      on. If it fails (the levels apply), press MUTE at once; no
      amps-on on that build."
-  6. F-037 (v407; MIRRORED from the TW's safety.md commit
-     e00b051e34c973beb8d38f28545a47b198e9ec2f on docs/sprint-gaps (on
-     Sprint B); SUPERSEDES every earlier row 6 text in this list;
-     reaches main with Sprint B; the SecSpec re-checks its network /
-     auth facts), verbatim: "Web UI (LAN port 443) has no active
-     authentication. It is reachable from the LAN only through
-     https://mugge.local on port 443 (an nftables redirect to
-     uvicorn's internal 8080, which the LAN cannot reach directly).
-     The passkey login (US-110) is in the code but OFF on the Pi
-     (PI4AUDIO_AUTH_ENABLED is not set), so no route is protected.
-     When it is switched on, every HTTP and WebSocket route needs a
-     login except /static/, /favicon.ico, the login and register pages
-     (registering a passkey needs a one-time invite) and /auth/api/;
-     requests from the Pi itself (localhost) always bypass it, LAN
-     clients do not (the 443 redirect keeps the client's own address).
-     Risk:" up to (not including) "Owner ruling:" with: "Risk: any LAN
-     client, or any web page open in a browser that trusts the Pi's
-     certificate, can use the UI without a login, including selecting
-     a venue, applying the venue levels and changing gains. A gain
-     edit can no longer reach full amp power: each speaker channel
-     passes a per-speaker limiter and a backstop clamp (D-109), which
-     hold the output at that speaker's limit (the 7 W CHN-50P mains at
-     -33.85 dBFS) whatever the gain. What the UI CAN raise is the
-     limit itself: a user-set limiter value (D-123, up to the
-     amp-chain limit, -17.8 dBFS on the mains, 16 dB above the mains'
-     7 W limit) or edited speaker power data, both taking effect after
-     an Activate and the audio engine restart. A speaker without power
-     data stays silent until a value is set. Owner ruling: accepted
-     for home-lab amps-on use, not for gigs (D-070)"
   25. F-632 (v407; MIRRORED from the TW's safety.md commit
      e00b051e34c973beb8d38f28545a47b198e9ec2f on docs/sprint-gaps (on
      Sprint B); SUPERSEDES every earlier row 25 text in this list;
@@ -8502,6 +8475,10 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
      Hazard: HIGH while unverified. A persistent NaN that turned into
      -clamp DC would put a constant DC at the speaker limit into the
      drivers (heating, cone offset), gate open or closed (AE)"
+  6. F-037 (v407b): the new row 6 text (443-only) from e00b051e is NOT
+     mirrored yet: the SecSpec found a stray edit text inside it; the
+     TW fixes it, and the PM mirrors row 6 from the TW's FIX commit.
+     Until then the row 6 text above (v362) stands in this list.
      COUNT (v407; from e00b051e; SUPERSEDES the earlier counts): "The
      list has 21 rows: 1-14 and 19-25 (rows 15-18 are reserved for the
      US-174d PR, not merged yet). On the Pi 5, rows 1-3, 5-14 and
