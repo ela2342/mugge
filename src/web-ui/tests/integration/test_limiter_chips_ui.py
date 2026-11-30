@@ -49,13 +49,13 @@ CHANNELS = {
 }
 
 
-def section(ok=True, reason=None, peaks=None, limits=None, speakers=None):
+def section(ok=True, reason=None, peaks=None, limits=None, speakers=None, data_dbfs=None):
     det = li.BackstopDetector()
     for chip, n in (peaks or {}).items():
         det.counts[chip] = n
     ch = {k: {**v, **((limits or {}).get(k) or {})} for k, v in CHANNELS.items()}
     return li.chips({"record": "ok", "checked": True, "ok": ok, "reason": reason,
-                     "failsafe": False, "channels": ch}, det, speakers)
+                     "failsafe": False, "channels": ch}, det, speakers, data_dbfs)
 
 
 @pytest.fixture()
@@ -148,7 +148,8 @@ class TestLimiterChips:
             limits={"left_hp": {"limit": "no-data", "dbfs": -48.0},
                     "right_hp": {"limit": "no-data", "dbfs": -48.0},
                     "sub1_lp": {"limit": "user-set", "dbfs": -20.0}},
-            speakers={"L": "Wideband Self-Built v1", "R": "Wideband Self-Built v1"}))
+            speakers={"L": "Wideband Self-Built v1", "R": "Wideband Self-Built v1"},
+            data_dbfs={"S1": None}))
         for chip in ("L", "R"):
             expect(_chip(pg, chip)).to_have_text(f"{chip} off", timeout=UI_TIMEOUT_MS)
             expect(_chip(pg, chip)).to_have_class(AMBER)
@@ -158,7 +159,13 @@ class TestLimiterChips:
         expect(_chip(pg, "S1")).to_have_text("S1 ✎")
         expect(_chip(pg, "S1")).to_have_class(AMBER)
         expect(_chip(pg, "S1")).to_have_attribute(
-            "title", "Limiter set by you: -20.00 dBFS. Your value, not checked against this speaker.")
+            "title", "Limiter set by you: -20.00 dBFS. Not checked against this speaker "
+                     "(no power data).")
+        _set(pg, section(limits={"sub1_lp": {"limit": "user-set", "dbfs": -20.0}},
+                         data_dbfs={"S1": -14.87}))
+        expect(_chip(pg, "S1")).to_have_attribute(
+            "title", "Limiter set by you: -20.00 dBFS (from speaker data: -14.87 dBFS).",
+            timeout=UI_TIMEOUT_MS)
         expect(_chip(pg, "S2")).to_have_text("S2")   # no limit key here: ready
 
     def test_peak_click_clears(self, open_page):

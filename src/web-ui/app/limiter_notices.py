@@ -146,6 +146,34 @@ def attach_speakers(slots: dict, profile: dict | None) -> dict:
 
 # -- Status bar (/ws/system) ---------------------------------------------------
 
+_RECORD_CACHE: dict[str, dict] = {}
+
+
+def loaded_data_dbfs(store=None) -> dict:
+    """chip -> data_dbfs of each USER-SET slot in the loaded generation's
+    limiter.json (None = no power data), the record GM applies. A generation
+    never changes, so it is cached by name. {} if it can't be read."""
+    import json
+    try:
+        if store is None:
+            from room_correction import coeffs_store as store
+        gen = store.loaded_generation()
+        if not gen:
+            return {}
+        if gen not in _RECORD_CACHE:
+            rec = json.loads((store.root() / gen / "limiter.json").read_text())
+            _RECORD_CACHE[gen] = rec.get("slots") or {}
+        slots = _RECORD_CACHE[gen]
+    except Exception:
+        return {}
+    out = {}
+    for slot, (chip, _) in SLOT_CHIPS.items():
+        e = slots.get(slot) or {}
+        if e.get("limit") == LIMIT_USER_SET and "data_dbfs" in e:
+            out[chip] = e["data_dbfs"]
+    return out
+
+
 _PROFILE_CACHE: dict[str, tuple[float, dict, dict]] = {}
 _CACHE_S = 10.0
 
