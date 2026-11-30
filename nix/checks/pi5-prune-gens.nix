@@ -30,7 +30,16 @@ let
   targetBin = builtins.unsafeDiscardStringContext target.binPath;
   # writeShellScript wraps the text in the target's "#!<bash>" line and a
   # final newline; the host writeShellScript adds both again.
-  body = lib.removeSuffix "\n" (lib.concatStringsSep "\n" (lib.tail (lib.splitString "\n" targetText)));
+  bodyReal = lib.removeSuffix "\n" (lib.concatStringsSep "\n" (lib.tail (lib.splitString "\n" targetText)));
+  # F-594: the Pi's pinned list (bootloader.nix pi5Pinned) is one line of the
+  # script; the cases run it with the fake <id8> pppppppp pinned instead.
+  # The real list must be non-empty and in the script exactly once.
+  testPinnedLine = "pinned='pppppppp'";
+  body =
+    if target.pinned == [ ] then throw "pi5-prune-gens: the Pi 5 has no pinned rollback list (F-594)"
+    else if builtins.length (lib.splitString target.pinnedLine bodyReal) != 2
+    then throw "pi5-prune-gens: the pinned line is not exactly once in the script"
+    else lib.replaceStrings [ target.pinnedLine ] [ testPinnedLine ] bodyReal;
 
   # FAKE_FSTYPE (default vfat) is the file system the stub reports.
   findmnt = pkgs.writeShellScriptBin "findmnt" "echo \"\${FAKE_FSTYPE-vfat}\"";
@@ -92,6 +101,8 @@ let
     { c = "SO=1; s2c"; what = "reset before the stage-only exit (M-d)"; s = brokenTo "rm -f \"$new\"\n  echo" "built=\"\"\n  rm -f \"$new\"\n  echo"; }
     { c = "s2a"; what = "prune-after-4.6 order (M-e)"; s = pruneBefore46; }
     { c = "c27"; what = "toplevel id check"; s = brokenTo "*) ;;" "*) die \"unexpected toplevel id '$id'\" ;;"; }
+    # F-594: without the pinned keep, the pinned rollback is pruned.
+    { c = "f594"; what = "pinned keep (F-594)"; s = brokenTo "false" ''ispinned "$name"''; }
   ];
 
   # Config templates: the real one, and variants at and over the class
@@ -143,6 +154,8 @@ pkgs.runCommand "pi5-prune-gens" { } ''
   X=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
   FE=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
   FU=uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu
+  # F-594: the pinned rollback of the cases (testPinnedLine).
+  P=pppppppppppppppppppppppppppppppp
 
   total=0
   passed=0
@@ -1167,7 +1180,37 @@ pkgs.runCommand "pi5-prune-gens" { } ''
     pass
   }
 
-  cases="c1 c2 c3a c3b c3c c9 c9b c10 c10b c11 c11b c11c p1 p1b p2a p2b p2c p3 p4 p5 p6 p7 p7b p8 p10 p11 p12
+  # (F-594) A pinned rollback that is not new, previous, booted, chosen or
+  # the newest other present generation is kept; the others are pruned as
+  # before. Its .tmp is not pinned and goes.
+  f594() {
+    setup "F-594 pinned rollback survives a normal deploy"
+    link 1 $P; link 2 $A; link 3 $B; link 4 $C; link 5 $D
+    gen $P; gen $A; gen $B; gen $C
+    mkdir -p "$g/$(short $P).tmp"
+    oldcfg $C
+    boot $C
+    run $D 2> "$root/err" > /dev/null || fail "install failed: $(cat "$root/err")"
+    grep -qF "keeping pinned rollback $(short $P)" "$root/err" || fail "no pinned line: $(cat "$root/err")"
+    expect_dirs $P $C $D
+    expect_map "1 $P present" "2 $A pruned" "3 $B pruned" "4 $C present" "5 $D present"
+    expect_pointer $D
+    pass
+  }
+  # (F-594b) A pinned name that is not on the partition is not recreated.
+  f594b() {
+    setup "F-594b absent pinned rollback is not recreated"
+    link 1 $P; link 2 $A; link 3 $C; link 4 $D
+    gen $A; gen $C
+    oldcfg $C
+    boot $C
+    run $D
+    expect_dirs $C $D
+    expect_map "1 $P pruned" "2 $A pruned" "3 $C present" "4 $D present"
+    pass
+  }
+
+  cases="f594 f594b c1 c2 c3a c3b c3c c9 c9b c10 c10b c11 c11b c11c p1 p1b p2a p2b p2c p3 p4 p5 p6 p7 p7b p8 p10 p11 p12
     c13 c14 c15 c15b c16 c16b c16c c17 c19 c20 c21 c22 c24 c25 c26 c27 s1 s4 s5 so3
     s2a s2r s2b s2c"
   for c in $cases; do "$c"; done
