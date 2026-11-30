@@ -928,12 +928,17 @@ class MeasurementSession:
                 if peak > 0:
                     sweep *= target_peak / peak
                 # CP-0: race abort against playrec
-                recording = await self._playrec_with_abort(
+                recording, pre_roll = await self._playrec_with_abort(
                     mn.play_and_record, sweep, ch.index,
                     self._config.output_device, self._config.input_device,
-                    sr=self._config.sample_rate,
+                    sr=self._config.sample_rate, keep_pre_roll=True,
                     signal_gen=_siggen_client,
                     capture_target=_cap_target)
+                # F-636: the FULL capture (pre-roll + capture-start slack +
+                # sweep + tail) is what gets deconvolved.
+                full_recording = np.concatenate(
+                    [np.asarray(pre_roll, dtype=np.float64),
+                     np.asarray(recording, dtype=np.float64)])
                 # M-1: Recording integrity checks (skip in mock mode).
                 if not self._is_mock:
                     self._check_recording_integrity(
@@ -947,12 +952,13 @@ class MeasurementSession:
                         from room_correction.recording import (
                             apply_umik1_calibration,
                         )
-                        recording = await asyncio.to_thread(
+                        full_recording = await asyncio.to_thread(
                             apply_umik1_calibration,
-                            recording,
+                            full_recording,
                             self._config.calibration_file,
                             sr=self._config.sample_rate,
                         )
+                        recording = full_recording[len(pre_roll):]
                         cal_applied = True
                     except Exception as exc:
                         log.warning(
@@ -970,10 +976,19 @@ class MeasurementSession:
                     "position": pos + 1,
                 })
                 _ensure_rc_path()
-                from room_correction.deconvolution import deconvolve
-                ir = await asyncio.to_thread(
-                    deconvolve, recording, sweep,
+                from room_correction.deconvolution import extract_ir_windowed
+                # F-636 (AE 3b69ca69 (b)): window the IR around its direct
+                # sound, so a late capture start can't cut it off.
+                ir, ir_info = await asyncio.to_thread(
+                    extract_ir_windowed, full_recording, sweep,
                     sr=self._config.sample_rate)
+                log.info(
+                    "IR window %s: direct sound at %.1f ms of the %.1f ms "
+                    "capture (window from %.1f ms, peak %.1f ms into the IR)",
+                    key, ir_info["peak_index"] / self._config.sample_rate * 1000,
+                    ir_info["full_length"] / self._config.sample_rate * 1000,
+                    ir_info["window_start"] / self._config.sample_rate * 1000,
+                    ir_info["peak_in_window"] / self._config.sample_rate * 1000)
                 self._impulse_responses[key] = ir
                 await self._broadcast({
                     "type": "deconvolution_done",
@@ -1596,10 +1611,10 @@ class MeasurementSession:
             })
 
             try:
-                recording = await self._playrec_with_abort(
+                recording, pre_roll = await self._playrec_with_abort(
                     mn.play_and_record, sweep, ch.index,
                     self._config.output_device, self._config.input_device,
-                    sr=sr, signal_gen=_siggen_client,
+                    sr=sr, keep_pre_roll=True, signal_gen=_siggen_client,
                     capture_target=_cap_target)
             except Exception as exc:
                 log.warning("Verify sweep failed for %s: %s", ch.name, exc)
@@ -1609,8 +1624,14 @@ class MeasurementSession:
                 })
                 continue
 
-            # Deconvolve to get post-correction IR
-            ir = await asyncio.to_thread(deconvolve, recording, sweep, sr=sr)
+            # Deconvolve to get post-correction IR (F-636: the full capture,
+            # windowed around the direct sound).
+            from room_correction.deconvolution import extract_ir_windowed
+            full_recording = np.concatenate(
+                [np.asarray(pre_roll, dtype=np.float64),
+                 np.asarray(recording, dtype=np.float64)])
+            ir, _ir_info = await asyncio.to_thread(
+                extract_ir_windowed, full_recording, sweep, sr=sr)
 
             # Compute magnitude response in dB
             n_fft = dsp_utils.next_power_of_2(len(ir))
@@ -1667,13 +1688,14 @@ class MeasurementSession:
     async def _playrec_with_abort(
         self, play_fn: Callable, signal: np.ndarray,
         channel: int, output_device: Any, input_device: Any,
-        sr: int = 48000, **kwargs,
-    ) -> np.ndarray:
+        sr: int = 48000, keep_pre_roll: bool = False, **kwargs,
+    ) -> Any:
         """Race ``play_fn`` against ``abort_event`` (CP-0).
 
         If abort wins, calls ``sd.abort()`` to interrupt audio I/O.
         Extra kwargs (e.g. signal_gen, capture_target) are forwarded
-        to play_fn.
+        to play_fn. ``keep_pre_roll`` (F-636): return ``(recording,
+        pre_roll)``, so the caller can deconvolve the FULL capture.
         """
         playrec_task = asyncio.ensure_future(asyncio.to_thread(
             play_fn, signal, channel, output_device, input_device,
@@ -1706,6 +1728,10 @@ class MeasurementSession:
         result = playrec_task.result()
         # play_and_record() returns (trimmed_recording, pre_roll) tuple;
         # MockSoundDevice.playrec() returns ndarray directly.
+        if keep_pre_roll:
+            if isinstance(result, tuple):
+                return result[0], result[1]
+            return result, np.zeros(0)
         return result[0] if isinstance(result, tuple) else result
 
     # -- Helpers -------------------------------------------------------------
