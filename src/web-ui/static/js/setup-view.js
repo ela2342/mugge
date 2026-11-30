@@ -29,9 +29,9 @@
     var XTICKS = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
     var TEXT = {
         title: "What the setup does",
-        closed: "Gate CLOSED: nothing reaches the speakers now. The lines show " +
-            "what you get after OPEN GATE.",
-        unknown: "Gate state unknown: outputs may be live",
+        closed: "MUTED: nothing reaches the speakers now. The lines show " +
+            "what you get after applying the venue levels.",
+        unknown: "Output state unknown: outputs may be live",
         yLabel: "output level before the limiter (dBFS)",
         subNote: "same signal on L and R (bass is usually mono)",
         limiterNote: "Where the curve is above the dashed line, a full-scale sine " +

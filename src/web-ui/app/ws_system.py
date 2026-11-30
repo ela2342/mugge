@@ -145,6 +145,11 @@ def _gate_section(cdsp_col) -> dict:
             "mute_in_progress": in_progress,
             # F-320 E c2 (AE): why GM last closed the gate on its own.
             "close_reason": gm_state.get("close_reason"),
+            # F-609 (Arch OK): the machine-readable form, for the re-zero
+            # notice; the UI never parses close_reason.
+            "close_reason_code": gm_state.get("close_reason_code"),
+            "close_reason_channels": gm_state.get("close_reason_channels") or [],
+            "close_reason_at_ms": gm_state.get("close_reason_at_ms"),
         }
     return {"gate_open": False, "venue": None, "venue_loaded": False,
             "state": state, "mute_unverified": latched,

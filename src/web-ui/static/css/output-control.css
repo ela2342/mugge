@@ -1,0 +1,126 @@
+/* F-609 (UX r1 0fa7ae34): the one output control, its confirm and the
+   F-320 E re-zero notice (UX partC r2 (b)). Uses the style.css variables. */
+
+/* The muted state: grey, with the way back named on the button, on two
+   lines: "MUTED" at the button's normal size (readable at arm's length),
+   "Apply venue levels…" small below it (UX), so the status bar still fits
+   1280 px (test_status_bar.py test_full_layout_1280). */
+.sb-panic-btn.oc-muted {
+    background: var(--bg-elevated);
+    border-color: var(--border);
+    color: var(--text);
+    animation: none;
+    line-height: 1.1;
+    padding: 2px 6px;
+}
+
+.sb-panic-btn.oc-muted .oc-l1 {
+    display: block;
+}
+
+.sb-panic-btn.oc-muted .oc-sep {
+    display: none;
+}
+
+.sb-panic-btn.oc-muted .oc-l2 {
+    display: block;
+    font-size: 9px;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+    white-space: nowrap;
+}
+
+.sb-panic-btn.oc-muted:hover {
+    background: var(--bg-bar);
+}
+
+.sb-panic-btn.oc-muting {
+    background: rgba(229, 69, 58, 0.4);
+    color: #fff;
+    cursor: default;
+    animation: pulse-panic 0.8s ease-in-out infinite;
+}
+
+/* Confirm dialog: above the reconnect overlay (100) and the MUTE lift (101). */
+.oc-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.oc-dialog {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 14px 18px;
+    min-width: 340px;
+    max-width: 560px;
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.oc-title {
+    font-weight: 700;
+    font-size: 14px;
+}
+
+.oc-venue {
+    color: var(--text-label);
+}
+
+.oc-text {
+    font-size: 12px;
+}
+
+.oc-levels {
+    font-family: var(--font-numeric);
+    font-size: 12px;
+    padding-left: 12px;
+}
+
+.oc-off {
+    color: var(--text-dim);
+}
+
+.oc-actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+    margin-top: 6px;
+}
+
+.oc-refusal {
+    flex: 1;
+    font-size: 12px;
+}
+
+/* Re-zero notice: under the gate banner, danger style, until clicked. */
+.oc-rezero-notice {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: calc(var(--nav-height) + var(--status-bar-height) + 32px);
+    z-index: 99;
+    background: var(--danger-bg);
+    border-bottom: 2px solid var(--danger);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+    text-align: center;
+    cursor: pointer;
+}
+
+/* Config tab: the read-only Output line that replaces the gate buttons. */
+.oc-output-line {
+    font-size: 12px;
+    padding: 4px 0;
+}

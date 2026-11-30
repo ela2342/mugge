@@ -1712,9 +1712,11 @@ Runtime configuration controls:
 - **Venue selector (US-113):** Dropdown listing available venue config profiles
   from the venues dir (`PI4AUDIO_VENUES_DIR`, see Venue Configuration). Selecting a venue loads per-channel gains, delays,
   and coefficient file assignments via the GraphManager `set_venue` RPC.
-- **Audio gate controls (D-063):** Open/close buttons for the universal audio gate.
-  Gate status indicator shows whether audio is flowing (gate open) or muted (gate
-  closed). The gate must be explicitly opened after PipeWire restart or venue change.
+- **Output control (F-609, D-063):** one control, the status-bar button. **MUTE**
+  silences every output at once; **MUTED · Apply venue levels…** applies the loaded
+  venue's levels after a confirm. The Config tab shows a read-only Output line (PLAYING,
+  MUTED, MUTING… or UNKNOWN). The venue levels must be applied explicitly after a
+  PipeWire restart or venue change.
 - **Quantum selector:** Buttons for common quantum values (64, 128, 256, 512,
   1024). Shows current active quantum and calculated latency. Warning displayed
   about audio path impact when changing quantum. Changes applied via
@@ -1899,7 +1901,7 @@ to change modes and quantum values.
 6. Connect via VNC and start either Mixxx or Reaper depending on the gig type
 7. The GraphManager automatically creates the correct link topology when the
    application appears in the PipeWire graph
-8. Open the audio gate (via web UI or `open_gate` RPC) — audio is muted until this step
+8. Apply the venue levels (web UI: **MUTED · Apply venue levels…**, or the `open_gate` RPC) — audio is muted until this step
 9. Send a test signal through the system to verify audio flow
 
 ---

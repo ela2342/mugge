@@ -1920,6 +1920,8 @@ class TestActivateProfileEndpoint:
             resp = client.post("/api/v1/speakers/profiles/test-2way/activate")
         data = resp.json()
         assert "instructions" in data
-        # F-348: the same text in mock and real mode (restart, then Open Gate).
+        # F-348: the same text in mock and real mode (restart, then apply the
+        # venue levels; F-609 wording).
         assert "audio engine restarts" in data["instructions"]
-        assert "OPEN GATE" in data["instructions"]
+        assert "Apply venue levels" in data["instructions"]
+        assert "OPEN GATE" not in data["instructions"]

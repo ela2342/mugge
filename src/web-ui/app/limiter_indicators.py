@@ -60,9 +60,9 @@ POLL_S = 0.05            # level-bridge pushes at 10 Hz
 WORDS = {
     "peak": "A peak got past the {name} limiter. The backstop caught it "
             "({count} {times}). Click to clear.",
-    "missing": "Gate not opened: the {name} limiter is missing, so {name} is "
+    "missing": "Not applied: the {name} limiter is missing, so {name} is "
                "not protected.",
-    "mismatch": "Gate not opened: the {name} limiter setting doesn't match "
+    "mismatch": "Not applied: the {name} limiter setting doesn't match "
                 "{what}.",
     # D-123, UX addendum ade8f7c7 §2 and r4 ad396409 §1, verbatim.
     "off": "No power data for {speaker}: silent until you set its limiter or "
@@ -73,7 +73,7 @@ WORDS = {
     "unknown": "Limiter state can't be read.",
 }
 # UX 9d38c226 (c), verbatim: the stereo mains instance limits both.
-MAINS_MISSING = ("Gate not opened: the mains limiter (Left and Right) is missing, "
+MAINS_MISSING = ("Not applied: the mains limiter (Left and Right) is missing, "
                  "so Left and Right are not protected.")
 # GM's finding for a slot without a speaker (limiter_ceilings, #99).
 NO_SPEAKER = "No speaker on {name}: this output stays silent."
@@ -203,7 +203,7 @@ def refusal_message(reason: str) -> tuple[str, str] | None:
         return "limiter_missing", MAINS_MISSING
     if state == "missing":
         verb = "is" if len(names) == 1 else "are"
-        text = (f"Gate not opened: the {name} limiter is missing, so {name} "
+        text = (f"Not applied: the {name} limiter is missing, so {name} "
                 f"{verb} not protected.")
     else:
         text = WORDS["mismatch"].format(name=name, what=what)

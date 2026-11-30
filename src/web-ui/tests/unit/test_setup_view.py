@@ -9,7 +9,7 @@ PO story r1 daf160cd, UX design r1 89151e3f, AE facts 7d0251e2.
           filter scale and gain, and each line must carry exactly its own
     AC3   no guessed line: an unknown loaded generation, a damaged
           generation, a missing venue, unreadable Props -> no curve + reason
-    AC4   gate closed / unknown -> venue gains ("after OPEN GATE");
+    AC4   gate closed / unknown -> venue gains ("after applying the venue levels", F-609);
           gate open -> the live Mult
     AC6   the limit per speaker from GM's limiter record; delays from Props
     AC8   read-only: GET only, no write path is touched; 8 real 16k-tap

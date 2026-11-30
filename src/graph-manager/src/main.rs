@@ -268,7 +268,7 @@ fn run_pipewire(
     // check and every open_gate); None until the first check.
     let limiter_check: Rc<RefCell<Option<Result<(), String>>>> = Rc::new(RefCell::new(None));
     // F-320 E c2 (AE): the reason GM last closed the gate on its own.
-    let close_reason: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    let close_reason: Rc<RefCell<Option<gate_zero::CloseReason>>> = Rc::new(RefCell::new(None));
     // F-348: an open_gate waiting for its read-back; the generation whose
     // limits were last applied or checked (the indicators' ceilings).
     let pending_open: Rc<RefCell<Option<PendingOpen>>> = Rc::new(RefCell::new(None));
@@ -631,7 +631,7 @@ fn dispatch_rpc_command(
     coeffs: &Option<(std::path::PathBuf, std::path::PathBuf)>,
     gate_zero: &std::rc::Rc<std::cell::RefCell<gate_zero::GateZero>>,
     limiter_check: &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
-    close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    close_reason: &std::rc::Rc<std::cell::RefCell<Option<gate_zero::CloseReason>>>,
     pending_open: &std::rc::Rc<std::cell::RefCell<Option<PendingOpen>>>,
     limiter_gen: &std::rc::Rc<std::cell::RefCell<Option<open_guard::Generation>>>,
     last_writes: &std::rc::Rc<std::cell::RefCell<Option<(u32, Vec<open_guard::Write>)>>>,
@@ -730,7 +730,12 @@ fn dispatch_rpc_command(
                 (Some(g), Some(Ok(_))) => limiter_guard::status_json(&Some(Ok(g.record.clone())), &limiter_check.borrow()),
                 _ => limiter_guard::status_json(limiter_record, &limiter_check.borrow()),
             };
-            snap.close_reason = close_reason.borrow().clone();
+            if let Some(r) = close_reason.borrow().as_ref() {
+                snap.close_reason = Some(r.text.clone());
+                snap.close_reason_code = Some(r.code.to_string());
+                snap.close_reason_channels = r.channels.clone();
+                snap.close_reason_at_ms = Some(r.at_ms);
+            }
             snap.venue_loaded = venue.is_some();
             snap.persisted_venue = venue;
             snap.quantum = if gi_cache.force_quantum > 0 {
@@ -1199,7 +1204,7 @@ fn write_gains_and_open(
     convolver_id: u32,
     gains: &[(String, f64)],
     gate_open: &std::rc::Rc<std::cell::RefCell<bool>>,
-    close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    close_reason: &std::rc::Rc<std::cell::RefCell<Option<gate_zero::CloseReason>>>,
     active_venue: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
     event_tx: &std::sync::mpsc::Sender<rpc::GraphEvent>,
 ) {
@@ -1228,7 +1233,7 @@ fn poll_pending_open(
     pending: &std::rc::Rc<std::cell::RefCell<Option<PendingOpen>>>,
     reg_handle: &registry::RegistryHandle,
     gate_open: &std::rc::Rc<std::cell::RefCell<bool>>,
-    close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    close_reason: &std::rc::Rc<std::cell::RefCell<Option<gate_zero::CloseReason>>>,
     active_venue: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
     event_tx: &std::sync::mpsc::Sender<rpc::GraphEvent>,
     limiter_check: &std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>>,
@@ -1422,7 +1427,7 @@ fn run_gain_integrity_check(
         &std::rc::Rc<std::cell::RefCell<Option<open_guard::Generation>>>,
         &std::rc::Rc<std::cell::RefCell<Option<(u32, Vec<open_guard::Write>)>>>,
     ),
-    close_reason: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    close_reason: &std::rc::Rc<std::cell::RefCell<Option<gate_zero::CloseReason>>>,
 ) {
     // F-320 E c2: the gate state when the read starts.
     let closed_at_read_start = !*gate_open.borrow();
@@ -1506,9 +1511,13 @@ fn run_gain_integrity_check(
                 );
                 // AE (b++): the close reason, shown in the existing gate
                 // state line until the next open.
-                let reason = gate_zero::closed_gate_reason(&levels);
-                *close_reason.borrow_mut() = Some(reason.clone());
-                let _ = event_tx.send(rpc::GraphEvent::GateClosed { reason });
+                let at_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                let reason = gate_zero::rezero_close_reason(&levels, at_ms);
+                let _ = event_tx.send(rpc::GraphEvent::GateClosed { reason: reason.text.clone() });
+                *close_reason.borrow_mut() = Some(reason);
                 let g = graph.borrow();
                 let names = gate_zero::mute_names(levels.iter().map(|l| l.name.as_str()));
                 if !zero_named_gains(reg_handle, &g, &names) {
@@ -1714,6 +1723,9 @@ fn build_state_snapshot(
         // Set by GetState from the gate-zero state (F-320 E).
         gate_state: "unknown".to_string(),
         close_reason: None,
+        close_reason_code: None,
+        close_reason_channels: Vec::new(),
+        close_reason_at_ms: None,
         venue_loaded: false,
         persisted_venue: None,
         quantum: 0,

@@ -4,15 +4,17 @@ Verifies:
     - Venue section UI elements on Config tab
     - Venue list populated from /api/v1/venue/list (mock GM returns 2 venues)
     - Venue selection flow: select -> apply -> detail display
-    - Audio gate section: indicator, open/close buttons, state transitions
-    - Gate safety: starts CLOSED, open requires confirmation dialog
+    - Output section (F-609): a read-only Output line, no gate buttons
+    - Gate safety: starts MUTED; applying the venue levels needs the
+      status-bar confirm (the one output control, UX r1 0fa7ae34)
     - REST API endpoints: list, current, select, detail, gate/open, gate/close
     - Input validation: path traversal rejected, invalid venue names rejected
 
 Tests run against the session-scoped mock FastAPI server (PI_AUDIO_MOCK=1).
 The MockGraphManagerClient provides venue/gate RPC responses — this is a
 legitimate mock of an external system boundary (GraphManager TCP RPC).
-Real code paths exercised: venue_routes.py, venue.py, venue.js.
+Real code paths exercised: venue_routes.py, venue.py, venue.js,
+output-control.js.
 """
 
 import json
@@ -135,59 +137,37 @@ class TestVenueSectionUI:
 
 
 # ---------------------------------------------------------------------------
-# 2. Audio Gate Section UI Elements
+# 2. Output Section UI Elements (F-609)
 # ---------------------------------------------------------------------------
 
+LABEL_MUTED = "MUTED · Apply venue levels…"
 
-class TestGateSectionUI:
-    """Audio gate section renders with expected elements on Config tab."""
 
-    def test_gate_section_title(self, page):
-        """Audio gate section has 'AUDIO GATE' title."""
+class TestOutputSectionUI:
+    """The Config tab shows the output state read-only; the control is the
+    status-bar button (F-609, UX r1 0fa7ae34 section 3)."""
+
+    def test_output_section_title(self, page):
         _switch_to_config(page)
-        title = page.locator("#cfg-venue .cfg-section-title").nth(1)
-        expect(title).to_have_text("AUDIO GATE")
+        expect(page.locator("#cfg-output .cfg-section-title")).to_have_text("OUTPUT")
 
-    def test_gate_indicator_shows_closed(self, page):
-        """Gate indicator shows CLOSED on initial load (boot state)."""
+    def test_output_line_shows_muted(self, page):
+        """MUTED on initial load (boot state, D-063)."""
         _switch_to_config(page)
-        indicator = page.locator("#gate-indicator")
-        expect(indicator).to_have_text("CLOSED")
+        line = page.locator("#cfg-output-line")
+        expect(line).to_contain_text("MUTED")
+        expect(line).to_contain_text("use the button at the top to apply the venue levels")
 
-    def test_gate_indicator_has_closed_class(self, page):
-        """Gate indicator has gate-closed CSS class initially."""
+    def test_output_line_no_venue(self, page):
         _switch_to_config(page)
-        indicator = page.locator("#gate-indicator")
-        expect(indicator).to_have_class(re.compile(r".*\bgate-closed\b.*"))
+        expect(page.locator("#cfg-output-line")).to_contain_text("no venue loaded")
 
-    def test_gate_open_button_disabled_initially(self, page):
-        """OPEN GATE button is disabled when no venue is loaded."""
+    def test_no_gate_buttons(self, page):
+        """One control in one place: no OPEN / CLOSE GATE on the Config tab."""
         _switch_to_config(page)
-        btn = page.locator("#gate-open-btn")
-        expect(btn).to_be_attached()
-        expect(btn).to_be_disabled()
-
-    def test_gate_close_button_disabled_initially(self, page):
-        """CLOSE GATE button is disabled when gate is already closed."""
-        _switch_to_config(page)
-        btn = page.locator("#gate-close-btn")
-        expect(btn).to_be_attached()
-        expect(btn).to_be_disabled()
-
-    def test_gate_venue_label_no_venue(self, page):
-        """Gate venue label shows 'No venue loaded' initially."""
-        _switch_to_config(page)
-        label = page.locator("#gate-venue-label")
-        expect(label).to_have_text("No venue loaded")
-
-    def test_gate_info_text_visible(self, page):
-        """Gate info text about boot state is visible."""
-        _switch_to_config(page)
-        info = page.locator(".gate-info-text")
-        text = info.text_content()
-        assert "CLOSED on boot" in text, (
-            f"Info should mention 'CLOSED on boot', got: {text}"
-        )
+        expect(page.locator("#gate-open-btn")).to_have_count(0)
+        expect(page.locator("#gate-close-btn")).to_have_count(0)
+        expect(page.locator("#cfg-audio-gate")).to_have_count(0)
 
 
 # ---------------------------------------------------------------------------
@@ -218,7 +198,7 @@ class TestVenueSelectionFlow:
         )
 
     def test_gate_still_closed_after_venue_load(self, page):
-        """After loading a venue, gate remains CLOSED (D-063 safety)."""
+        """After loading a venue, outputs stay MUTED (D-063 safety)."""
         _switch_to_config(page)
         page.locator("#venue-select").select_option("local-demo")
         page.locator("#venue-apply-btn").click()
@@ -228,35 +208,21 @@ class TestVenueSelectionFlow:
             timeout=5000,
         )
 
-        indicator = page.locator("#gate-indicator")
-        expect(indicator).to_have_text("CLOSED")
-
-    def test_open_gate_button_enabled_after_venue_load(self, page):
-        """After loading a venue, OPEN GATE button becomes enabled."""
-        _switch_to_config(page)
-        page.locator("#venue-select").select_option("local-demo")
-        page.locator("#venue-apply-btn").click()
-
-        page.wait_for_function(
-            "document.getElementById('venue-status').textContent.indexOf('loaded') >= 0",
-            timeout=5000,
-        )
-
-        btn = page.locator("#gate-open-btn")
-        expect(btn).to_be_enabled()
+        expect(page.locator("#cfg-output-line")).to_contain_text("MUTED")
+        expect(page.locator('[data-testid="panic-button"]')).to_have_text(LABEL_MUTED)
 
     def test_venue_label_updates_after_load(self, page):
-        """Gate venue label updates to show loaded venue name."""
+        """The Output line names the loaded venue."""
         _switch_to_config(page)
         page.locator("#venue-select").select_option("local-demo")
         page.locator("#venue-apply-btn").click()
 
         page.wait_for_function(
-            "document.getElementById('gate-venue-label').textContent.indexOf('local-demo') >= 0",
+            "document.getElementById('cfg-output-line').textContent.indexOf('local-demo') >= 0",
             timeout=5000,
         )
 
-        label = page.locator("#gate-venue-label")
+        label = page.locator("#cfg-output-line")
         text = label.text_content()
         assert "local-demo" in text, (
             f"Venue label should contain 'local-demo', got: {text}"
@@ -310,90 +276,58 @@ class TestVenueSelectionFlow:
 
 
 class TestGateFlow:
-    """Gate open/close flow exercises real code paths through venue_routes.
+    """Applying the venue levels (F-609): the status-bar button opens the
+    confirm; nothing changes until "Apply levels".
 
-    Note: MockGraphManagerClient is stateless across HTTP requests — each
-    endpoint call creates a fresh mock instance.  The gate/open endpoint
-    calls open_gate() on a fresh mock with no venue loaded, which returns
-    an error (400).  This is the correct mock behavior for the "no venue"
-    error path.  The gate-open SUCCESS path (with persistent GM state)
-    requires Pi hardware validation (Gate 2).
-
-    Tests here verify:
-    - Confirmation dialog behavior (accept/dismiss)
-    - Error handling when gate/open fails (no venue in per-request mock)
-    - Client-side gate status after venue load (gate stays CLOSED)
+    Note: MockGraphManagerClient is stateless across HTTP requests, so
+    /api/v1/venue/current never reports a loaded venue here; where a test
+    needs one, page.route answers /api/v1/venue/current with local-demo (the
+    detail is the real local YAML parse). The gate-open SUCCESS path needs
+    the stack (Pi or local-demo e2e).
     """
 
-    def _load_venue(self, page):
-        """Helper: load local-demo venue and wait for completion."""
-        _switch_to_config(page)
-        page.locator("#venue-select").select_option("local-demo")
-        page.locator("#venue-apply-btn").click()
-        page.wait_for_function(
-            "document.getElementById('venue-status').textContent.indexOf('loaded') >= 0",
-            timeout=5000,
-        )
+    def _confirm(self, page, venue="local-demo"):
+        if venue:
+            page.route("**/api/v1/venue/current", lambda route: route.fulfill(
+                status=200, content_type="application/json",
+                body=json.dumps({"venue": venue, "gate_open": False,
+                                 "has_pending_gains": False})))
+        btn = page.locator('[data-testid="panic-button"]')
+        expect(btn).to_have_text(LABEL_MUTED, timeout=5000)
+        btn.click()
+        dialog = page.locator('[data-testid="apply-levels-dialog"]')
+        expect(dialog).to_be_visible()
+        return dialog
 
-    def test_open_gate_triggers_confirm_dialog(self, page):
-        """Clicking OPEN GATE triggers a confirmation dialog."""
-        self._load_venue(page)
+    def test_muted_button_opens_the_confirm(self, page):
+        dialog = self._confirm(page)
+        expect(dialog).to_contain_text("Apply venue levels?")
+        expect(dialog).to_contain_text("no fade-in")
 
-        dialog_messages = []
-
-        def _handle_dialog(dialog):
-            dialog_messages.append(dialog.message)
-            dialog.dismiss()
-
-        page.on("dialog", _handle_dialog)
-
-        page.locator("#gate-open-btn").click()
+    def test_cancel_does_not_open_gate(self, page):
+        dialog = self._confirm(page)
+        seen = []
+        page.on("request", lambda r: seen.append(r.url)
+                if "/api/v1/venue/gate/" in r.url else None)
+        dialog.get_by_role("button", name="Cancel").click()
+        expect(dialog).to_have_count(0)
         page.wait_for_timeout(500)
+        assert seen == [], f"Cancel sent gate requests: {seen}"
+        expect(page.locator('[data-testid="panic-button"]')).to_have_text(LABEL_MUTED)
 
-        assert len(dialog_messages) == 1, (
-            f"Expected exactly 1 dialog, got {len(dialog_messages)}"
-        )
-        # Confirm dialog should mention safety (amplifiers/gains)
-        msg = dialog_messages[0]
-        assert "gate" in msg.lower() or "gain" in msg.lower(), (
-            f"Dialog should mention gate or gains, got: {msg}"
-        )
+    def test_confirm_names_venue_and_levels(self, page):
+        """local-demo has -20 dB on all channels."""
+        dialog = self._confirm(page)
+        expect(dialog).to_contain_text("Venue: local-demo")
+        expect(dialog).to_contain_text("Left -20.0 dB", timeout=5000)
 
-    def test_dismiss_confirmation_does_not_open_gate(self, page):
-        """Dismissing the confirmation dialog does NOT open the gate."""
-        self._load_venue(page)
-
-        # Dismiss (cancel) the confirmation dialog
-        page.on("dialog", lambda dialog: dialog.dismiss())
-
-        page.locator("#gate-open-btn").click()
-
-        # Give a moment for any async operation
-        page.wait_for_timeout(500)
-
-        # Gate should still be CLOSED
-        indicator = page.locator("#gate-indicator")
-        expect(indicator).to_have_text("CLOSED")
-
-    def test_confirm_dialog_mentions_venue(self, page):
-        """Confirmation dialog includes the loaded venue name."""
-        self._load_venue(page)
-
-        dialog_messages = []
-
-        def _capture_dialog(dialog):
-            dialog_messages.append(dialog.message)
-            dialog.dismiss()
-
-        page.on("dialog", _capture_dialog)
-        page.locator("#gate-open-btn").click()
-        page.wait_for_timeout(500)
-
-        assert len(dialog_messages) == 1
-        msg = dialog_messages[0]
-        assert "local-demo" in msg, (
-            f"Dialog should mention venue 'local-demo', got: {msg}"
-        )
+    def test_no_venue_refuses_in_place(self, page):
+        """The stateless mock reports no venue: the confirm says so and has
+        no Apply button."""
+        self._confirm(page, venue=None)
+        expect(page.locator('[data-testid="apply-levels-refusal"]')).to_have_text(
+            "No venue loaded: load a venue first.", timeout=5000)
+        expect(page.locator('[data-testid="apply-levels-confirm"]')).to_be_hidden()
 
 
 # ---------------------------------------------------------------------------

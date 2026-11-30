@@ -86,6 +86,31 @@ pub fn nonzero_detail(levels: &[GainLevel]) -> String {
     out.join(", ")
 }
 
+/// Why GM last closed the gate on its own (F-320 E c2). `text` is the
+/// display string (unchanged, AE / UX r2 b++); `code`, `channels` and
+/// `at_ms` are the machine-readable form for the UI notice (F-609, Arch:
+/// the UI never parses `text`). A new event has a new `at_ms`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloseReason {
+    pub text: String,
+    pub code: &'static str,
+    pub channels: Vec<String>,
+    pub at_ms: u64,
+}
+
+/// The code of a c2 re-zero: a gain above 0 found while muted, set back to 0.
+pub const REZERO_CODE: &str = "rezero";
+
+/// c2: the full close reason for a re-zero, stamped with `at_ms`.
+pub fn rezero_close_reason(levels: &[GainLevel], at_ms: u64) -> CloseReason {
+    CloseReason {
+        text: closed_gate_reason(levels),
+        code: REZERO_CODE,
+        channels: nonzero(levels).iter().map(|n| channel_label(n).to_string()).collect(),
+        at_ms,
+    }
+}
+
 /// c2 close reason (AE, UX r2 b++): shown in the existing gate state line.
 pub fn closed_gate_reason(levels: &[GainLevel]) -> String {
     let bad = nonzero(levels);
@@ -437,6 +462,19 @@ mod tests {
         assert!(closed_gate_gain_found(true, true, &lv));
         assert_eq!(closed_gate_reason(&lv),
                    "a gain was above 0 while muted; set back to 0 (gain_hf_1)");
+    }
+
+    #[test]
+    fn f609_rezero_reason_carries_code_channels_and_time() {
+        let mut lv = levels(0.0, 0.0);
+        lv[0].mult = Some(0.5); // gain_left_hp
+        lv.push(GainLevel { name: "gain_hf_1".into(), mult: Some(0.0), add: Some(0.01) });
+        let r = rezero_close_reason(&lv, 1234);
+        assert_eq!(r.code, "rezero");
+        assert_eq!(r.channels, vec!["Left".to_string(), "gain_hf_1".to_string()]);
+        assert_eq!(r.at_ms, 1234);
+        // The display text is the unchanged c2 string.
+        assert_eq!(r.text, closed_gate_reason(&lv));
     }
 
     #[test]

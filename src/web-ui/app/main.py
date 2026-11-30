@@ -198,6 +198,11 @@ async def lifespan(app: FastAPI):
             await app.state.levels_hw_in.start()
         app.state.cdsp = FilterChainCollector(host=gm_host, port=gm_port)
         await app.state.cdsp.start()
+        # F-580: after a verified mute, re-read GM's state before the sweep
+        # ends, so /ws/system never shows a pre-close reading after it.
+        gain_guard.register_verified_mute_hook(app.state.cdsp.refresh_state)
+        # F-580 (AE 2): a level-raising action marks older readings stale.
+        gain_guard.register_level_raise_hook(app.state.cdsp.mark_stale)
         app.state.system_collector = SystemCollector()
         await app.state.system_collector.start()
         app.state.pw = PipeWireCollector(host=gm_host, port=gm_port)
@@ -419,7 +424,8 @@ async def list_pcm_sources():
 # -- Audio mute (F-040, F-439) --
 # MUTE closes the D-063 gate, then zeroes and reads back every gain_* on the
 # convolver (GM's close covers only its fixed 8 names; F-439 B1).  There is
-# no unmute: the only way back is Open Gate (/api/v1/venue/gate/open).
+# no unmute: the only way back is applying the venue levels (F-609; the
+# status-bar "MUTED · Apply venue levels…" -> /api/v1/venue/gate/open).
 
 @app.post("/api/v1/audio/mute")
 async def audio_mute():
@@ -439,7 +445,7 @@ async def audio_unmute():
     """Removed (F-439): unmute restored pre-mute gains past a closed gate."""
     return JSONResponse(
         {"ok": False, "error": "unmute_removed",
-         "detail": "Unmute was removed. Use Open Gate to play again."},
+         "detail": "Unmute was removed. Apply the venue levels to play again."},
         status_code=410)
 
 

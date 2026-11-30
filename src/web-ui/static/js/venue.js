@@ -5,8 +5,9 @@
  *   - Venue dropdown (from list_venues RPC via REST)
  *   - Venue detail display (gains, delays, coefficients per channel)
  *   - Apply button (calls set_venue)
- *   - Gate open/close controls with safety confirmation
- *   - Gate status indicator
+ *   - F-609 (UX r1 0fa7ae34): a read-only Output line. The one output
+ *     control (MUTE / "MUTED · Apply venue levels…") is in the status bar
+ *     (output-control.js); this tab has no gate buttons.
  *
  * Data flow:
  *   venue.js -> /api/v1/venue/* -> venue_routes.py -> GraphManager RPC
@@ -17,18 +18,14 @@
 (function () {
 
     var currentVenue = null;   // active venue name
-    var gateOpen = false;      // drives the Open/Close buttons
     // What the server says (gate.state on /ws/system): "open", "closed" or
-    // "unknown"; null until the first reading. UX: unknown (and no reading
-    // yet) shows UNKNOWN in red, a running mute sweep shows MUTING in red,
-    // both as the gate banner does.
+    // "unknown"; null until the first reading. Unknown (and no reading yet)
+    // shows UNKNOWN in red, a running mute sweep MUTING in red, as the gate
+    // banner does.
     var serverState = null;
     var muting = false;
-    // After this tab's own Open/Close, a /ws/system reading taken just before
-    // GM applied it must not flip the indicator back (GM is polled ~0.5 s).
-    var OWN_ACTION_HOLD_MS = 1500;
-    var holdUntil = 0;
-    var hasPending = false;
+    var closeReason = null;    // GM's close reason (F-320 E c2)
+    var watchdogMissing = null; // the safety mute's missing nodes, or null
 
     // -- Helpers --
 
@@ -46,36 +43,34 @@
         return db.toFixed(1);
     }
 
-    // -- Gate UI update --
+    // -- Output line (read-only, F-609) --
+
+    function outputLine() {
+        var venue = currentVenue ? "venue " + currentVenue : "no venue loaded";
+        if (muting) {
+            return { text: "MUTING… · " + venue, cls: "c-danger" };
+        }
+        if (serverState === "open") {
+            return { text: "PLAYING · " + venue +
+                     " · press MUTE at the top to silence", cls: "c-safe" };
+        }
+        if (serverState === "closed") {
+            var reason = watchdogMissing ?
+                "safety mute, missing: " + watchdogMissing.join(", ") : closeReason;
+            return { text: "MUTED" + (reason ? " (" + reason + ")" : "") +
+                     " · " + venue + " · use the button at the top to apply " +
+                     "the venue levels", cls: "" };
+        }
+        return { text: "UNKNOWN · outputs may be live · press MUTE at the top",
+                 cls: "c-danger" };
+    }
 
     function updateGateUI() {
-        var indicator = document.getElementById("gate-indicator");
-        var venueLabel = document.getElementById("gate-venue-label");
-        var openBtn = document.getElementById("gate-open-btn");
-        var closeBtn = document.getElementById("gate-close-btn");
-
-        if (indicator) {
-            if (muting) {
-                indicator.textContent = "MUTING";
-                indicator.className = "gate-indicator gate-closed c-danger";
-            } else if (serverState === "unknown" || serverState === null) {
-                indicator.textContent = "UNKNOWN";
-                indicator.className = "gate-indicator gate-closed c-danger";
-            } else {
-                indicator.textContent = gateOpen ? "OPEN" : "CLOSED";
-                indicator.className = "gate-indicator " + (gateOpen ? "gate-open" : "gate-closed");
-            }
-        }
-        if (venueLabel) {
-            venueLabel.textContent = currentVenue
-                ? ("Venue: " + currentVenue)
-                : "No venue loaded";
-        }
-        if (openBtn) {
-            openBtn.disabled = gateOpen || !currentVenue;
-        }
-        if (closeBtn) {
-            closeBtn.disabled = !gateOpen;
+        var line = outputLine();
+        var el = document.getElementById("cfg-output-line");
+        if (el) {
+            el.textContent = line.text;
+            el.className = "oc-output-line" + (line.cls ? " " + line.cls : "");
         }
     }
 
@@ -157,8 +152,6 @@
             })
             .then(function (data) {
                 currentVenue = data.venue || null;
-                gateOpen = data.gate_open || false;
-                hasPending = data.has_pending_gains || false;
                 updateGateUI();
 
                 // Pre-select current venue in dropdown
@@ -168,7 +161,7 @@
                 }
             })
             .catch(function (err) {
-                setStatus("gate-status", "Failed to get gate status: " + err.message, "c-danger");
+                setStatus("venue-status", "Failed to get the venue: " + err.message, "c-danger");
             });
     }
 
@@ -209,8 +202,6 @@
             .then(function (data) {
                 if (data.ok) {
                     currentVenue = name;
-                    gateOpen = data.gate_open || false;
-                    hasPending = data.has_pending_gains || false;
                     updateGateUI();
                     setStatus("venue-status", "Venue '" + name + "' loaded", "c-safe");
                     fetchVenueDetail(name);
@@ -226,146 +217,10 @@
             });
     }
 
-    function openGate() {
-        // Safety confirmation dialog
-        var msg = "Open the audio gate?\n\n" +
-            "This will apply venue gains to the signal chain. " +
-            "Ensure amplifiers are at safe levels before proceeding.\n\n" +
-            "Venue: " + (currentVenue || "none");
-        if (!window.confirm(msg)) return;
-
-        openRefusalShown = false;
-        setStatus("gate-status", "Opening gate...", "c-warning");
-        var openBtn = document.getElementById("gate-open-btn");
-        if (openBtn) openBtn.disabled = true;
-
-        fetch("/api/v1/venue/gate/open", {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: "{}"
-        })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                if (data.ok) {
-                    gateOpen = true;
-                    holdUntil = Date.now() + OWN_ACTION_HOLD_MS;
-                    updateGateUI();
-                    setStatus("gate-status", "Gate opened", "c-safe");
-                    gainsChanged();
-                } else if (data.error === "limiter_missing" ||
-                           data.error === "limiter_mismatch") {
-                    // UX r2 b8717e63 states 2/3: the server's words, which
-                    // name the speaker; the status-bar chips turn red.
-                    setStatus("gate-status", data.detail, "c-danger");
-                    if (openBtn) openBtn.disabled = false;
-                } else if (OPEN_REFUSED[data.error]) {
-                    // F-439 W8 (UX 428b03d6, fff8391d): keyed on the exact
-                    // code; the button stays usable, no auto-retry.
-                    setStatus("gate-status", OPEN_REFUSED[data.error], "c-danger");
-                    openRefusalShown = true;
-                    if (openBtn) openBtn.disabled = false;
-                } else {
-                    setStatus("gate-status", "Error: " + (data.detail || data.error || "unknown"), "c-danger");
-                    if (openBtn) openBtn.disabled = false;
-                }
-            })
-            .catch(function (err) {
-                setStatus("gate-status", "Request failed: " + err.message, "c-danger");
-                if (openBtn) openBtn.disabled = false;
-            });
-    }
-
-    // F-439 W8a/W8b: Open Gate refused (409) during a mute sweep, or after a
-    // mute that was not verified (and F-320 E: GM still confirming every
-    // gain at 0).  Only these codes, from this endpoint.
-    var OPEN_REFUSED = {
-        // F-320 E (UX r1 74edd8a7): GM is confirming every gain at 0.
-        gate_state_unknown: "Not opened: the system is still checking that " +
-            "every output is at 0 (normally a few seconds after a start). " +
-            "Try again in a moment.",
-        mute_in_progress: "Open Gate refused: a mute is still running. Wait " +
-            "until it finishes, then try again.",
-        mute_unverified: "Open Gate refused: the last mute could not be " +
-            "confirmed, so outputs may still be live. Press MUTE until it " +
-            "succeeds, then open the gate. If MUTE keeps failing, turn the " +
-            "amps and IEM/headphone feeds off."
-    };
-    var openRefusalShown = false;
-    var lastCloseReason = null;
-
-    // W8: the refusal text stays until the next Open Gate or a good MUTE.
-    document.addEventListener("pi-audio-mute", function (ev) {
-        if (openRefusalShown && ev.detail && ev.detail.ok === true) {
-            openRefusalShown = false;
-            setStatus("gate-status", "", "");
-        }
-    });
-
-    function closeGate() {
-        openRefusalShown = false;  // replaced by the Close Gate outcome
-        setStatus("gate-status", "Closing gate...", "c-warning");
-        var closeBtn = document.getElementById("gate-close-btn");
-        if (closeBtn) closeBtn.disabled = true;
-
-        fetch("/api/v1/venue/gate/close", {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: "{}"
-        })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                if (data.ok) {
-                    gateOpen = false;
-                    holdUntil = Date.now() + OWN_ACTION_HOLD_MS;
-                    updateGateUI();
-                    setStatus("gate-status", "Gate closed", "c-safe");
-                    reportMute(true);
-                    gainsChanged();
-                } else {
-                    closeGateFailed(data);
-                }
-            })
-            .catch(function () {
-                closeGateFailed(null);
-            });
-    }
-
-    // F-439 W3 (UX 16265b4e): failure text keyed by the error code.  The
-    // button stays usable, because the text says to press it again.
-    var CLOSE_RETRY = " Press Close Gate or MUTE again. If it fails again, " +
-        "turn the amps and IEM/headphone feeds off.";
-
-    function closeGateFailed(data) {
-        var text;
-        if (data && data.error === "mute_unverified") {
-            var zeroed = data.zeroed || [];
-            var open = (data.channels || []).filter(function (ch) {
-                return zeroed.indexOf(ch) < 0;
-            });
-            text = "Close Gate FAILED: could not confirm all outputs at zero" +
-                (open.length ? " (not confirmed: " + open.join(", ") + ")" : "") +
-                "." + CLOSE_RETRY;
-        } else {
-            // close_gate_failed, any other error, or no answer at all
-            text = "Close Gate FAILED: gate could not be closed. Outputs may " +
-                "still be live." + CLOSE_RETRY;
-        }
-        setStatus("gate-status", text, "c-danger");
-        var closeBtn = document.getElementById("gate-close-btn");
-        if (closeBtn) closeBtn.disabled = false;
-        reportMute(false);
-    }
-
     // UX (WS-A, owner-found): the applied gains changed on the server; the
     // Config tab re-reads them (never a stale "-inf").
     function gainsChanged() {
         document.dispatchEvent(new CustomEvent("pi-audio-gains-changed"));
-    }
-
-    function reportMute(ok) {
-        // gate-banner.js shows MUTE FAILED until a mute succeeds (W1/W2)
-        document.dispatchEvent(new CustomEvent("pi-audio-mute",
-            { detail: { ok: ok } }));
     }
 
     // -- Event binding --
@@ -387,16 +242,6 @@
         if (applyBtn) {
             applyBtn.addEventListener("click", applyVenue);
         }
-
-        var openBtn = document.getElementById("gate-open-btn");
-        if (openBtn) {
-            openBtn.addEventListener("click", openGate);
-        }
-
-        var closeBtn = document.getElementById("gate-close-btn");
-        if (closeBtn) {
-            closeBtn.addEventListener("click", closeGate);
-        }
     }
 
     // -- View lifecycle --
@@ -415,48 +260,31 @@
             bindEvents();
         },
         onSystem: function (data) {
-            var gate = data && data.gate;
-            if (!gate) return;
-            // The gate STATE (open/closed/unknown) on every /ws/system message,
-            // as the gate banner and the MUTE button use it: a gate change made
-            // anywhere else (the API, another tab, the status-bar MUTE, GM's
-            // watchdog / standby / gain-integrity close) reaches this tab too.
-            var st = gate.state === "open" || gate.state === "closed" ?
-                gate.state : "unknown";
-            var nowMuting = gate.mute_in_progress === true;
-            var held = Date.now() < holdUntil;
-            var differs = st !== "unknown" && (st === "open") !== gateOpen && !held;
-            if (differs || st !== serverState || nowMuting !== muting) {
-                serverState = st;
-                muting = nowMuting;
-                if (differs) {
-                    gateOpen = st === "open";
-                    if (gateOpen && gate.venue) currentVenue = gate.venue;
-                }
-                updateGateUI();
+            if (!data) return;
+            var gate = data.gate;
+            var alerts = data.safety_alerts;
+            var before = JSON.stringify([serverState, muting, currentVenue,
+                                         closeReason, watchdogMissing]);
+            if (gate) {
+                // The gate STATE on every /ws/system message, as the banner and
+                // the MUTE button use it: a change made anywhere (the API,
+                // another tab, MUTE, GM's watchdog / gain-integrity close)
+                // reaches this tab too.
+                serverState = gate.state === "open" || gate.state === "closed" ?
+                    gate.state : "unknown";
+                muting = gate.mute_in_progress === true;
+                if (gate.venue) currentVenue = gate.venue;
+                // F-320 E c2 (AE): why GM closed the gate on its own; shown
+                // until the next open.
+                closeReason = gate.close_reason || null;
             }
-            // F-320 E c2 (AE): GM closed (kept closed) the gate on its own
-            // after a closed-gate gain; its reason shows in the state line
-            // until the next open.
-            var cr = gate.close_reason || null;
-            if (cr !== lastCloseReason) {
-                lastCloseReason = cr;
-                if (cr) setStatus("gate-status", "Gate closed: " + cr, "c-warning");
+            if (alerts) {
+                watchdogMissing = alerts.watchdog_latched === true ?
+                    (alerts.watchdog_missing_nodes || []) : null;
             }
-            // Gate events (if ever forwarded) also give a close reason.
-            var type = gate.type || gate.event;
-            if (type === "gate_opened") {
-                gateOpen = true;
-                currentVenue = gate.venue || currentVenue;
-                updateGateUI();
-            } else if (type === "gate_closed") {
-                gateOpen = false;
-                updateGateUI();
-                if (gate.reason && gate.reason !== "close_gate RPC") {
-                    setStatus("gate-status",
-                        "Gate closed: " + gate.reason, "c-warning");
-                }
-            }
+            var after = JSON.stringify([serverState, muting, currentVenue,
+                                        closeReason, watchdogMissing]);
+            if (after !== before) updateGateUI();
         }
     });
 

@@ -6,6 +6,7 @@
     <title>mugge</title>
     <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
     <link rel="stylesheet" href="/static/style.css?v=55">
+    <link rel="stylesheet" href="/static/css/output-control.css?v=3">
 </head>
 <body>
 
@@ -32,8 +33,7 @@
 
 <!-- US-126: Persistent audio gate banner — visible on ALL tabs when gate closed -->
 <div id="gate-banner" class="gate-banner" style="display:none">
-    <span class="gate-banner-text">AUDIO GATE CLOSED — No audio output</span>
-    <a class="gate-banner-link" href="#" onclick="PiAudio.switchView('config'); return false;">Open in Config</a>
+    <span class="gate-banner-text">MUTED — no audio output</span>
 </div>
 
 <!-- Persistent status bar (36px) — visible on ALL tabs -->
@@ -139,7 +139,7 @@
 
     <!-- Anchor: panic button + mode badge -->
     <div class="sb-anchor">
-        <button class="sb-panic-btn" id="sb-panic-btn" data-testid="panic-button" title="Mute all outputs now (closes the audio gate)">MUTE</button>
+        <button class="sb-panic-btn" id="sb-panic-btn" data-testid="panic-button" title="Mute all outputs now">MUTE</button>
         <span class="sb-mode-badge c-grey" id="sb-mode" title="Click to switch mode">--</span>
         <!-- F-161: Mode switcher dropdown -->
         <div class="sb-mode-dropdown hidden" id="sb-mode-dropdown">
@@ -424,25 +424,9 @@
 
         <!-- Right column: gate control -->
         <div class="cfg-column">
-            <div class="cfg-section" id="cfg-audio-gate">
-                <div class="cfg-section-title" title="D-063 audio gate — controls whether gains are applied to the signal chain">AUDIO GATE</div>
-                <div class="gate-status-row">
-                    <span class="gate-indicator" id="gate-indicator" title="Gate state: CLOSED = all gains zeroed, OPEN = venue gains active">CLOSED</span>
-                    <span class="gate-venue-label" id="gate-venue-label">No venue loaded</span>
-                </div>
-                <div class="gate-actions">
-                    <button class="cfg-apply-btn gate-open-btn" id="gate-open-btn" disabled
-                            title="Open gate: apply venue gains to the signal chain. Requires loaded venue.">OPEN GATE</button>
-                    <button class="cfg-reset-btn gate-close-btn" id="gate-close-btn" disabled
-                            title="Close gate: zero all gains immediately (safe)">CLOSE GATE</button>
-                </div>
-                <div class="gate-status" id="gate-status"></div>
-                <div class="gate-info">
-                    <div class="gate-info-text">
-                        Gate starts CLOSED on boot. All gains are zero until explicitly opened.
-                        Watchdog mute closes the gate automatically.
-                    </div>
-                </div>
+            <div class="cfg-section" id="cfg-output">
+                <div class="cfg-section-title" title="F-609: the one output control is the button at the top right">OUTPUT</div>
+                <div class="oc-output-line" id="cfg-output-line" data-testid="output-line">UNKNOWN · outputs may be live · press MUTE at the top</div>
             </div>
         </div>
     </div>
@@ -544,7 +528,7 @@
                 </div>
                 <div class="fir-deploy-actions">
                     <button class="cfg-apply-btn fir-deploy-btn" id="fir-deploy-btn" type="button" disabled
-                            title="Close the gate, check the filters and store them as a new version (applies at the next audio engine restart)">
+                            title="Mute, check the filters and store them as a new version (applies at the next audio engine restart)">
                         DEPLOY TO PI
                     </button>
                     <span class="fir-spinner hidden" id="fir-deploy-spinner"></span>
@@ -553,7 +537,7 @@
                 <div class="fir-deploy-result hidden" id="fir-deploy-result"></div>
                 <div class="fir-reload-section hidden" id="fir-reload-section">
                     <div class="fir-reload-warning">
-                        Amps off? New filters take effect when the audio engine restarts. The restart resets the USBStreamer, which can thump through the amps. The gate stays closed afterwards; open it again when you are ready.
+                        Amps off? New filters take effect when the audio engine restarts. The restart resets the USBStreamer, which can thump through the amps. Outputs stay muted afterwards; press MUTED · Apply venue levels… when you are ready.
                     </div>
                     <label class="fir-reload-confirm-label">
                         <input type="checkbox" id="fir-reload-confirm-cb">
@@ -561,7 +545,7 @@
                     </label>
                     <div class="fir-deploy-actions">
                         <button class="cfg-apply-btn fir-reload-btn" id="fir-reload-btn" type="button" disabled
-                                title="Close the gate and restart the audio engine with the new filters">
+                                title="Mute all outputs and restart the audio engine with the new filters">
                             RESTART AUDIO ENGINE
                         </button>
                         <span class="fir-spinner hidden" id="fir-reload-spinner"></span>
@@ -1366,7 +1350,8 @@
 </div>
 
 <script src="/static/js/app.js?v=51"></script>
-<script src="/static/js/statusbar.js?v=54"></script>
+<script src="/static/js/output-control.js?v=2"></script>
+<script src="/static/js/statusbar.js?v=56"></script>
 <script src="/static/js/fft-pipeline.js?v=49"></script>
 <script src="/static/js/spectrum-renderer.js?v=49"></script>
 <script src="/static/js/spectrum.js?v=50"></script>
@@ -1374,13 +1359,13 @@
 <script src="/static/js/dashboard.js?v=49"></script>
 <script src="/static/js/system.js?v=49"></script>
 <script src="/static/js/graph.js?v=50"></script>
-<script src="/static/js/config.js?v=50"></script>
-<script src="/static/js/venue.js?v=54"></script>
-<script src="/static/js/gate-banner.js?v=52"></script>
-<script src="/static/js/speaker-config.js?v=52"></script>
+<script src="/static/js/config.js?v=51"></script>
+<script src="/static/js/venue.js?v=55"></script>
+<script src="/static/js/gate-banner.js?v=53"></script>
+<script src="/static/js/speaker-config.js?v=53"></script>
 <script src="/static/js/hardware-config.js?v=49"></script>
 <script src="/static/js/protection.js?v=49"></script>
-<script src="/static/js/filter-gen.js?v=50"></script>
+<script src="/static/js/filter-gen.js?v=53"></script>
 <script src="/static/js/filter-versions.js?v=49"></script>
 <script src="/static/js/transfer-function.js?v=50"></script>
 <script src="/static/js/measure.js?v=50"></script>

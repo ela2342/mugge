@@ -47,14 +47,15 @@
 
     // F-439 refusal texts (UX f05b5f4a, 9c7109b4).
     var GATE_REFUSED_TEXT = {
-        gate_closed: ["Not applied: the audio gate is closed, so no gain was " +
-            "changed. Gains can only be changed while the gate is open.", "c-warning"],
-        gate_unknown: ["Not applied: the audio gate state could not be checked, " +
+        // F-609 (UX r1 0fa7ae34 section 3).
+        gate_closed: ["Not applied: outputs are muted, so no gain was " +
+            "changed. Apply the venue levels first.", "c-warning"],
+        gate_unknown: ["Not applied: the output state could not be checked, " +
             "so no gain was changed. Try again; if this keeps happening, check " +
             "that the audio services are running.", "c-danger"]
     };
-    var GATE_REFUSED_DEFAULT = ["Not applied: the audio gate is not confirmed " +
-        "open, so no gain was changed.", "c-warning"];
+    var GATE_REFUSED_DEFAULT = ["Not applied: outputs are not confirmed " +
+        "playing, so no gain was changed.", "c-warning"];
     var INVALID_GAIN_TEXT = "Not applied: invalid gain value, so no gain was changed.";
 
     // -- Helpers --
