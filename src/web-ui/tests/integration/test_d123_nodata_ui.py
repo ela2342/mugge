@@ -234,8 +234,11 @@ def test_pending_restart_note(page):
             "profile": S218, "generation": "g8", "loaded_generation": "g7",
             "pending": True})))
     _open_config(page)
-    expect(page.locator('[data-testid="spk-pending-restart"]')).to_have_text(
-        "These values apply after the next restart.", timeout=UI_TIMEOUT_MS)
+    note = page.locator('[data-testid="spk-pending-restart"]')
+    expect(note).to_have_text(       # UX's final wording, verbatim
+        "These values apply after the next audio engine restart; until then the "
+        "previous set (g7) is still playing.", timeout=UI_TIMEOUT_MS)
+    expect(note).to_have_class(re.compile(r"\bc-warning\b"))     # amber
     expect(_box(page)).to_have_count(1)
 
 

@@ -326,16 +326,20 @@
     // F-637 (Arch): the Speakers tab edits `current`; while PipeWire still
     // runs an older generation, say so, so it never contradicts a
     // measurement (which uses the loaded one).
-    var PENDING_RESTART_TEXT = "These values apply after the next restart.";
+    // UX's final wording; <gN> = the generation PipeWire is still playing.
+    var PENDING_RESTART_TEXT = "These values apply after the next audio engine " +
+        "restart; until then the previous set ({gen}) is still playing.";
     var pendingRestart = false;
+    var loadedGeneration = null;
 
     function renderLimiterBoxes(name, notices) {
         var holder = $("spk-nodata-boxes");
         if (!holder) return;
         boxesProfile = { name: name, notices: notices || [] };
-        var html = pendingRestart ?
-            '<div class="lim-notice-line" data-testid="spk-pending-restart">' +
-            escapeHtml(PENDING_RESTART_TEXT) + '</div>' : "";
+        var html = pendingRestart && loadedGeneration ?
+            '<div class="lim-notice-line c-warning" data-testid="spk-pending-restart">' +
+            escapeHtml(PENDING_RESTART_TEXT.replace("{gen}", loadedGeneration)) +
+            '</div>' : "";
         for (var i = 0; i < boxesProfile.notices.length; i++) {
             var n = boxesProfile.notices[i];
             if (n.kind === "no_power_data") {
@@ -446,6 +450,7 @@
         fetchJson(API + "/active-profile")
             .then(function (act) {
                 pendingRestart = !!(act.body && act.body.pending);
+                loadedGeneration = (act.body && act.body.loaded_generation) || null;
                 go(name || (act.body && act.body.profile));
             })
             .catch(function () { go(name); });
