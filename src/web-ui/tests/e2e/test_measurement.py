@@ -23,8 +23,6 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from fixtures.f262 import XFAIL_REASON, F262Signature, raise_if_f262
-
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 SCREENSHOTS_DIR = Path("/tmp/pi4audio-e2e-screenshots/local-demo")
@@ -242,9 +240,7 @@ class TestLocalDemoBrowserUI:
 class TestLocalDemoMeasurementBrowser:
     """Drive a full measurement session through the browser UI."""
 
-    # QE (F-631): xfail ONLY F-262's exact signature; anything else FAILS,
-    # an unexpected pass turns red (strict).
-    @pytest.mark.xfail(reason=XFAIL_REASON, raises=F262Signature, strict=True)
+    # F-631 fix (QE): no xfail; the session must complete.
     def test_full_session_browser(self, demo_page, local_demo_url):
         """Click START, wait for COMPLETE — full E2E through browser."""
         _ensure_gate_open(local_demo_url)
@@ -292,7 +288,6 @@ class TestLocalDemoMeasurementBrowser:
             }""",
             timeout=SESSION_TIMEOUT)
         status = _api_get(local_demo_url, "/api/v1/measurement/status")
-        raise_if_f262(status)
         assert status.get("state") == "complete", (
             f"Expected complete, got {status.get('state')}. "
             f"Error: {status.get('error_message', 'none')}")

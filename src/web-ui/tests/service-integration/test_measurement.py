@@ -19,8 +19,6 @@ import urllib.request
 
 import pytest
 
-from fixtures.f262 import XFAIL_REASON, F262Signature, raise_if_f262
-
 
 pytestmark = [pytest.mark.service_integration, pytest.mark.slow]
 
@@ -207,13 +205,12 @@ def completed_session(local_demo_url):
 class TestLocalDemoMeasurementAPI:
     """Drive a full measurement session via REST API against local-demo."""
 
-    # QE (F-631): xfail ONLY F-262's exact signature; anything else FAILS,
-    # an unexpected pass turns red (strict).
-    @pytest.mark.xfail(reason=XFAIL_REASON, raises=F262Signature, strict=True)
+    # F-631 fix (QE): no xfail; the session must complete (the deploy step
+    # itself is measure-only until US-174d). A failure names the channel,
+    # the check and its value (F-631 error text).
     def test_full_session_api(self, completed_session):
         """POST /measurement/start with 1 channel completes end-to-end."""
         data = completed_session
-        raise_if_f262(data)
         assert data["state"] == "complete", (
             f"Expected complete, got {data['state']}. "
             f"Error: {data.get('error_message', 'none')}")
