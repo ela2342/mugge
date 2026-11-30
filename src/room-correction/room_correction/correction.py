@@ -20,6 +20,8 @@ spatially unstable (they help at the mic position but make things worse
 everywhere else).
 """
 
+import math
+
 import numpy as np
 
 from . import dsp_utils
@@ -28,6 +30,17 @@ from . import target_curves as tc
 
 SAMPLE_RATE = dsp_utils.SAMPLE_RATE
 D009_MARGIN_DB = -0.5
+
+# AE, 2026-10-25 (venue pipeline): level reference band per driver role,
+# the median of the 1/6-octave smoothed magnitude, inside the passband.
+# F-631 (AE): fullrange like highpass; bandpass: see bandpass_reference_band.
+REFERENCE_BANDS_HZ = {
+    "highpass": (400.0, 4000.0),
+    "lowpass": (30.0, 150.0),
+    "fullrange": (400.0, 4000.0),
+}
+# AE, 2026-10-25: never cut deeper than 18 dB.
+MAX_CUT_DB = 18.0
 
 
 def generate_correction_filter(
@@ -207,3 +220,47 @@ def normalize_ir_level(ir, ref_band_hz, sr=SAMPLE_RATE, target_db=0.0,
 
     scale = dsp_utils.db_to_linear(target_db - level_db)
     return ir * scale, level_db
+
+
+# ---------------------------------------------------------------------------
+# F-631: THE correction step, shared by the venue pipeline and the
+# measurement session (AE; Filters > Generate is a separate follow-up).
+# ---------------------------------------------------------------------------
+
+def bandpass_reference_band(low_hz, high_hz):
+    """F-631 (AE): one octave around the geometric centre of a bandpass
+    driver's crossover band, clipped to that band."""
+    centre = math.sqrt(float(low_hz) * float(high_hz))
+    half = math.sqrt(2.0)
+    return (max(float(low_hz), centre / half), min(float(high_hz), centre * half))
+
+
+def speaker_reference_band(profile, speaker_key):
+    """The level reference band of one profile speaker (by filter_type)."""
+    spk = (profile.get("speakers") or {})[speaker_key]
+    filter_type = spk.get("filter_type", "highpass")
+    if filter_type == "bandpass":
+        from .generate_profile_filters import (
+            _normalize_crossover_freqs, _resolve_bandpass_edges)
+        return bandpass_reference_band(
+            *_resolve_bandpass_edges(spk, _normalize_crossover_freqs(profile)))
+    if filter_type not in REFERENCE_BANDS_HZ:
+        raise ValueError(
+            f"no level reference band for filter_type {filter_type!r} ({speaker_key})")
+    return REFERENCE_BANDS_HZ[filter_type]
+
+
+def correction_for_speaker(ir, ref_band_hz, target_curve="flat", n_taps=16384,
+                           sr=SAMPLE_RATE, max_cut_db=MAX_CUT_DB):
+    """One speaker's room correction FIR from its measured IR.
+
+    normalize_ir_level (median over ref_band_hz) -> generate_correction_filter
+    with the target curve and the cut cap (AE 2026-10-25). Returns
+    (correction FIR, the IR's reference level in dB before normalizing).
+    """
+    normalized, level_db = normalize_ir_level(ir, ref_band_hz, sr=sr)
+    fir = generate_correction_filter(
+        normalized, target_curve_name=target_curve, n_taps=n_taps, sr=sr,
+        max_cut_db=max_cut_db)
+    return fir, level_db
+

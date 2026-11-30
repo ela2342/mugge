@@ -62,7 +62,8 @@ import yaml
 
 from . import deploy, dsp_utils
 from . import time_align
-from .correction import generate_correction_filter, normalize_ir_level
+from .correction import MAX_CUT_DB, correction_for_speaker
+from .correction import REFERENCE_BANDS_HZ as _ALL_REFERENCE_BANDS_HZ
 from .export import export_filter
 from .generate_profile_filters import generate_profile_filters
 
@@ -80,13 +81,10 @@ DEFAULT_IDENTITIES_DIR = (
 
 # AE, 2026-10-25: level reference per driver role (median of the
 # 1/6-octave smoothed magnitude). Sats stay clear of the 200 Hz crossover
-# and the box knee; the sub band sits below the crossover.
-REFERENCE_BANDS_HZ = {
-    "highpass": (400.0, 4000.0),
-    "lowpass": (30.0, 150.0),
-}
-# AE, 2026-10-25: never cut deeper than 18 dB.
-MAX_CUT_DB = 18.0
+# and the box knee; the sub band sits below the crossover. The venue
+# pipeline (2-way) keeps exactly these two; the bands and MAX_CUT_DB (18 dB)
+# live in correction.py since F-631.
+REFERENCE_BANDS_HZ = {k: _ALL_REFERENCE_BANDS_HZ[k] for k in ("highpass", "lowpass")}
 
 
 @dataclass(frozen=True)
@@ -275,10 +273,10 @@ def generate_venue_filters(
     target_curve = bundle.profile.get("target_curve", "flat")
     corrections, levels = {}, {}
     for spk_key in speakers:
-        normalized, levels[spk_key] = normalize_ir_level(
-            acoustic_irs[spk_key], reference_band(bundle, spk_key), sr=sr)
-        corrections[spk_key] = generate_correction_filter(
-            normalized, target_curve_name=target_curve, n_taps=n_taps, sr=sr,
+        # F-631: THE shared correction step (also the measurement session's).
+        corrections[spk_key], levels[spk_key] = correction_for_speaker(
+            acoustic_irs[spk_key], reference_band(bundle, spk_key),
+            target_curve=target_curve, n_taps=n_taps, sr=sr,
             max_cut_db=max_cut_db)
 
     combined = generate_profile_filters(

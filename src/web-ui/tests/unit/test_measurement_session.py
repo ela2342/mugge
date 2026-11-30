@@ -1221,3 +1221,63 @@ class TestF631FilterGenLogsTheFailure:
             "Filter verification failed: sat_left: minimum phase: energy in the "
             "first half 50.0% (needs > 90%), peak at sample 3000 = 18.3% of the "
             "length (needs < 10%)")
+
+
+# ---------------------------------------------------------------------------
+# F-631 fix (AE): the session corrects the measured IRs with THE shared step
+# ---------------------------------------------------------------------------
+
+class TestF631SessionUsesTheSharedCorrection:
+    """The (averaged) IRs are measurements: the session passes the shared
+    correction step's FIRs, not the raw IRs, to generate_profile_filters,
+    and still saves the raw IRs (Filters > Generate reads them)."""
+
+    def test_corrections_not_raw_irs(self, tmp_path):
+        import soundfile as sf
+        import room_correction.generate_profile_filters as gpf
+        rng = np.random.default_rng(7)
+        raw = {"sat_left": rng.standard_normal(20000) * np.exp(-np.arange(20000) / 2000),
+               "sub1": rng.standard_normal(20000) * np.exp(-np.arange(20000) / 4000)}
+        calls, seen = [], {}
+
+        def fake_correction(ir, band, target_curve="flat", n_taps=16384, sr=48000,
+                            max_cut_db=18.0):
+            calls.append((len(ir), tuple(band), target_curve, n_taps, sr))
+            fir = np.zeros(n_taps)
+            fir[0] = 0.5
+            return fir, -12.0
+
+        real_gpf = gpf.generate_profile_filters
+
+        def spy_gpf(*a, **kw):
+            seen.update(kw.get("correction_filters") or {})
+            return real_gpf(*a, **kw)
+
+        session = _make_session(output_dir=str(tmp_path))
+        session._config.profile_name = "test-profile"
+        with patch.object(session, "_build_correction_filters", return_value=raw), \
+             patch("room_correction.correction.correction_for_speaker",
+                   side_effect=fake_correction), \
+             patch("room_correction.generate_profile_filters.generate_profile_filters",
+                   side_effect=spy_gpf):
+            _filter_gen_with_mocks(session, _PROFILE_2WAY, _IDENTITIES_2WAY)
+
+        bands = {c[1] for c in calls}
+        assert len(calls) == 2
+        assert bands == {(400.0, 4000.0), (30.0, 150.0)}     # highpass, lowpass
+        assert all(c[2] == _PROFILE_2WAY.get("target_curve", "flat") for c in calls)
+        assert set(seen) == {"sat_left", "sub1"}
+        for k, fir in seen.items():
+            assert fir[0] == 0.5 and not np.any(fir[1:])     # the correction, not the IR
+        saved, _ = sf.read(os.path.join(session.run_dir, "impulse_responses",
+                                        "ir_sat_left.wav"), dtype="float64")
+        assert np.allclose(saved[:len(raw["sat_left"])], raw["sat_left"], atol=1e-5)
+
+    def test_crossover_only_without_irs(self, tmp_path):
+        session = _make_session(output_dir=str(tmp_path))
+        session._config.profile_name = "test-profile"
+        with patch.object(session, "_build_correction_filters", return_value=None), \
+             patch("room_correction.correction.correction_for_speaker") as corr:
+            result = _filter_gen_with_mocks(session, _PROFILE_2WAY, _IDENTITIES_2WAY)
+        corr.assert_not_called()
+        assert result["all_pass"] is True

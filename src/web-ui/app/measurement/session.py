@@ -1230,6 +1230,23 @@ class MeasurementSession:
                 _export_ir(ir_data, spk_path,
                            n_taps=len(ir_data), sr=sr)
                 log.info("Saved speaker-key IR: %s", spk_path)
+            # F-631 / F-262 (AE): the (averaged) IRs are MEASUREMENTS, not
+            # correction filters. THE shared correction step (the venue
+            # pipeline's): normalize the level in the speaker's reference
+            # band, then target / measured, cut-only, capped at 18 dB.
+            # The raw IRs saved above stay raw (Filters > Generate reads them).
+            from room_correction.correction import (
+                correction_for_speaker, speaker_reference_band)
+            target_curve = profile.get("target_curve", "flat")
+            measured = correction_filters
+            correction_filters = {}
+            for spk_key, ir_data in measured.items():
+                band = speaker_reference_band(profile, spk_key)
+                correction_filters[spk_key], level_db = correction_for_speaker(
+                    ir_data, band, target_curve=target_curve, n_taps=n_taps, sr=sr)
+                log.info("Correction filter for %s: reference band %.0f-%.0f Hz, "
+                         "IR level %.2f dB, target %s", spk_key, band[0], band[1],
+                         level_db, target_curve)
         else:
             log.info("No correction filters — crossover-only generation")
 
