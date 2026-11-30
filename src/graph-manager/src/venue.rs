@@ -439,7 +439,26 @@ pub fn find_venue(dir: &Path, name: &str) -> Result<VenueProfile, String> {
 ///
 /// Returns `(param_name, linear_mult)` pairs in canonical channel order.
 /// D-009: All values capped at 1.0.
+/// F-348 (AE clarification): delays come only from the loaded generation's
+/// delays.json; a venue's delay_ms is ignored. Returns the channels whose
+/// delay_ms is non-zero (each logged as a warning by venue_gains).
+pub fn ignored_delays(profile: &VenueProfile) -> Vec<(String, f64)> {
+    let mut out: Vec<(String, f64)> = profile
+        .channels
+        .iter()
+        .filter(|(_, c)| c.delay_ms != 0.0)
+        .map(|(n, c)| (n.clone(), c.delay_ms))
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
 pub fn venue_gains(profile: &VenueProfile) -> Vec<(String, f64)> {
+    for (ch, d) in ignored_delays(profile) {
+        log::warn!(
+            "venue delay_ms {} on {} is ignored: delays come from the loaded filter generation (delays.json, F-348)",
+            d, ch);
+    }
     CHANNEL_NAMES
         .iter()
         .zip(GAIN_PARAM_NAMES.iter())
@@ -499,6 +518,26 @@ mod tests {
     fn gain_db_to_linear_large_positive_capped() {
         let result = gain_db_to_linear(20.0);
         assert_eq!(result, 1.0);
+    }
+
+    #[test]
+    fn venue_delay_ms_is_ignored_and_listed() {
+        let yaml = (1..=8)
+            .map(|i| {
+                let ch = ["1_sat_l", "2_sat_r", "3_sub1_lp", "4_sub2_lp", "5_eng_l", "6_eng_r", "7_iem_l", "8_iem_r"][i - 1];
+                format!("  {}:\n    gain_db: -20\n    delay_ms: {}\n    coefficients: \"dirac.wav\"\n",
+                        ch, if i == 3 { "2.5" } else { "0" })
+            })
+            .collect::<String>();
+        let yaml = format!("name: \"d\"\ndescription: \"x\"\nchannels:\n{}", yaml);
+        match parse_venue(&yaml) {
+            Ok(p) => {
+                assert_eq!(ignored_delays(&p), vec![("3_sub1_lp".to_string(), 2.5)]);
+                // The gains do not depend on delay_ms.
+                assert_eq!(venue_gains(&p).len(), GAIN_PARAM_NAMES.len());
+            }
+            Err(e) => panic!("{}", e),
+        }
     }
 
     #[test]

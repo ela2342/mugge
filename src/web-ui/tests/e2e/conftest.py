@@ -94,3 +94,13 @@ def pytest_addoption(parser):
 
 def pytest_collection_modifyitems(config, items):
     apply_backend_skips(config, items)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """F-614/F-580: expose each phase's report as item.rep_<phase>, so a
+    fixture can record diagnostics only when the test failed."""
+    outcome = yield
+    rep = outcome.get_result()
+    setattr(item, f"rep_{rep.when}", rep)
+

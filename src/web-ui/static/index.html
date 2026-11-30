@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>mugge</title>
     <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
-    <link rel="stylesheet" href="/static/style.css?v=53">
+    <link rel="stylesheet" href="/static/style.css?v=55">
 </head>
 <body>
 
@@ -59,6 +59,12 @@
         <span class="sb-item" title="Clipped channels (click to clear)">
             <span class="sb-label">Clip</span><span class="sb-value c-grey" id="sb-clip">--</span>
         </span>
+        <span class="sb-item sb-limiters" id="sb-limiters">
+            <button type="button" class="sb-lim-chip c-grey" id="sb-lim-L" data-chip="L" data-testid="lim-chip-L" title="Limiter state can't be read.">L ?</button>
+            <button type="button" class="sb-lim-chip c-grey" id="sb-lim-R" data-chip="R" data-testid="lim-chip-R" title="Limiter state can't be read.">R ?</button>
+            <button type="button" class="sb-lim-chip c-grey" id="sb-lim-S1" data-chip="S1" data-testid="lim-chip-S1" title="Limiter state can't be read.">S1 ?</button>
+            <button type="button" class="sb-lim-chip c-grey" id="sb-lim-S2" data-chip="S2" data-testid="lim-chip-S2" title="Limiter state can't be read.">S2 ?</button>
+        </span>
         <span class="sb-item" title="PipeWire xrun count — buffer underruns">
             <span class="sb-label">Xr</span><span class="sb-value c-grey" id="sb-xruns">--</span>
         </span>
@@ -80,6 +86,8 @@
             <span class="sb-label">GM</span><span class="sb-value c-grey" id="sb-fifo-gm">--</span>
         </span>
     </div>
+
+    <!-- D-123: speakers without power data (limiter held at the safe floor) -->
 
     <!-- Safety alerts (F-072: watchdog mute, gain integrity) -->
     <span class="sb-item sb-safety-alert hidden" id="sb-safety-alert"
@@ -615,6 +623,8 @@
 
     <!-- Speaker configuration (US-089) -->
     <div class="cfg-layout cfg-speakers-layout" id="cfg-speakers">
+        <!-- D-123 (UX r4 §2): one box per speaker without power data -->
+        <div class="spk-nodata-boxes" id="spk-nodata-boxes" data-testid="spk-nodata-boxes" role="status"></div>
         <!-- Left column: lists -->
         <div class="cfg-column">
             <div class="cfg-section">
@@ -1355,22 +1365,22 @@
     <div class="reconnect-detail" id="reconnect-detail">Reconnecting...</div>
 </div>
 
-<script src="/static/js/app.js?v=50"></script>
-<script src="/static/js/statusbar.js?v=51"></script>
+<script src="/static/js/app.js?v=51"></script>
+<script src="/static/js/statusbar.js?v=54"></script>
 <script src="/static/js/fft-pipeline.js?v=49"></script>
 <script src="/static/js/spectrum-renderer.js?v=49"></script>
 <script src="/static/js/spectrum.js?v=50"></script>
 <script src="/static/js/spl-global.js?v=50"></script>
 <script src="/static/js/dashboard.js?v=49"></script>
 <script src="/static/js/system.js?v=49"></script>
-<script src="/static/js/graph.js?v=49"></script>
+<script src="/static/js/graph.js?v=50"></script>
 <script src="/static/js/config.js?v=50"></script>
-<script src="/static/js/venue.js?v=51"></script>
-<script src="/static/js/gate-banner.js?v=51"></script>
-<script src="/static/js/speaker-config.js?v=50"></script>
+<script src="/static/js/venue.js?v=54"></script>
+<script src="/static/js/gate-banner.js?v=52"></script>
+<script src="/static/js/speaker-config.js?v=52"></script>
 <script src="/static/js/hardware-config.js?v=49"></script>
 <script src="/static/js/protection.js?v=49"></script>
-<script src="/static/js/filter-gen.js?v=49"></script>
+<script src="/static/js/filter-gen.js?v=50"></script>
 <script src="/static/js/filter-versions.js?v=49"></script>
 <script src="/static/js/transfer-function.js?v=50"></script>
 <script src="/static/js/measure.js?v=50"></script>

@@ -53,10 +53,10 @@ def _probe_ws_port() -> bool:
 
 
 @pytest.fixture(scope="module")
-def ws_url():
+def ws_url(require_stack):
     """Resolve the WebSocket URL, skip if local-demo is not running."""
     if not _probe_ws_port():
-        pytest.skip(
+        require_stack(
             f"Local-demo not reachable at {LOCAL_DEMO_URL}. "
             f"Start with: nix run .#local-demo"
         )

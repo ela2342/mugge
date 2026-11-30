@@ -362,6 +362,17 @@ class TestGateState:
     def test_disconnected_is_unknown(self):
         assert _collector({"gate_open": True}, connected=False).gate_state() == "unknown"
 
+    def test_gm_unknown_wins_over_gate_open(self):
+        """F-320 E: GM says unknown until all 8 gains read back at 0."""
+        fc = _collector({"gate_open": False, "gate_state": "unknown"})
+        assert fc.gate_state() == "unknown"
+        assert _gate_section(fc)["state"] == "unknown"
+        assert _gate_section(fc)["gate_open"] is False
+
+    def test_gm_confirmed_states(self):
+        assert _collector({"gate_open": False, "gate_state": "closed"}).gate_state() == "closed"
+        assert _collector({"gate_open": True, "gate_state": "open"}).gate_state() == "open"
+
     def test_stale_is_unknown(self):
         stale = filterchain_collector.GATE_STATE_MAX_AGE_S + 0.5
         assert _collector({"gate_open": True}, age=stale).gate_state() == "unknown"

@@ -76,13 +76,30 @@ appropriate crossover and protection filters.
     speaker identities it references.
 
 13. Press **Activate**. Activating a profile first mutes all outputs (closes
-    the audio gate and sets every channel gain to zero), then applies the
-    profile. Outputs stay muted afterwards: the red 'AUDIO GATE CLOSED' banner
-    is shown until you press OPEN GATE in the Audio Gate section. Outputs then
-    step straight to venue gain, with no fade-in (F-315). If the mute cannot be
-    confirmed, activation is aborted and the profile is not applied: the
-    previous profile stays active, and some outputs may be silent while others
-    are still live (see step 33 for what to do).
+    the audio gate and sets every channel gain to zero), then stores the
+    profile as a new filter generation (F-348). The profile's status line
+    reads (amber): "Stored <profile name> as <generation>. It takes effect
+    after the audio engine restart (see Filters below). The gate is closed."
+    The profile does not run yet. If the mute cannot be confirmed, nothing is
+    stored: the previous profile stays active, and some outputs may be silent
+    while others are still live (see step 33 for what to do).
+
+    The page scrolls to Config > Filters, where the restart box reads: "Amps
+    off? New filters take effect when the audio engine restarts. The restart
+    resets the USBStreamer, which can thump through the amps. The gate stays
+    closed afterwards; open it again when you are ready." Turn the amps off,
+    tick "The amps are off" (the button stays disabled until you do), and
+    press **RESTART AUDIO ENGINE**. The status reads "Closing the gate and
+    restarting the audio engine..." and then, on success (green): "Audio
+    engine restarted with the new filters. The gate is closed; open it when
+    ready." The profile now runs, with the red 'AUDIO GATE CLOSED' banner
+    shown until you press OPEN GATE in the Audio Gate section. Outputs then
+    step straight to venue gain, with no fade-in (F-315). Opening the gate
+    afterwards applies the venue's levels with the new profile's limits. If
+    the restart does
+    not happen, the status starts with "Not restarted:", "Restart
+    unavailable:", "Reload failed:" or "Reload request failed:", followed by
+    the reason.
 
 14. After activation, confirm in the Config tab that the active profile name
     matches what you selected and the channel assignments look correct.
@@ -106,8 +123,8 @@ room, computes correction filters, and deploys them -- all from the web UI.
 > or reloaded. The generated filters stay in a new run dir for that session,
 > `~/.local/state/pi4audio/measurement/run-*/` (`$XDG_STATE_HOME/pi4audio/measurement/run-*/`
 > if `XDG_STATE_HOME` is set). An `output_dir` sent by the client is ignored.
-> Deploy comes back with US-174d's deploy gate, after the F-348 fix. Steps
-> 22-24 below describe that later behaviour.
+> Deploy comes back only with US-174d's deploy gate; the F-348 fix (#99)
+> does not re-enable it. Steps 22-24 below describe that later behaviour.
 
 ### 4a. Position the Microphone
 
@@ -214,9 +231,9 @@ room, computes correction filters, and deploys them -- all from the web UI.
 
 ### 4f. Deploy
 
-Currently skipped (F-348; see the interim note at the start of Phase 4).
-The wizard shows "Measure only: install disabled until F-348 fix and
-US-174d" and installs nothing.
+Currently skipped until US-174d (see the interim note at the start of Phase 4).
+The wizard shows "Measure only for now: installing filters from a measurement
+comes with a later update (US-174d)." and installs nothing.
 
 22. When filter generation completes, the wizard enters the deploy phase.
     It closes the audio gate, validates the run, and publishes the WAV
@@ -232,7 +249,7 @@ US-174d" and installs nothing.
 
 ### 4g. Verification
 
-Currently skipped (F-348): there is no verification sweep. The wizard
+Currently skipped until US-174d: there is no verification sweep. The wizard
 reports only the static filter-generation checks from 4e.
 
 23. The wizard runs an automatic verification sweep. It plays a new sweep
@@ -255,7 +272,7 @@ reports only the static filter-generation checks from 4e.
 
 24. When all channels pass verification, the wizard shows **COMPLETE**. The
     room correction filters are active and deployed. While deploy is
-    skipped (F-348), **COMPLETE** means only that filters were generated:
+    skipped (until US-174d), **COMPLETE** means only that filters were generated:
     no correction is active.
 
 25. Remove the UMIK-1 from the measurement position. Stow it safely.
@@ -303,6 +320,38 @@ reports only the static filter-generation checks from 4e.
     throughout the performance -- level meters with peak hold, spectrum
     analysis, system health (CPU, temperature, xrun count).
 
+    **Limiter chips.** Four small chips in the status bar, next to the clip
+    counter, on every tab: L (Left), R (Right), S1 (Sub 1), S2 (Sub 2). Each
+    chip shows its speaker's most serious current state. Hover (or tap) a
+    chip for its text. Headphones and IEM have no limiter, so they have no
+    chip. The states, most serious first:
+
+    | Chip | Colour | Meaning | Text |
+    |------|--------|---------|------|
+    | L PEAK 2 | red | a peak got past the limiter; the backstop clip caught it (count shown). The speaker got at most about 0.5 dB over its rating. It stays until you click the chip | "A peak got past the Left limiter. The backstop caught it (2 times). Click to clear." |
+    | L ✕ | red | the limiter is missing: that speaker has no protection, so the gate won't open | "Gate not opened: the Left limiter is missing, so Left is not protected." (mains: "Gate not opened: the mains limiter (Left and Right) is missing, so Left and Right are not protected.") |
+    | L ≠ | red | the limiter setting doesn't match the speaker profile or the loaded filters; the gate won't open until the setup is regenerated | "Gate not opened: the Left limiter setting doesn't match the speaker profile." (or "... the loaded filters.") |
+    | L off | amber | no power data for that speaker and no limiter value set: the output stays silent (D-124) | "No power data for <speaker>: silent until you set its limiter or enter its power data." |
+    | L ✎ | amber | the limiter value was set by you, not from speaker data; never shown as ready or safe | "Limiter set by you: <value> dBFS. Your value, not checked against this speaker." |
+    | L | grey | normal | "Limiter ready." |
+    | L ? | grey | the limiter state can't be read (never shown as ready) | "Limiter state can't be read." |
+
+    - Red only means that protection has failed or is missing. Amber means
+      the limit does not come from speaker data: silent until set (L off), or
+      set by you (L ✎). Nothing blinks.
+    - A slot with no speaker in the profile (sub 2 today) stays silent;
+      GraphManager warns "No speaker on <node>: this output stays silent."
+    - Only a PEAK chip is clickable, and a click only acknowledges it.
+    - When the gate is refused for another reason (a mute running, not
+      confirmed, or the watchdog), the chips don't change; the reason shows
+      in the Config tab's gate line.
+    - Not shown (owner, D-121, "Hide until PW upgrade"): there is no
+      "limiter acting" state (amber "L -3") and there are no gain-reduction
+      bars on the Dashboard. PipeWire 1.6.2 doesn't report how much the
+      limiters are turning down. This is revisited after the PipeWire
+      upgrade. A grey "L" therefore means "ready", not "not limiting right
+      now".
+
 33. The **MUTE** button in the status bar is always available for emergencies.
     One click closes the audio gate and sets every output to zero, without
     dropping the PipeWire stream (no USBStreamer transient). When every output
@@ -310,7 +359,9 @@ reports only the static filter-generation checks from 4e.
     play again, click MUTED (or go to the Config tab), then use **OPEN GATE**
     in the Audio Gate section and confirm. This is not a one-click unmute: plan
     a few seconds for the confirmation. When the gate opens, the outputs step
-    straight back to the venue gain, with no fade-in (F-315).
+    straight back to the venue gain, with no fade-in (F-315). The Audio Gate
+    indicator in the Config tab shows the same gate state as the banner,
+    including MUTING and a red UNKNOWN.
 
     If the mute fails, the button stays on MUTE and a red 'MUTE FAILED'
     banner appears. Press MUTE again. If it fails again, turn the amps and
@@ -334,7 +385,7 @@ reports only the static filter-generation checks from 4e.
 | Gain calibration | 1 min | A few seconds per channel |
 | Sweep measurements (3 positions) | 5-10 min | Includes repositioning the mic |
 | Filter generation | 30 sec | Pipeline runs on Pi |
-| Deploy + verification | 1 min | Automated (currently skipped, F-348) |
+| Deploy + verification | 1 min | Automated (currently skipped until US-174d) |
 | Sound check | 5-10 min | Walk the room, listen |
 | **Total** | **~30-60 min** | From power-on to ready |
 

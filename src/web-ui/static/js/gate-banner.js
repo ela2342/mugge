@@ -85,8 +85,10 @@
                 gate.state : "unknown";
             serverLatched = gate.mute_unverified === true;
             var nowInProgress = gate.mute_in_progress === true;
-            // The sweep ended: its outcome is the server latch (W7).
-            if (inProgress && !nowInProgress) clientMuteFailed = false;
+            // The sweep ended: its outcome is the server latch (W7). A lost
+            // /ws/system (F-608, ``stale``) is no outcome: a failed MUTE here
+            // stays MUTE FAILED.
+            if (inProgress && !nowInProgress && !data.stale) clientMuteFailed = false;
             inProgress = nowInProgress;
             updateBanner();
         }

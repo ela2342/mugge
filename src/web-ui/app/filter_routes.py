@@ -34,6 +34,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 
 from . import gain_guard
+from .names import contained, safe_profile_name
 
 log = logging.getLogger(__name__)
 
@@ -68,6 +69,23 @@ def _profiles_dir() -> Path:
 def _identities_dir() -> Path:
     return _speakers_base() / "identities"
 
+
+# F-348 (Arch N1): the generated conf stays in the run dir as a reference
+# only, named so that nothing (conf.d globbing *.conf) can load it.
+REFERENCE_CONF_NAME = "30-filter-chain-convolver.conf.reference"
+REFERENCE_CONF_HEADER = ("# NOT DEPLOYABLE (F-348, Arch N1): a reference only. It has no limiters, no\n"
+               "# backstop clamps and no delays; installing it would be a SECOND filter chain\n"
+               "# under the same node names. Filters deploy through the coefficient store.\n")
+
+
+def _hardware_dir() -> Path:
+    """The hardware dir (PI4AUDIO_HARDWARE_DIR, as hardware_routes; on the Pi
+    the cfgroot view), else configs/hardware next to configs/speakers."""
+    env = os.environ.get("PI4AUDIO_HARDWARE_DIR")
+    if env and Path(env).is_dir():
+        return Path(env)
+    return _speakers_base().parent / "hardware"
+
 # Default directories (overridable via env vars for testing)
 DEFAULT_OUTPUT_DIR = os.environ.get(
     "PI4AUDIO_FILTER_OUTPUT_DIR",
@@ -99,6 +117,12 @@ class FilterGenerateRequest(BaseModel):
     n_taps: int = DEFAULT_N_TAPS
     sample_rate: int = DEFAULT_SAMPLE_RATE
     generate_pw_conf: bool = True
+
+    @field_validator("profile")
+    @classmethod
+    def validate_profile(cls, v):
+        # F-596: the name is joined into filesystem paths.
+        return safe_profile_name(v)
 
     @field_validator("mode")
     @classmethod
@@ -237,7 +261,7 @@ def _run_pipeline(req: FilterGenerateRequest) -> dict:
     # Build correction filters based on mode
     correction_filters = None
     if req.mode == "crossover_plus_correction":
-        session_dir = os.path.join(DEFAULT_SESSION_DIR, req.profile)
+        session_dir = contained(DEFAULT_SESSION_DIR, req.profile)  # F-596
         if not os.path.isdir(session_dir):
             raise FileNotFoundError(
                 f"Session directory not found: {session_dir}"
@@ -258,7 +282,7 @@ def _run_pipeline(req: FilterGenerateRequest) -> dict:
     # deploy takes exactly the files of that run.
     timestamp = datetime.now()
     ts = timestamp.strftime("%Y%m%d_%H%M%S")
-    output_dir = os.path.join(DEFAULT_OUTPUT_DIR, req.profile, ts)
+    output_dir = contained(DEFAULT_OUTPUT_DIR, req.profile, ts)  # F-596
 
     combined_filters = generate_profile_filters(
         profile=profile,
@@ -339,8 +363,8 @@ def _run_pipeline(req: FilterGenerateRequest) -> dict:
             identities_dir=str(_identities_dir()),
             validate=False,  # Already validated above
         )
-        pw_conf_path = os.path.join(output_dir, "30-filter-chain-convolver.conf")
-        Path(pw_conf_path).write_text(pw_conf)
+        pw_conf_path = os.path.join(output_dir, REFERENCE_CONF_NAME)
+        Path(pw_conf_path).write_text(REFERENCE_CONF_HEADER + pw_conf)
         result["pw_conf_path"] = pw_conf_path
 
     return result
@@ -533,11 +557,20 @@ def _run_deploy(req: FilterDeployRequest) -> dict:
     # same function the conf's limiter thresholds were computed with.
     from limiter_ceilings import fir_f_max
     f_max = {n: fir_f_max(files[n]) for n in slots}
+    # F-348 C1/C5: the generation's limiter.json recomputed for these FIRs
+    # and this profile, and its delays.json; GM applies them at open_gate.
+    try:
+        records = cs.records_for(files, manifest["profile"], profile, identities,
+                                 _hardware_dir())
+    except cs.StoreError as exc:
+        return {"deployed": False, "reason": "records_refused",
+                "detail": f"Deployment refused: {exc}", "verification": findings}
     gen = cs.publish(files, {
         "profile": manifest["profile"], "timestamp": manifest.get("timestamp"),
         "source_run": os.path.realpath(run_dir), "speakers": labels,
         "slots": {n: s["speaker"] for n, s in slots.items()},
-        "f_max_hz": {n: None if v is None else round(v, 1) for n, v in f_max.items()}})
+        "f_max_hz": {n: None if v is None else round(v, 1) for n, v in f_max.items()}},
+        records=records)
     return {
         "deployed": True,
         "dry_run": False,

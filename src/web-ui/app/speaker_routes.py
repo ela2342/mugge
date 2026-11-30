@@ -22,7 +22,9 @@ YAML files live under ``configs/speakers/identities/`` and
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import math
 import os
 import pathlib
 import re
@@ -262,6 +264,13 @@ def _validate_identity(data: Any) -> str | None:
         return "'max_boost_db' must be a number"
     if not isinstance(data["mandatory_hpf_hz"], (int, float)):
         return "'mandatory_hpf_hz' must be a number"
+    # D-123: the limiter's power data (optional; null = no data: the speaker
+    # stays silent until its limiter is set, #99). max_power_watts is the AES continuous
+    # rating (AE b6892643).
+    for key in ("max_power_watts", "min_impedance_ohm"):
+        v = data.get(key)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
+            return f"'{key}' must be a positive number or empty"
     return None
 
 
@@ -355,6 +364,13 @@ def _validate_profile(data: Any) -> str | None:
                 return f"speakers.{spk_name}.delay_ms must be a number"
             if spk["delay_ms"] < 0:
                 return f"speakers.{spk_name}.delay_ms must be >= 0"
+        # Optional (D-123): a hand-set limiter ceiling for this speaker slot,
+        # in dBFS; clamped to the amp-chain cap when the limiter is computed.
+        ov = spk.get("limiter_ceiling_override_dbfs")
+        if ov is not None:
+            if isinstance(ov, bool) or not isinstance(ov, (int, float)) or not math.isfinite(ov) or ov > 0:
+                return (f"speakers.{spk_name}.limiter_ceiling_override_dbfs must be "
+                        "a number <= 0 dBFS, or empty")
         # Optional: enclosure_type
         if "enclosure_type" in spk:
             if spk["enclosure_type"] not in _VALID_ENCLOSURE_TYPES:
@@ -628,7 +644,8 @@ def _deep_validate_profile(profile: dict) -> dict:
     for spk_name, spk in speakers.items():
         id_name = spk.get("identity", "")
         identity = identities.get(id_name, {})
-        if identity and identity.get("mandatory_hpf_hz") is None:
+        if identity and identity.get("mandatory_hpf_hz") is None \
+                and not _d031_exempt(identity):
             errors.append({
                 "check": "d031_hpf_missing",
                 "message": (f"Speaker '{spk_name}' ({id_name}): "
@@ -837,6 +854,60 @@ async def validate_profile_endpoint(name: str):
     return result
 
 
+def _limiter_preview(name: str) -> dict:
+    """D-123: the profile's limiter ceilings and notices, computed by THE
+    function (limiter_ceilings) without publishing anything."""
+    from . import filter_routes as fr
+    from . import limiter_notices
+    rc_root = pathlib.Path(__file__).resolve().parents[2] / "room-correction"
+    if str(rc_root) not in sys.path:
+        sys.path.insert(0, str(rc_root))
+    import limiter_ceilings as lc
+    from config_generator import load_profile_with_identities
+    profile, identities = load_profile_with_identities(
+        name, profiles_dir=str(fr._profiles_dir()), identities_dir=str(fr._identities_dir()))
+    amp, dac = lc.hardware(fr._hardware_dir())
+    res = lc.compute_ceilings(profile, identities, amp, dac, None)
+    slots = {n: {k: e.get(k) for k in ("node", "kind", "speaker", "identity", "dbfs", "limit",
+                                       "override_dbfs", "override_clamped", "data_dbfs")}
+             for n, e in res["slots"].items()}
+    for n, e in res["slots"].items():
+        slots[n]["amp_clip_cap_dbfs"] = round(lc._db(e["amp_clip_cap"]), 2)
+    return {"profile": name, "slots": slots, "findings": res["findings"],
+            "notices": limiter_notices.notices(slots, profile, identities)}
+
+
+@router.get("/active-profile")
+async def active_profile():
+    """D-123: the profile of the current coefficient generation (what plays
+    after the next restart / Open Gate), for the Speakers tab boxes."""
+    from . import filter_routes as fr
+    try:
+        cs = fr._store()
+        gen = cs.current_generation()
+        prof = cs.meta(gen).get("profile") if gen else None
+    except Exception:
+        gen, prof = None, None
+    return {"profile": prof, "generation": gen}
+
+
+@router.get("/profiles/{name}/limiter-preview")
+async def limiter_preview(name: str):
+    """D-123: per-slot limiter ceilings (dBFS, limit kind, amp-chain cap) and
+    the no-power-data / user-set notices for this profile."""
+    err = _name_error(name)
+    if err:
+        return err
+    if _read_yaml("profiles", name) is None:
+        return JSONResponse(status_code=404, content={
+            "error": "not_found", "detail": f"Speaker profile '{name}' not found"})
+    try:
+        return await asyncio.to_thread(_limiter_preview, name)
+    except (ValueError, KeyError, OSError) as exc:
+        return JSONResponse(status_code=422, content={
+            "error": "limiter_not_computable", "detail": str(exc)})
+
+
 @router.post("/profiles/{name}/check-mode/{mode}")
 async def check_mode_compatibility(name: str, mode: str):
     """Pre-flight check: can this profile support the requested GM mode?
@@ -904,18 +975,15 @@ async def check_mode_compatibility(name: str, mode: str):
 
 # -- Activate endpoint --------------------------------------------------------
 
-# Active profile marker path (local state, not PW config).
-_ACTIVE_PROFILE_DIR = pathlib.Path(
-    os.environ.get("PI4AUDIO_STATE_DIR",
-                   pathlib.Path.home() / ".config" / "pi4audio")
-)
+# F-348: the active-profile marker is the loaded generation's meta.json
+# "profile" (coeffs_store); activation writes no PipeWire config.
 
-# PW filter-chain config deploy path.
-_PW_CONF_DIR = pathlib.Path(
-    os.environ.get("PI4AUDIO_PW_CONF_DIR",
-                   pathlib.Path.home() / ".config" / "pipewire" / "pipewire.conf.d")
-)
-_PW_CONF_FILENAME = "30-filter-chain-convolver.conf"
+
+
+def _d031_exempt(identity: dict) -> bool:
+    """The documented D-031 exception (config_generator.d031_exempt)."""
+    from config_generator import d031_exempt
+    return d031_exempt(identity)
 
 
 def _compute_target_gains(profile: dict) -> dict[str, float]:
@@ -1054,14 +1122,15 @@ async def _activate_profile_impl(
 ) -> dict:
     """Core activation logic. Returns a result dict.
 
-    Steps:
+    Steps (F-348, brief r2 406d8e82 §2):
     1. Validate profile — reject if errors
     2. Mute: close the D-063 gate, zero and verify every gain (skip in
        mock mode, F-439 B1)
-    3. Generate PW filter-chain config
-    4. Write config file
-    5. Write active-profile marker
-    6. Return target gains for frontend ramp-up (no auto-unmute)
+    3. Generate the profile's crossover FIRs and publish them as a new
+       coefficient generation (validator + recomputed limiter.json +
+       delays.json); the active-profile marker is meta.json "profile"
+    4. Return: restart needed ("Amps off?"), the gate stays closed; no
+       target gains (the venue gains come only via Open Gate)
 
     ``mute`` is an async callable returning a ``gain_guard.MuteResult``
     (``gain_guard.mute_all``) or None.
@@ -1088,63 +1157,23 @@ async def _activate_profile_impl(
                 **muted.fields(),
             }
 
-    # 3. Generate PW filter-chain config
+    # 3. F-348: generate the profile's crossover FIRs and publish them as a
+    # new coefficient generation (the F-581 validator, plus the generation's
+    # limiter.json recomputed by limiter_ceilings and its delays.json). No
+    # PipeWire config is written: the one shipped conf loads `current` at the
+    # next audio-engine restart, with the gate closed.
     try:
-        base = _speakers_dir()
-        profiles_dir = str(base / "profiles") if base else None
-        identities_dir = str(base / "identities") if base else None
-
-        from room_correction.pw_config_generator import generate_filter_chain_conf
-
-        # Extract per-channel delay_ms from profile speakers section.
-        speakers = profile.get("speakers", {})
-        delays_ms = {}
-        for spk_name, spk_cfg in speakers.items():
-            d = spk_cfg.get("delay_ms", 0.0)
-            if isinstance(d, (int, float)) and d > 0:
-                delays_ms[spk_name] = float(d)
-
-        pw_conf = generate_filter_chain_conf(
-            name,
-            delays_ms=delays_ms if delays_ms else None,
-            profiles_dir=profiles_dir,
-            identities_dir=identities_dir,
-            validate=False,  # Already validated above
-        )
+        published = await asyncio.to_thread(_publish_profile, name)
     except Exception as exc:
-        log.error("PW config generation failed: %s", exc)
+        log.error("Profile publish failed: %s", exc)
+        return {"activated": False, "error": "publish_failed", "detail": str(exc)}
+    if not published.get("deployed"):
         return {
             "activated": False,
-            "error": "config_generation_failed",
-            "detail": str(exc),
+            "error": published.get("reason", "publish_failed"),
+            "detail": published.get("detail", ""),
+            "verification": published.get("verification", []),
         }
-
-    # 4. Write PW config file
-    try:
-        conf_dir = _PW_CONF_DIR
-        conf_dir.mkdir(parents=True, exist_ok=True)
-        conf_path = conf_dir / _PW_CONF_FILENAME
-        conf_path.write_text(pw_conf)
-    except Exception as exc:
-        log.error("Failed to write PW config: %s", exc)
-        return {
-            "activated": False,
-            "error": "config_write_failed",
-            "detail": str(exc),
-        }
-
-    # 5. Write active-profile marker
-    try:
-        state_dir = _ACTIVE_PROFILE_DIR
-        state_dir.mkdir(parents=True, exist_ok=True)
-        marker = state_dir / "active-profile.yml"
-        marker.write_text(yaml.dump(
-            {"profile": name, "display_name": profile.get("name", name)},
-            default_flow_style=False,
-        ))
-    except Exception as exc:
-        log.warning("Failed to write active-profile marker: %s", exc)
-        # Non-fatal — config was already deployed
 
     # 6. Compute target gains for ramp-up
     target_gains = _compute_target_gains(profile)
@@ -1160,17 +1189,55 @@ async def _activate_profile_impl(
         "activated": True,
         "profile": name,
         "display_name": profile.get("name", name),
-        "config_path": str(conf_path),
+        "generation": published["generation"],
+        "restart_required": True,
+        "reload_warning": published.get("reload_warning", ""),
+        "gate": "closed",
         "safety_flow": "muted" if not is_mock else "skipped",
-        "target_gains": target_gains,
         "warnings": validation.get("warnings", []),
+        # D-123: no-power-data / user-set notices for this activation.
+        "limiter_notices": _generation_notices(published["generation"], profile),
         "instructions": (
-            "All channels are muted (audio gate closed). Use OPEN GATE "
-            "in the Audio Gate section to play again."
-            if not is_mock else
-            "Mock mode — no PW reload needed. Config file written."
+            "All channels are muted (audio gate closed). The new filters take "
+            "effect when the audio engine restarts; then use OPEN GATE in the "
+            "Audio Gate section to play again."
         ),
     }
+
+
+def _generation_notices(generation: str, profile: dict) -> list[dict]:
+    """D-123: the notices for a published generation, from its own
+    limiter.json (what GM will apply). [] if it cannot be read."""
+    import json as _json
+    from . import filter_routes as fr
+    from . import limiter_notices
+    try:
+        rec = _json.loads((fr._store().root() / generation / "limiter.json").read_text())
+        identities = {}
+        for spk in (profile.get("speakers") or {}).values():
+            ident_name = spk.get("identity")
+            if ident_name and ident_name not in identities:
+                identities[ident_name] = _read_yaml("identities", ident_name) or {}
+        return limiter_notices.notices(rec.get("slots") or {}, profile, identities)
+    except Exception as exc:   # notices must never break an activation
+        log.warning("limiter notices for %s not available: %s", generation, exc)
+        return []
+
+
+def _publish_profile(name: str) -> dict:
+    """F-348: the profile's crossover-only FIRs -> a validated generation.
+
+    The same path as Filters > Generate + Deploy (filter_routes), so an
+    activated profile gets the validator and its recomputed records.
+    """
+    from . import filter_routes as fr
+    gen = fr._run_pipeline(fr.FilterGenerateRequest(
+        profile=name, mode="crossover_only", generate_pw_conf=False))
+    if not gen.get("all_pass"):
+        return {"deployed": False, "reason": "validation_failed",
+                "detail": "The generated filters did not pass verification.",
+                "verification": gen.get("verification", [])}
+    return fr._run_deploy(fr.FilterDeployRequest(output_dir=gen["output_dir"]))
 
 
 @router.post("/profiles/{name}/activate")

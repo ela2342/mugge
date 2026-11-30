@@ -40,10 +40,10 @@ def _probe_server(url: str) -> bool:
 
 
 @pytest.fixture(scope="module")
-def local_demo_url():
+def local_demo_url(require_stack):
     url = os.environ.get("LOCAL_DEMO_URL", "http://localhost:8080")
     if not _probe_server(url):
-        pytest.skip(
+        require_stack(
             f"Local-demo server not reachable at {url}. "
             f"Start it with: nix run .#local-demo")
     return url
@@ -157,12 +157,15 @@ class TestGateBannerWhenOpen:
         _wait_for_ws_data(demo_page_gate_closed)
 
         # Select venue and open gate
+        # F-613 #2 (QE 226f018a): a failing select or Open Gate is a real
+        # defect (e.g. the limiter guard refusing) and FAILS, never skips.
         try:
             _api_post(local_demo_url, "/api/v1/venue/select",
                       {"venue": VENUE_NAME})
             _api_post(local_demo_url, "/api/v1/venue/gate/open")
-        except Exception:
-            pytest.skip("Could not open gate via API")
+        except Exception as exc:
+            body = exc.read().decode(errors="replace") if hasattr(exc, "read") else ""
+            pytest.fail(f"Open Gate via the API failed: {exc} {body}", pytrace=False)
 
         demo_page_gate_closed.wait_for_timeout(GATE_SETTLE_MS)
 

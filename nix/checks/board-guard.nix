@@ -437,6 +437,14 @@ let
       ctl = builtins.listToAttrs (map (kv: { name = builtins.elemAt kv 0; value = builtins.fromJSON (builtins.elemAt kv 1); })
         (builtins.filter builtins.isList (builtins.split ''"([a-z_]+)" = (-?[0-9.e-]+)'' (builtins.elemAt m 1))));
     };
+  # F-348 C5: one speaker delay node's config + controls from the conf.
+  delayCtl = n: let m = builtins.match
+      ''.* name = delay_${n} label = delay config = [{] "max-delay" = ([0-9.e-]+) [}] control = [{] ([^}]*) [}].*'' convCode; in
+    if m == null then null else {
+      maxDelay = builtins.fromJSON (builtins.elemAt m 0);
+      ctl = builtins.listToAttrs (map (kv: { name = builtins.elemAt kv 0; value = builtins.fromJSON (builtins.elemAt kv 1); })
+        (builtins.filter builtins.isList (builtins.split ''"([A-Za-z ()]+)" = (-?[0-9.e-]+)'' (builtins.elemAt m 1))));
+    };
   clampMax = n: let m = builtins.match ''.* name = clamp_${n} label = clamp control = [{] "Min" = (-?[0-9.e-]+) "Max" = ([0-9.e-]+) [}].*'' convCode; in
     if m == null then null else { min = builtins.fromJSON (builtins.elemAt m 0); max = builtins.fromJSON (builtins.elemAt m 1); };
   limChains = { left_hp = [ "limiter_mains:in_l" "limiter_mains:out_l" ]; right_hp = [ "limiter_mains:in_r" "limiter_mains:out_r" ];
@@ -454,21 +462,38 @@ let
     { name = "pinned per r2: ovs 0, lk = at = 2 ms, rt 20 ms, mode 1 (Herm Wide), boost/alr off (limiter r4)"; ok =
         lib.all (inst: let r = limRecord.instances.${inst}; in
             r.ovs == 0 && r.lk == 2.0 && r.at == 2.0 && r.rt == 20.0 && r.mode == 1 && r.boost == 0 && r.alr == 0
-            && r.g_in == 1.0 && r.g_out == 1.0 && r.knee == 1.0 && r.dith == 0 && r.th > 0.003981 && r.th < 1.0)
+            && r.g_in == 1.0 && r.g_out == 1.0 && r.knee == 1.0 && r.dith == 0 && r.th >= 0.003981 && r.th < 1.0)
           (builtins.attrNames limRecord.instances); }
-    { name = "every speaker channel conv -> gain -> limiter -> backstop clamp -> out (limiter r4)"; ok =
+    { name = "every speaker channel conv -> delay -> gain -> limiter -> backstop clamp -> out (limiter r4, F-348 C5)"; ok =
         lib.all (ch: let p = limChains.${ch}; in
-            hasLink "conv_${ch}:Out" "gain_${ch}:In" && hasLink "gain_${ch}:Out" (builtins.head p)
+            hasLink "conv_${ch}:Out" "delay_${ch}:In" && hasLink "delay_${ch}:Out" "gain_${ch}:In"
+            && !(hasLink "conv_${ch}:Out" "gain_${ch}:In")
+            && countIn ''output = "conv_${ch}:Out"'' convCode == 1 && countIn ''input = "gain_${ch}:In"'' convCode == 1
+            && hasLink "gain_${ch}:Out" (builtins.head p)
             && hasLink (lib.last p) "clamp_${ch}:In" && lib.hasInfix ''"clamp_${ch}:Out"'' convCode
             && countIn ''input = "clamp_${ch}:In"'' convCode == 1 && countIn ''output = "gain_${ch}:Out"'' convCode == 1)
           (builtins.attrNames limChains)
         && !(lib.hasInfix ''"gain_left_hp:Out" "gain_right_hp:Out"'' convCode); }
+    { name = "speaker delays = the record: builtin delay, max-delay, boot Delay (s) 0, Feedback/Feedforward 0 (F-348 C5, AE 2e316366)"; ok =
+        lib.all (ch: let r = limRecord.delays."delay_${ch}" or null; m = delayCtl ch; in
+            r != null && m != null && m.maxDelay == r.max_delay_s && r.max_delay_s == 0.05
+            && m.ctl == { "Delay (s)" = r."Delay (s)"; Feedback = r.Feedback; Feedforward = r.Feedforward; }
+            && r."Delay (s)" == 0 && r.Feedback == 0 && r.Feedforward == 0)
+          (builtins.attrNames limChains)
+        && builtins.attrNames (limRecord.delays or {}) == map (ch: "delay_${ch}") (builtins.attrNames limChains); }
+    { name = "the record's cap selector + one amp_clip_cap per speaker channel (F-348 add-3)"; ok =
+        builtins.elem (limRecord.cap_source or "") [ "amp_chain" "shipped_speakers" ]
+        && builtins.attrNames (limRecord.caps or {}) == builtins.attrNames limChains
+        && lib.all (ch: let k = limRecord.caps.${ch}; in
+            k.amp_clip_cap > 0 && k.shipped_ceiling > 0 && k.shipped_ceiling <= k.amp_clip_cap)
+          (builtins.attrNames limChains); }
     { name = "backstop clamps = the record (limiter th + 0.5 dB), symmetric (limiter r4)"; ok =
         lib.all (ch: let m = clampMax ch; in m != null && m.max == limRecord.backstop."clamp_${ch}" && m.min == -m.max)
           (builtins.attrNames limChains); }
-    { name = "GM gets the shipped limiter record + the coefficient store (the gate guard, G1/G2)"; ok =
+    { name = "GM gets the shipped limiter record + the coefficient store (the gate guard, G1/G2), never --no-limiter-guard (F-348 AE N1)"; ok =
         lib.hasInfix (noCtx " --limiter-record ${../../configs/pipewire/limiter-record.json}") (noCtx gm)
-        && lib.hasInfix " --coeffs-dir ${c.mugge.coeffs.dir} --coeffs-loaded ${c.mugge.coeffs.loadedMarker}" (noCtx gm); }
+        && lib.hasInfix " --coeffs-dir ${c.mugge.coeffs.dir} --coeffs-loaded ${c.mugge.coeffs.loadedMarker}" (noCtx gm)
+        && !(lib.hasInfix "--no-limiter-guard" (noCtx gm)); }
     { name = "record FIR shas = the seed set (AE D4), the seed meta carries the record's f_max (Arch G2)"; ok =
         lib.all (n: limRecord.fir_sha256.${n} == f581AeShas.${n}) (lib.take 4 f581Names)
         && lib.hasInfix (builtins.toJSON (lib.mapAttrs (_: e: e.f_max_hz) limRecord.slots)) (c.mugge.coeffs.prepare.text or ""); }

@@ -238,6 +238,25 @@ html, body {
     color: #7a8494;
 }
 
+/* UX r2 b8717e63: per-speaker limiter chips (L R S1 S2). Colour is never
+   the only signal: every warning carries a symbol or a number. No blink. */
+.sb-limiters {
+    gap: 3px;
+}
+.sb-lim-chip {
+    font: inherit;
+    font-size: 10px;
+    line-height: 1;
+    padding: 2px 4px;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    background: transparent;
+    cursor: default;
+}
+.sb-lim-chip.lim-peak {
+    cursor: pointer;
+}
+
 .sb-value {
     color: var(--text);
 }
@@ -428,6 +447,14 @@ html, body {
     min-width: 56px;
     min-height: 30px;
     transition: background 0.15s;
+}
+
+/* UX + AE 03c9d09c: MUTE stays clickable above the reconnect overlay
+   (z-index 100), so a silent /ws/system never hides the panic control;
+   nothing else in the status bar is lifted. */
+#sb-panic-btn {
+    position: relative;
+    z-index: 101;
 }
 
 .sb-panic-btn:hover {
@@ -5455,3 +5482,51 @@ body.gate-banner-visible .view {
 #view-system.sys-stale [id$="-fill"] {
     background-color: var(--text-dim) !important;
 }
+
+/* D-123 (UX r4 §2): one full-width amber box per no-data speaker, bold and
+   larger than body text; a user-set speaker gets the smaller amber line. */
+.spk-nodata-boxes {
+    grid-column: 1 / -1;
+}
+.spk-nodata-boxes:empty {
+    display: none;
+}
+.lim-notice-banner {
+    border: 2px solid var(--warning);
+    border-left-width: 6px;
+    background: rgba(226, 192, 57, 0.15);
+    color: var(--warning);
+    font-weight: 700;
+    font-size: 1.15em;
+    padding: 10px 12px;
+    margin: 6px 0 10px;
+    border-radius: 3px;
+}
+.lim-notice-line {
+    color: var(--warning);
+    font-weight: 600;
+    margin: 4px 0 8px;
+}
+.lim-box-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 0.87em;
+    font-weight: 600;
+}
+.lim-box-field input {
+    width: 7em;
+}
+.lim-box-note,
+.lim-box-alt,
+.lim-box-result {
+    font-size: 0.8em;
+    font-weight: 500;
+    margin-top: 4px;
+}
+.lim-box-alt {
+    color: var(--text-dim);
+}
+

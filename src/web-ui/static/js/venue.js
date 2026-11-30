@@ -19,8 +19,9 @@
     var currentVenue = null;   // active venue name
     var gateOpen = false;      // drives the Open/Close buttons
     // What the server says (gate.state on /ws/system): "open", "closed" or
-    // "unknown"; null until the first reading. UX: unknown shows UNKNOWN in
-    // red, a running mute sweep shows MUTING, both as the gate banner does.
+    // "unknown"; null until the first reading. UX: unknown (and no reading
+    // yet) shows UNKNOWN in red, a running mute sweep shows MUTING in red,
+    // both as the gate banner does.
     var serverState = null;
     var muting = false;
     // After this tab's own Open/Close, a /ws/system reading taken just before
@@ -56,8 +57,8 @@
         if (indicator) {
             if (muting) {
                 indicator.textContent = "MUTING";
-                indicator.className = "gate-indicator gate-closed c-warning";
-            } else if (serverState === "unknown") {
+                indicator.className = "gate-indicator gate-closed c-danger";
+            } else if (serverState === "unknown" || serverState === null) {
                 indicator.textContent = "UNKNOWN";
                 indicator.className = "gate-indicator gate-closed c-danger";
             } else {
@@ -251,6 +252,12 @@
                     updateGateUI();
                     setStatus("gate-status", "Gate opened", "c-safe");
                     gainsChanged();
+                } else if (data.error === "limiter_missing" ||
+                           data.error === "limiter_mismatch") {
+                    // UX r2 b8717e63 states 2/3: the server's words, which
+                    // name the speaker; the status-bar chips turn red.
+                    setStatus("gate-status", data.detail, "c-danger");
+                    if (openBtn) openBtn.disabled = false;
                 } else if (OPEN_REFUSED[data.error]) {
                     // F-439 W8 (UX 428b03d6, fff8391d): keyed on the exact
                     // code; the button stays usable, no auto-retry.
@@ -269,8 +276,13 @@
     }
 
     // F-439 W8a/W8b: Open Gate refused (409) during a mute sweep, or after a
-    // mute that was not verified.  Only these two codes, from this endpoint.
+    // mute that was not verified (and F-320 E: GM still confirming every
+    // gain at 0).  Only these codes, from this endpoint.
     var OPEN_REFUSED = {
+        // F-320 E (UX r1 74edd8a7): GM is confirming every gain at 0.
+        gate_state_unknown: "Not opened: the system is still checking that " +
+            "every output is at 0 (normally a few seconds after a start). " +
+            "Try again in a moment.",
         mute_in_progress: "Open Gate refused: a mute is still running. Wait " +
             "until it finishes, then try again.",
         mute_unverified: "Open Gate refused: the last mute could not be " +
@@ -279,6 +291,7 @@
             "amps and IEM/headphone feeds off."
     };
     var openRefusalShown = false;
+    var lastCloseReason = null;
 
     // W8: the refusal text stays until the next Open Gate or a good MUTE.
     document.addEventListener("pi-audio-mute", function (ev) {
@@ -421,6 +434,14 @@
                     if (gateOpen && gate.venue) currentVenue = gate.venue;
                 }
                 updateGateUI();
+            }
+            // F-320 E c2 (AE): GM closed (kept closed) the gate on its own
+            // after a closed-gate gain; its reason shows in the state line
+            // until the next open.
+            var cr = gate.close_reason || null;
+            if (cr !== lastCloseReason) {
+                lastCloseReason = cr;
+                if (cr) setStatus("gate-status", "Gate closed: " + cr, "c-warning");
             }
             // Gate events (if ever forwarded) also give a close reason.
             var type = gate.type || gate.event;
