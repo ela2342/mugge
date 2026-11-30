@@ -223,11 +223,15 @@ def test_AE2_level_raise_marks_every_older_reading_stale():
     unknown until a reading REQUESTED after the action arrives."""
     fc = _stale_open_collector()
     fc._state = {"ok": True, "gate_open": False}   # a fresh "closed" reading
+    fc._state_sent = fc._state_time - 1.0          # requested 1 s ago
     assert fc.gate_state() == "closed"
     fc.mark_stale()
     assert fc.gate_state() == "unknown"
-    # An answer to a request sent before the action: still unknown.
-    assert fc._store_state(fc._stale_before - 0.001, {"ok": True, "gate_open": False}) is True
+    # An answer to a request sent after that reading but before the action
+    # is stored (newer than the stored one), yet the gate stays unknown.
+    late = fc._stale_before - 0.001
+    assert fc._state_sent < late
+    assert fc._store_state(late, {"ok": True, "gate_open": False}) is True
     assert fc.gate_state() == "unknown"
     # A reading requested after it: the normal rule again.
     assert fc._store_state(time.monotonic(), {"ok": True, "gate_open": True})
