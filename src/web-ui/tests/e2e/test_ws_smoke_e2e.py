@@ -18,6 +18,8 @@ import os
 import socket
 
 import pytest
+
+from fixtures.ws_frames import install, wait_increasing
 from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
@@ -53,9 +55,11 @@ def local_demo_url(require_stack):
 
 @pytest.fixture()
 def demo_page(browser, local_demo_url):
-    """Fresh browser page navigated to the local-demo server."""
+    """Fresh browser page navigated to the local-demo server (F-634: its
+    WebSocket frames counted from before navigation)."""
     context = browser.new_context()
     pg = context.new_page()
+    pg.ws_frames = install(pg)
     pg.goto(local_demo_url)
     pg.wait_for_timeout(2000)
     yield pg
@@ -125,13 +129,15 @@ class TestWSPcm:
     """Verify /ws/pcm connects and delivers binary PCM frames."""
 
     def test_pcm_ws_drives_spectrum(self, demo_page):
-        """Spectrum canvas renders non-zero pixels, proving /ws/pcm delivers data.
+        """/ws/pcm delivers binary PCM frames to the page, and keeps
+        delivering them; the spectrum canvas is drawn.
 
-        The spectrum display depends on /ws/pcm delivering binary PCM frames.
-        If the canvas renders anything beyond the background, the PCM pipeline
-        is working.
+        F-634: a drawn canvas alone proves nothing (the renderer draws its
+        grid on silence, with zero frames), so the frames themselves are
+        counted on the page's socket; the pixel check is the second half.
         """
         expect(demo_page.locator("#view-dashboard")).to_have_class("view active")
+        wait_increasing(demo_page, demo_page.ws_frames, "/ws/pcm", binary_only=True)
         demo_page.wait_for_function(
             """() => {
                 const c = document.getElementById('spectrum-canvas');

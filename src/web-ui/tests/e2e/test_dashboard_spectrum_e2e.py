@@ -16,6 +16,8 @@ import socket
 import pytest
 from playwright.sync_api import expect
 
+from fixtures.ws_frames import BLOCK_PCM_SCRIPT, install, wait_increasing
+
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 WS_DATA_TIMEOUT_MS = 15_000
@@ -50,9 +52,10 @@ def local_demo_url(require_stack):
 
 @pytest.fixture()
 def dashboard_page(browser, local_demo_url):
-    """Fresh browser page on the dashboard tab."""
+    """Fresh browser page on the dashboard tab, counting its WS frames."""
     context = browser.new_context()
     pg = context.new_page()
+    pg.ws_frames = install(pg)  # F-634: before navigation
     pg.goto(local_demo_url)
     pg.wait_for_timeout(2000)
     # Dashboard is the default active tab — verify it
@@ -128,17 +131,19 @@ class TestDashboardSpectrum:
     def test_spectrum_renders_after_ws_connect(self, dashboard_page):
         """Spectrum canvas draws non-zero pixels after WS data arrives.
 
-        This proves the full path: pcm-bridge -> /ws/pcm -> FFT pipeline ->
-        spectrum-renderer -> canvas. Even with silence (all-zero PCM), the
-        spectrum renderer draws grid lines and axis labels, so the canvas
-        should have non-zero pixels once the pipeline is running.
+        F-634: pixels alone prove nothing (the renderer draws its grid and
+        axis labels on silence, even with ZERO frames). So the page must
+        RECEIVE /ws/pcm binary frames, and keep receiving them; the pixel
+        check stays as the second half (the canvas is drawn).
         """
         _wait_for_ws_connected(dashboard_page)
+        wait_increasing(dashboard_page, dashboard_page.ws_frames, "/ws/pcm", binary_only=True)
         _canvas_has_nonzero_pixels(dashboard_page, "spectrum-canvas")
 
     def test_spectrum_fft_size_selector_works(self, dashboard_page):
         """Changing FFT size selector updates the canvas."""
         _wait_for_ws_connected(dashboard_page)
+        wait_increasing(dashboard_page, dashboard_page.ws_frames, "/ws/pcm", binary_only=True)
         _canvas_has_nonzero_pixels(dashboard_page, "spectrum-canvas")
 
         select = dashboard_page.locator("#spectrum-fft-size")
@@ -148,5 +153,24 @@ class TestDashboardSpectrum:
         select.select_option("8192")
         dashboard_page.wait_for_timeout(1000)
 
-        # Canvas should still render with the new FFT size
+        # Canvas should still render with the new FFT size, on live frames.
+        wait_increasing(dashboard_page, dashboard_page.ws_frames, "/ws/pcm", binary_only=True)
         _canvas_has_nonzero_pixels(dashboard_page, "spectrum-canvas")
+
+    def test_negative_control_no_pcm_frames_fails(self, browser, local_demo_url):
+        """F-634 negative control: with /ws/pcm blocked, the canvas still
+        draws its grid, but the frame assertion FAILS. So the assertion
+        above really depends on data."""
+        context = browser.new_context()
+        try:
+            context.add_init_script(script=BLOCK_PCM_SCRIPT)
+            pg = context.new_page()
+            frames = install(pg)
+            pg.goto(local_demo_url)
+            _wait_for_ws_connected(pg)
+            _canvas_has_nonzero_pixels(pg, "spectrum-canvas")  # the grid alone
+            with pytest.raises(pytest.fail.Exception):
+                wait_increasing(pg, frames, "/ws/pcm", binary_only=True,
+                                start_timeout_s=5.0)
+        finally:
+            context.close()

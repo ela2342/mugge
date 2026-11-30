@@ -15,6 +15,9 @@ import socket
 import pytest
 from playwright.sync_api import expect
 
+from fixtures.backend import tone_on_sw_tap  # noqa: F401  (fixture)
+from fixtures.ws_frames import install, wait_increasing
+
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 WS_DATA_TIMEOUT_MS = 15_000
@@ -49,9 +52,11 @@ def local_demo_url(require_stack):
 
 @pytest.fixture()
 def dashboard_page(browser, local_demo_url):
-    """Fresh browser page on the dashboard tab."""
+    """Fresh browser page on the dashboard tab (F-634: its WebSocket frames
+    counted from before navigation)."""
     context = browser.new_context()
     pg = context.new_page()
+    pg.ws_frames = install(pg)
     pg.goto(local_demo_url)
     pg.wait_for_timeout(2000)
     expect(pg.locator("#view-dashboard")).to_have_class(
@@ -121,35 +126,52 @@ class TestDashboardVUMeters:
         assert count >= 2, (
             f"Expected >= 2 meter canvases in MAIN group, got {count}")
 
-    def test_main_meters_render_after_ws_data(self, dashboard_page):
-        """MAIN meter canvases have non-zero pixels after monitoring data arrives.
+    def test_main_meters_render_after_ws_data(self, tone_on_sw_tap, dashboard_page):
+        """MAIN meters show the live tone, not just their drawn scale.
 
-        Even with silence, the meter renderer draws background gradients and
-        scale marks, so canvases should have non-zero pixels once the
-        animation loop is running.
+        F-634: the renderer draws gradients and scale marks on silence (and
+        with ZERO frames), so pixels prove nothing. The page must receive
+        /ws/monitoring frames continuously, and the MAIN dB readouts of the
+        tone channels (the --tone stimulus on ch 1-2) must read a level, not
+        "-inf" (as test_mute_browser_e2e does for CONV>OUT).
         """
         _wait_for_ws_data(dashboard_page)
+        wait_increasing(dashboard_page, dashboard_page.ws_frames, "/ws/monitoring")
+        dashboard_page.wait_for_function(
+            "() => ['0', '1'].every(ch => {"
+            " const el = document.getElementById('meters-main-db-' + ch);"
+            " return el && el.textContent !== '' && el.textContent !== '-inf'"
+            " && el.textContent !== '--'; })",
+            timeout=RENDER_TIMEOUT_MS)
         _any_meter_canvas_has_pixels(dashboard_page, "meters-main")
 
     def test_app_meters_render(self, dashboard_page):
-        """APP>CONV meter group renders after WS data."""
+        """APP>CONV meters are drawn on live /ws/monitoring frames (F-634:
+        the frames are counted; a drawn canvas alone proves nothing)."""
         _wait_for_ws_data(dashboard_page)
+        wait_increasing(dashboard_page, dashboard_page.ws_frames, "/ws/monitoring")
         _any_meter_canvas_has_pixels(dashboard_page, "meters-app")
 
     def test_dspout_meters_render(self, dashboard_page):
-        """CONV>OUT meter group renders after WS data."""
+        """CONV>OUT meters are drawn on live /ws/monitoring frames. With the
+        gate closed their level is -inf by design, so only the frames are
+        required here (test_mute_browser_e2e checks levels with it open)."""
         _wait_for_ws_data(dashboard_page)
+        wait_increasing(dashboard_page, dashboard_page.ws_frames, "/ws/monitoring")
         _any_meter_canvas_has_pixels(dashboard_page, "meters-dspout")
 
     def test_spl_value_updates(self, dashboard_page):
-        """SPL hero value updates from '--' to a numeric value."""
+        """The SPL hero value reads a NUMBER from live mic PCM.
+
+        F-634: "attached and visible" passed with no data at all. local-demo
+        has the UMIK-1 room sim, so /ws/pcm/monitor must deliver frames and
+        the hero must leave '--' for a numeric value.
+        """
         _wait_for_ws_data(dashboard_page)
+        wait_increasing(dashboard_page, dashboard_page.ws_frames, "/ws/pcm/monitor",
+                        binary_only=True)
         spl = dashboard_page.locator("#spl-value")
-        expect(spl).to_be_attached()
-        # SPL updates from monitoring data — may remain '--' if no mic,
-        # but the element must be present and the WS path must be connected.
-        # We just verify it's attached and visible.
-        expect(spl).to_be_visible()
+        expect(spl).to_have_text(re.compile(r"^-?\d+(\.\d+)?$"), timeout=RENDER_TIMEOUT_MS)
 
     def test_lufs_elements_present(self, dashboard_page):
         """LUFS display elements (ST, INT, MOM) are present."""

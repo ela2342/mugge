@@ -3,7 +3,8 @@
 Validates that the TF tab works in local-demo mode (PI_AUDIO_MOCK=0):
 - Tab is visible and navigable
 - WebSocket connects and streams data
-- Magnitude, phase, and coherence canvases render non-zero data
+- The magnitude canvas is drawn ON LIVE /ws/transfer-function frames
+  (F-634: the frames are counted; a drawn canvas alone proves nothing)
 - Blocks counter increments (proving the engine processes data)
 
 These tests exist because the original US-120 tests ALL ran in mock mode
@@ -68,6 +69,9 @@ def tf_page(browser, local_demo_url):
     """Browser page navigated to the TF tab on the local-demo server."""
     context = browser.new_context()
     pg = context.new_page()
+    # F-634: count the page's WebSocket frames from before navigation.
+    from fixtures.ws_frames import install
+    pg.ws_frames = install(pg)
     console_errors = []
     pg.on(
         "console",
@@ -162,13 +166,18 @@ class TestTfDataFlow:
                 f"{DATA_TIMEOUT_MS}ms — got '{actual}'."
             )
 
-    def test_magnitude_canvas_has_content(self, tf_page):
-        """The magnitude canvas contains non-trivial pixel data.
+    def test_magnitude_canvas_drawn_on_live_frames(self, tf_page):
+        """The magnitude canvas is drawn while /ws/transfer-function frames
+        keep arriving.
 
-        A broken TF tab would show a blank (all-black or all-transparent)
-        canvas.  We check that the canvas has been drawn on by sampling
-        pixel data — at least some pixels must be non-zero.
+        F-634: the canvas draws its grid without any data, so "some pixels
+        are non-zero" alone proved nothing (the old name claimed it did).
+        The frames are counted on the page's socket; the blocks counter
+        (test_blocks_counter_increments) checks that they carry data; the
+        pixel check here only says the canvas is drawn.
         """
+        from fixtures.ws_frames import wait_increasing
+        wait_increasing(tf_page, tf_page.ws_frames, "/ws/transfer-function")
         tf_page.wait_for_timeout(3000)  # Allow several frames to render.
         has_content = tf_page.evaluate(
             "(() => {"
