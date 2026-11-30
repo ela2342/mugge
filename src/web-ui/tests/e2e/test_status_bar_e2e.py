@@ -188,8 +188,20 @@ class TestPanicButton:
         _wait_for_ws_data(demo_page)
         btn = demo_page.locator('[data-testid="panic-button"]')
         expect(btn).to_have_text("MUTE")
-        expect(btn).to_have_attribute("title", PANIC_TITLE_MUTE,
-                                      timeout=WS_DATA_TIMEOUT_MS)
+        try:
+            expect(btn).to_have_attribute("title", PANIC_TITLE_MUTE,
+                                          timeout=WS_DATA_TIMEOUT_MS)
+        except AssertionError:
+            # F-609 diagnostics: what the page's output control last saw on
+            # /ws/system, and what the server says now.
+            seen = demo_page.evaluate("() => PiAudio.OutputControl.debugState()")
+            base = demo_page.url.split("/#")[0].rstrip("/")
+            status = demo_page.evaluate(
+                "(u) => fetch(u + '/api/v1/audio/mute-status').then(r => r.json())", base)
+            current = demo_page.evaluate(
+                "(u) => fetch(u + '/api/v1/venue/current').then(r => r.json())", base)
+            pytest.fail(f"title not confirmed open; output control saw {seen}; "
+                        f"mute-status {status}; venue/current {current}", pytrace=False)
 
 
 # ===========================================================================

@@ -333,6 +333,13 @@ class TestLocalDemoPostHocValidation:
         peak_dbfs = 20.0 * np.log10(abs(data[peak_idx]))
         assert peak_dbfs > IR_PEAK_FLOOR_DBFS, (
             f"IR {path} peak {peak_dbfs:.1f} dBFS: numerical noise only")
+        energy_ratio = peak_energy / total_energy
+        assert energy_ratio < 0.95, (
+            f"IR looks like a dirac ({energy_ratio:.4f} energy in one sample) "
+            f"— room-sim reflections not captured?")
+
+        # F-636 lands: the QE ruling 52a0924a xfail branch is removed; any
+        # SNR failure fails.
         tail = data[int(len(data) * (1.0 - IR_TAIL_FRACTION)):]
         tail_rms = float(np.sqrt(np.mean(tail ** 2)))
         snr_db = peak_dbfs - 20.0 * np.log10(max(tail_rms, 1e-30))
@@ -351,11 +358,6 @@ class TestLocalDemoPostHocValidation:
         assert len(data) - peak_idx >= sr // 2, (
             f"IR {path}: direct sound {peak_idx} samples into a {len(data)}-sample "
             f"window: too close to the end")
-
-        energy_ratio = peak_energy / total_energy
-        assert energy_ratio < 0.95, (
-            f"IR looks like a dirac ({energy_ratio:.4f} energy in one sample) "
-            f"— room-sim reflections not captured?")
 
     def test_correction_filters_generated(self, meas_lookup):
         """Combined correction filter WAV files were generated."""

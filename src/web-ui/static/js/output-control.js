@@ -86,6 +86,8 @@
     // The last open/closed state the server reported (not this tab's own
     // optimistic one), for the gain re-read on a confirmed change.
     var lastServed = null;
+    // The last /ws/system gate section seen (diagnostics only).
+    var lastFrame = null;
     var lastKind = null;
     var dialog = null;
 
@@ -383,6 +385,8 @@
         onSystem: function (data) {
             if (!data) return;
             var gate = data.gate;
+            lastFrame = { gate: gate || null, stale: !!data.stale,
+                          safety_alerts: data.safety_alerts || null };
             if (gate) {
                 var st = gate.state === "open" || gate.state === "closed" ?
                     gate.state : "unknown";
@@ -421,7 +425,13 @@
         press: press,
         mute: mute,
         openApplyDialog: openApplyDialog,
-        closeApplyDialog: closeDialog
+        closeApplyDialog: closeDialog,
+        // Diagnostics (tests): what this control last saw and decided.
+        debugState: function () {
+            return { sys: sys, localFailed: localFailed,
+                     holdOpenUntil: holdOpenUntil, lastServed: lastServed,
+                     lastFrame: lastFrame, button: buttonState() };
+        }
     };
 
 })();
