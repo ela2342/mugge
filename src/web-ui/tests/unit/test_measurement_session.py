@@ -1346,3 +1346,17 @@ class TestF631StartRouteProfile:
         r = client.post("/api/v1/measurement/start",
                         json={**self.BODY, "profile_name": "2way-80hz-sealed"})
         assert r.status_code == 200, r.text
+
+
+def test_f637_active_profile_endpoint(client, monkeypatch):
+    monkeypatch.setattr(_session_mod, "active_profile_name", lambda: "pa-2way-80hz-s218")
+    assert client.get("/api/v1/measurement/active-profile").json() == {
+        "profile": "pa-2way-80hz-s218"}
+    monkeypatch.setattr(_session_mod, "active_profile_name", lambda: None)
+    assert client.get("/api/v1/measurement/active-profile").json() == {"profile": None}
+
+
+def test_f637_refusal_text_is_the_ux_sentence():
+    assert _session_mod.NO_ACTIVE_PROFILE_TEXT == (
+        "Choose a speaker profile first: no profile is active, so there's "
+        "nothing to measure for.")

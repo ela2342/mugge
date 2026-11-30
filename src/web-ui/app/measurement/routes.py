@@ -309,6 +309,15 @@ async def abort_measurement(request: Request):
     return {"status": "abort_requested"}
 
 
+@router.get("/active-profile")
+async def measurement_active_profile():
+    """F-637: the profile a session measures when none is chosen (the
+    generation PipeWire loaded, F-631/AE), for the wizard's preselect;
+    profile None = none active."""
+    from . import session as _session
+    return {"profile": _session.active_profile_name()}
+
+
 @router.get("/status", response_model=StatusResponse)
 async def measurement_status(request: Request):
     """Return the current measurement session status."""

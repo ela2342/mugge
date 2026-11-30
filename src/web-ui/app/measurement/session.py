@@ -54,10 +54,10 @@ def _ensure_rc_path() -> None:
 # generation's meta.json "profile"), never a hard-coded one: a measurement of
 # a profile that isn't connected still plays through the active chain, but
 # its filters would not fit the connected speakers.
+# UX (F-637), verbatim; the wizard shows the same sentence next to its select.
 NO_ACTIVE_PROFILE_TEXT = (
-    "No active speaker profile: no published filter generation is loaded. "
-    "Activate a profile in Config > Speakers first, or choose the profile "
-    "to measure.")
+    "Choose a speaker profile first: no profile is active, so there's "
+    "nothing to measure for.")
 
 
 def active_profile_name() -> Optional[str]:
