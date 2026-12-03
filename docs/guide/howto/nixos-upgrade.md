@@ -172,6 +172,14 @@ nix flake update nixpkgs
 nixos-rebuild switch --flake .#mugge-deploy --target-host ela@<ip> --use-remote-sudo
 ```
 
+**PipeWire and WirePlumber** are pinned ahead of nixpkgs in `nix/pkgs/audio-pins.nix` (F-554), and the
+system build in `nix/pkgs/pipewire-system.nix` adds two local patches: the US-112 convolver reload and
+F-626 (`nix/patches/pipewire-ftoi-nan.patch`: a NaN sample is output as silence, not negative full scale;
+with F-632 also in the builtin clamp, not a DC offset at the clamp limit).
+A PipeWire bump changes the pin and keeps both patches; the `pipewire-ftoi-nan` flake check and its
+board-guard row show whether the F-626 patch still applies. See
+`docs/architecture/rt-audio-stack.md` Section 4, "The PipeWire build".
+
 After updating inputs, run the full test suite before deploying:
 
 ```sh
@@ -213,7 +221,7 @@ pinned `known_hosts` file with `StrictHostKeyChecking=yes`; never
 |---------------|---------|
 | `pi5-installer` | RAM-only NixOS installer, booted once via firmware tryboot. Key-only root login for nixos-anywhere (owner-approved, installer only). |
 | `mugge-pi5-bootstrap` | First install: cached non-RT nixpkgs kernel, no audio stack. |
-| `mugge-pi5-deploy` | Production configuration: PREEMPT_RT 6.12.62 (`bcm2711_defconfig`, 4K pages), full audio stack. |
+| `mugge-pi5-deploy` | Production configuration: PREEMPT_RT 6.18.60 from Sprint B (#97; 6.12.62 before), `bcm2711_defconfig`, 4K pages, full audio stack. |
 
 Builds run on the Mac's aarch64-linux builder (nix-darwin `linux-builder`).
 
@@ -331,7 +339,14 @@ unbootable; recover as in Section 8.5).
 Retention (AC2a): the FAT keeps the new, previous, booted and chosen
 generation (chosen is the prefix the firmware actually booted from) and
 the newest other complete generation, so at least two remain whenever at
-least two exist. All other generation directories in `g/` are pruned.
+least two exist. It also keeps the pinned rollbacks (F-594, from Sprint B,
+#97): the `pi5Pinned` list in `nix/nixos/boards/pi5/bootloader.nix`, each
+`<id8>` with its reason, today `lxfvf6k4` (1b, Mixxx 2.5 via JACK),
+`9v245cbq` and `7b61698i` (the D-110 default boot). The prune step logs
+"install-pi5-gen: keeping pinned rollback <id8> (F-594)" for each one it
+keeps; a pinned name that
+is not on the partition is not recreated. All other generation directories
+in `g/` are pruned.
 Pruning only happens when the previous `os_prefix=` is known; otherwise
 nothing is deleted. A pruned generation is not lost: its store path and
 `system-N-link` remain, and a rollback (8.5) writes its directory again.
