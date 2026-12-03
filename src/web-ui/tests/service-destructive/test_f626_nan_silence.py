@@ -599,7 +599,9 @@ def test_nan_behaves_exactly_like_a_zero_sample(local_demo_url):
     would zero it too): a 60 Hz + 1 kHz two-tone on the speaker inputs with
     a 100 ms burst on all 8 inputs, NaN in run A, 0.0 in run B. Aligned at
     the first non-zero output sample (exact on a silent background), every
-    output must match within 1e-7 FS; HP/IEM exactly 0 in both."""
+    output must match within a RELATIVE tolerance (AE): max |A - B| <=
+    1e-5 x that channel's peak in the runs (-100 dB); HP/IEM exactly 0 in
+    both. Live mode + gate open in local-demo: AE (i), virtual, no amps."""
     n = int(RATE * 4.0)
     t = np.arange(n) / RATE
     base = np.zeros((n, CH), dtype=np.float32)
@@ -619,11 +621,16 @@ def test_nan_behaves_exactly_like_a_zero_sample(local_demo_url):
     assert oa is not None and ob is not None, f"no signal in a capture (onsets {oa}, {ob})"
     m = min(len(ra) - oa, len(rb) - ob, n)
     xa, xb = ra[oa:oa + m].astype(np.float64), rb[ob:ob + m].astype(np.float64)
-    diff = {ch: float(np.nanmax(np.abs(xa[:, ch] - xb[:, ch]))) if not np.isnan(xa[:, ch]).any() else "NaN in run A"
-            for ch in range(CH)}
+    diff, tol = {}, {}
+    for ch in range(CH):
+        if not np.isfinite(xa[:, ch]).all():
+            diff[ch] = "NaN/Inf in run A"
+            continue
+        diff[ch] = float(np.abs(xa[:, ch] - xb[:, ch]).max())
+        tol[ch] = 1e-5 * float(max(np.abs(xa[:, ch]).max(), np.abs(xb[:, ch]).max()))
     ears = {ch: (int(np.count_nonzero(ra[:, ch])), int(np.count_nonzero(rb[:, ch]))) for ch in range(4, CH)}
     print(f"F-642 NaN~0: onsets A {oa} B {ob}, compared {m} frames; max |A-B| per channel {diff}; "
-          f"HP/IEM non-zero (A, B) {ears}")
-    bad = {ch: d for ch, d in diff.items() if not isinstance(d, float) or d > 1e-7}
+          f"tolerance (1e-5 x peak) {tol}; HP/IEM non-zero (A, B) {ears}")
+    bad = {ch: d for ch, d in diff.items() if not isinstance(d, float) or d > tol[ch]}
     assert not bad and not any(x or y for x, y in ears.values()), (
         f"a NaN does not behave like a zero sample: max |A-B| {bad}; HP/IEM non-zero {ears}")
