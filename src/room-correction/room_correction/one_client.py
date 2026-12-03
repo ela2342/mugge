@@ -115,9 +115,8 @@ def remeasure_tolerance_s(is_sub: bool, f_xover_hz: Optional[float],
 
 
 EDGE_OCT = 1.0 / 3.0          # AE r2 W2: the regularisation rises over 1/3 octave OUTSIDE the band
-ORIGIN_MIN_S = 0.010          # AE (2026-12-03): M >= 10 ms, rounded up to 10 ms
+ORIGIN_MIN_S = 0.010          # AE 544c806e: M >= 10 ms, in 10 ms steps
 ORIGIN_STEP_S = 0.010
-PRE_RINGING_FRACTION = 0.99   # AE r2 W3: the margin holds >= 99 % of the pre-peak energy
 
 
 def band_weight(freqs: np.ndarray, band: Tuple[float, float],
@@ -148,64 +147,11 @@ def _divide(I: np.ndarray, F: np.ndarray, w: np.ndarray, regularization: float) 
     return out
 
 
-def pre_ringing_samples(band: Tuple[float, float], sr: int = SAMPLE_RATE,
-                        n: int = 1 << 17, fraction: float = PRE_RINGING_FRACTION,
-                        regularization: float = 1e-3,
-                        running_fir: Optional[np.ndarray] = None) -> int:
-    """The length before t = 0 that holds ``fraction`` of the division's
-    own negative-time energy: a unit impulse measured through
-    ``running_fir`` (none = flat) and divided as divide_out_fir does it
-    (the smooth band edge plus the regularised FIR division)."""
-    freqs = np.fft.rfftfreq(n, 1.0 / sr)
-    F = (np.ones(len(freqs), dtype=complex) if running_fir is None
-         else np.fft.rfft(np.asarray(running_fir, dtype=np.float64), n=n))
-    h = np.fft.irfft(_divide(F, F, band_weight(freqs, band), regularization), n=n)
-    neg = h[n // 2:][::-1] ** 2
-    if not np.any(neg):
-        return 0
-    e = np.cumsum(neg)
-    return int(np.searchsorted(e, fraction * e[-1])) + 1
-
-
-def origin_samples(band: Tuple[float, float], sr: int = SAMPLE_RATE,
-                   running_fir: Optional[np.ndarray] = None) -> int:
-    """max(10 ms, the 99 % pre-ringing length of the actual division of
-    ``band`` (smooth edge + ``running_fir``)), rounded up to 10 ms (AE
-    2026-12-03; CI 47082588721: the band window alone underestimated it)."""
-    step = int(round(ORIGIN_STEP_S * sr))
-    need = (pre_ringing_samples(band, sr=sr, running_fir=running_fir)
-            if band != (0.0, 0.0) else 0)
-    return max(int(round(ORIGIN_MIN_S * sr)), -(-need // step) * step)
-
-
 def place_origin(ir: np.ndarray, origin: int) -> np.ndarray:
     """An undivided IR in the same convention (Arch N1): len(ir) samples,
     t = 0 at sample ``origin`` (zeros before it)."""
     ir = np.asarray(ir, dtype=np.float64)
     return np.concatenate([np.zeros(origin), ir[:len(ir) - origin]])
-
-
-def result_pre_ringing(full: np.ndarray, length: int,
-                       fraction: float = PRE_RINGING_FRACTION) -> int:
-    """The 99 % pre-ringing length of an ACTUAL division result (AE): ``full``
-    is divide_out_fir_full's circular buffer; its negative-time part is
-    everything after the causal ``length`` samples. Returns the M whose last
-    M samples before t = 0 hold ``fraction`` of that part's energy."""
-    full = np.asarray(full, dtype=np.float64)
-    neg = full[length:][::-1] ** 2
-    if not len(neg) or not np.any(neg):
-        return 0
-    e = np.cumsum(neg)
-    return int(np.searchsorted(e, fraction * e[-1])) + 1
-
-
-def session_origin(needs: List[int], sr: int = SAMPLE_RATE) -> int:
-    """AE (2026-12-03, confirmed): ONE M per session = the max over ALL the
-    session's IRs of the 99 % pre-ringing length of their ACTUAL division
-    (running FIR + smooth edge), at least 10 ms, rounded up to 10 ms."""
-    step = int(round(ORIGIN_STEP_S * sr))
-    need = max([0] + [int(n) for n in needs])
-    return max(int(round(ORIGIN_MIN_S * sr)), -(-need // step) * step)
 
 
 def divide_out_fir_full(ir: np.ndarray, running_fir: np.ndarray,
@@ -227,6 +173,54 @@ def read_from_origin(full: np.ndarray, length: int, origin: int) -> np.ndarray:
     """``length`` samples read circularly from ``origin`` samples before
     t = 0 (Arch N2): sample ``origin`` of the result is t = 0."""
     return np.roll(np.asarray(full, dtype=np.float64), origin)[:length]
+
+
+ORIGIN_CAP_S = 0.200          # AE 544c806e (1): the session M is capped at 200 ms
+WINDOW_TOL_DB = 0.5           # AE 544c806e (W3): windowed vs full magnitude in the band
+WINDOW_TOO_SHORT = "window too short"
+
+
+def window_error_db(full: np.ndarray, length: int, origin: int,
+                    band: Tuple[float, float], sr: int = SAMPLE_RATE) -> float:
+    """AE 544c806e W3 (filter-gen is magnitude-only, Arch N4): the largest
+    |dB| difference, inside ``band``, between the magnitude of what
+    filter-gen receives (``length`` samples read from ``origin`` before
+    t = 0) and the FULL-length result's, on the result's own FFT grid."""
+    full = np.asarray(full, dtype=np.float64)
+    n = len(full)
+    rec = read_from_origin(full, length, origin)
+    freqs = np.fft.rfftfreq(n, 1.0 / sr)
+    inb = (freqs >= band[0]) & (freqs <= band[1])
+    if not np.any(inb):
+        return 0.0
+    a = np.abs(np.fft.rfft(rec, n=n))[inb]
+    b = np.abs(np.fft.rfft(full, n=n))[inb]
+    floor = 1e-12 * max(float(b.max()), 1e-30)
+    return float(np.max(np.abs(20 * np.log10((a + floor) / (b + floor)))))
+
+
+def choose_session_origin(irs: Dict[str, Tuple[np.ndarray, int, Tuple[float, float]]],
+                          sr: int = SAMPLE_RATE) -> Tuple[int, List[str]]:
+    """AE 544c806e (1): ONE M per session = the SMALLEST M (10 ms steps,
+    >= 10 ms, <= 200 ms) at which every IR meets W3 (window_error_db <=
+    0.5 dB). ``irs``: key -> (full result, len(ir), valid band). An IR that
+    still fails at the 200 ms cap is returned in the list: "window too
+    short", not used for a correction (a measured failure, never a silently
+    clipped IR). Returns (M, the keys that fail)."""
+    step = int(round(ORIGIN_STEP_S * sr))
+    lo = max(step, int(round(ORIGIN_MIN_S * sr)))
+    cap = int(round(ORIGIN_CAP_S * sr))
+
+    def ok(key, m):
+        full, length, band = irs[key]
+        return m < length and window_error_db(full, length, m, band, sr=sr) <= WINDOW_TOL_DB
+
+    failing = sorted(k for k in irs if not ok(k, cap))
+    rest = [k for k in irs if k not in failing]
+    for m in range(lo, cap + 1, step):
+        if all(ok(k, m) for k in rest):
+            return m, failing
+    return cap, failing
 
 
 def divide_out_fir(ir: np.ndarray, running_fir: np.ndarray,

@@ -180,10 +180,13 @@ def _spec_db(x, n=1 << 16):
     return 20 * np.log10(np.abs(np.fft.rfft(x, n=n)) + 1e-12), np.fft.rfftfreq(n, 1.0 / SR)
 
 
+M_TEST = 2400   # a 50 ms origin for the single-IR tests below
+
+
 def test_divide_out_fir_recovers_the_room_within_half_a_db():
-    """AE C4 (a), r2 W3: an IR measured against the SENT sweep through a
-    known non-flat running FIR; what filter-gen receives (len(ir) samples,
-    t = 0 at the origin M) is the room within 0.5 dB inside the valid band."""
+    """AE C4 (a): an IR measured against the SENT sweep through a known
+    non-flat running FIR; what filter-gen receives (len(ir) samples, t = 0
+    at the origin M) is the room within 0.5 dB inside the valid band."""
     room = _room_ir()
     # A non-flat running FIR: an 80 Hz high-pass plus a 0.5 echo, i.e. a
     # comb ripple between -6 and +3.5 dB across the whole band.
@@ -191,8 +194,7 @@ def test_divide_out_fir_recovers_the_room_within_half_a_db():
     running[511 + 50] += 0.5
     measured = np.convolve(room, running)[:len(room) + len(running)]
     band = (100.0, 18000.0)
-    m = oc.origin_samples(band, sr=SR)
-    rec = oc.divide_out_fir(measured, running, band, sr=SR, origin=m)
+    rec = oc.divide_out_fir(measured, running, band, sr=SR, origin=M_TEST)
     assert len(rec) == len(measured)
     got, f = _spec_db(rec)
     want, _ = _spec_db(room)
@@ -200,62 +202,72 @@ def test_divide_out_fir_recovers_the_room_within_half_a_db():
     assert np.max(np.abs(got[inb] - want[inb])) <= 0.5, np.max(np.abs(got[inb] - want[inb]))
     # t = 0 at the origin: the room's direct sound (sample 100 + the FIR's
     # 511-sample delay divided out) sits at 100 + M.
-    assert int(np.argmax(np.abs(rec))) == 100 + m
+    assert int(np.argmax(np.abs(rec))) == 100 + M_TEST
 
 
 def test_band_limited_ref_gives_no_lf_boost():
-    """AE C3 (b), r2 W2/W3: with an 80 Hz HPF in the path and a smooth edge
-    (the regularisation rises over 1/3 octave below the valid band), nothing
-    below the band is boosted: at most +0.1 dB over the room there."""
+    """AE C3 (b), 544c806e (3): with an 80 Hz HPF in the path, below the
+    1/3-octave ramp (f < lo / 2^(1/3)) the result is at most +0.1 dB over
+    the room; inside the ramp (a transition the correction doesn't use)
+    at most +1.0 dB."""
     room = _room_ir()
     running = _fir_highpass(80.0)
     measured = np.convolve(room, running)
     rng = np.random.default_rng(3)
     measured = measured + 1e-5 * rng.standard_normal(len(measured))
     band = (120.0, 20000.0)
-    rec = oc.divide_out_fir(measured, running, band, sr=SR, origin=oc.origin_samples(band, sr=SR))
+    rec = oc.divide_out_fir(measured, running, band, sr=SR, origin=M_TEST)
     got, f = _spec_db(rec)
     want, _ = _spec_db(room)
-    below = (f > 1.0) & (f < band[0])
+    ramp_lo = band[0] / 2 ** oc.EDGE_OCT
+    below = (f > 1.0) & (f < ramp_lo)
+    ramp = (f >= ramp_lo) & (f < band[0])
     assert np.max(got[below] - want[below]) <= 0.1, np.max(got[below] - want[below])
+    assert np.max(got[ramp] - want[ramp]) <= 1.0, np.max(got[ramp] - want[ramp])
 
 
-def test_the_origin_holds_the_pre_ringing():
-    """AE r2 W3: the samples before t = 0 hold >= 99 % of the division's
-    non-causal energy (the negative-time half of the full result)."""
-    room = _room_ir()
-    running = _fir_highpass(80.0)
+def _full(band, running, room=None):
+    room = _room_ir() if room is None else room
     measured = np.convolve(room, running)
-    for band in ((120.0, 20000.0), (20.0, 112.6)):
-        full = oc.divide_out_fir_full(measured, running, band, sr=SR)
-        m = oc.session_origin([oc.result_pre_ringing(full, len(measured))], sr=SR)
-        rec = oc.divide_out_fir(measured, running, band, sr=SR, origin=m)
-        # The negative-time part of the circular result: the samples after
-        # the causal part (len(measured)) up to N, i.e. N - len(measured)
-        # (half of N would also hold causal tail).
-        neg = oc._n_fft(len(measured) + len(running)) - len(measured)
-        assert m <= neg <= len(measured)
-        full_neg = oc.divide_out_fir(measured, running, band, sr=SR, origin=neg)[:neg]
-        e_all, e_m = float(np.sum(full_neg ** 2)), float(np.sum(rec[:m] ** 2))
-        assert e_m >= 0.99 * e_all, (band, m, e_m / e_all)
+    return oc.divide_out_fir_full(measured, running, band, sr=SR), len(measured)
 
 
-def test_one_session_origin_is_the_longest_need():
-    """AE 2026-12-03 (confirmed): ONE M per session = the max over all its
-    IRs of the 99 % pre-ringing of their actual division (running FIR +
-    smooth edge), at least 10 ms, rounded up to 10 ms."""
-    assert oc.session_origin([], sr=SR) == 480
-    assert oc.session_origin([0, 100], sr=SR) == 480
-    assert oc.session_origin([481, 3000, 1200], sr=SR) == 3360   # 62.5 ms -> 70 ms
-    room = _room_ir()
-    needs = []
-    for b, f in (((120.0, 20000.0), _fir_highpass(200.0)),
-                 ((60.0, 20000.0), _fir_highpass(80.0)),
-                 ((20.0, 112.6), _fir_lowpass(80.0))):
-        measured = np.convolve(room, f)
-        needs.append(oc.result_pre_ringing(oc.divide_out_fir_full(measured, f, b, sr=SR), len(measured)))
-    m = oc.session_origin(needs, sr=SR)
-    assert m % 480 == 0 and m >= max(needs) and m - max(needs) < 480, (needs, m)
+def test_window_keeps_the_magnitude_for_mains_and_sub_bands():
+    """AE 544c806e W3 + (1): the session M is the smallest (10 ms steps,
+    >= 10 ms, <= 200 ms) at which every IR's window keeps its magnitude
+    within 0.5 dB of the full result in its valid band: a wide mains band
+    (60 Hz-20 kHz), a mains band (100 Hz-18 kHz) and the sub band
+    (20-113 Hz), each through its running FIR."""
+    room = np.concatenate([_room_ir(), np.zeros(48000 - 4096)])   # a 1 s IR
+    irs = {}
+    for key, band, fir in (("wide", (60.0, 20000.0), _fir_highpass(80.0)),
+                           ("mains", (100.0, 18000.0), _fir_highpass(80.0)),
+                           ("sub", (20.0, 112.6), _fir_lowpass(80.0))):
+        full, length = _full(band, fir, room)
+        irs[key] = (full, length, band)
+    m, short = oc.choose_session_origin(irs, sr=SR)
+    assert short == [], short
+    assert m % 480 == 0 and 480 <= m <= int(0.2 * SR), m
+    for key, (full, length, band) in irs.items():
+        assert oc.window_error_db(full, length, m, band, sr=SR) <= 0.5, key
+    # The smallest: one step less fails for at least one IR (unless 10 ms).
+    if m > 480:
+        assert any(oc.window_error_db(full, length, m - 480, band, sr=SR) > 0.5
+                   for full, length, band in irs.values())
+
+
+def test_a_too_narrow_band_is_window_too_short_not_clipped():
+    """AE 544c806e (1): an IR that still fails W3 at the 200 ms cap is
+    reported ("window too short"), the others keep their smallest M."""
+    room = np.concatenate([_room_ir(), np.zeros(48000 - 4096)])
+    good = _full((100.0, 18000.0), _fir_highpass(80.0), room) + ((100.0, 18000.0),)
+    narrow_band = (2.0, 3.0)   # synthetic: far below any real band, it rings for seconds
+    narrow = _full(narrow_band, _fir_lowpass(80.0), room) + (narrow_band,)
+    m, short = oc.choose_session_origin({"good": good, "narrow": narrow}, sr=SR)
+    assert short == ["narrow"], short
+    assert oc.window_error_db(*narrow[:2], int(0.2 * SR), narrow_band, sr=SR) > 0.5
+    assert oc.window_error_db(good[0], good[1], m, good[2], sr=SR) <= 0.5
+    assert oc.WINDOW_TOO_SHORT == "window too short"
 
 
 def test_divided_and_undivided_positions_average_with_one_origin():
@@ -266,9 +278,8 @@ def test_divided_and_undivided_positions_average_with_one_origin():
     running = _fir_highpass(80.0)
     measured = np.convolve(room, running)
     band = (120.0, 20000.0)
-    m = oc.origin_samples(band, sr=SR)
-    a = oc.divide_out_fir(measured, running, band, sr=SR, origin=m)
-    b = oc.place_origin(np.concatenate([room, np.zeros(len(measured) - len(room))]), m)
+    a = oc.divide_out_fir(measured, running, band, sr=SR, origin=M_TEST)
+    b = oc.place_origin(np.concatenate([room, np.zeros(len(measured) - len(room))]), M_TEST)
     assert len(a) == len(b)
     assert abs(int(np.argmax(np.abs(a))) - int(np.argmax(np.abs(b)))) <= 1
     avg = spatial_average([a, b])

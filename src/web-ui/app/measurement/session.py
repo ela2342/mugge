@@ -474,6 +474,7 @@ class MeasurementSession:
         # the max over all its IRs' pre-ringing needs. Each IR's full
         # circular result is kept until the sweeps end (_finalize_ir_origin).
         self._ir_full: Dict[str, Any] = {}
+        self._ir_window_too_short: List[str] = []
         self._ir_origin: Dict[str, int] = {}
 
         self._broadcast_queue: asyncio.Queue = asyncio.Queue(maxsize=256)
@@ -1909,13 +1910,10 @@ class MeasurementSession:
         length = len(ir)
         if slot["fir"] is not None and band != (0.0, 0.0):
             full = oc.divide_out_fir_full(ir, slot["fir"], band, sr=sr)
-            # The need of THIS IR's actual division (AE: running FIR + smooth
-            # edge), measured on its own result.
-            need = oc.result_pre_ringing(full, length)
             divided = True
         else:
-            full, need, divided = np.asarray(ir, dtype=np.float64), 0, False
-        self._ir_full[key] = (full, length, need, divided)
+            full, divided = np.asarray(ir, dtype=np.float64), False
+        self._ir_full[key] = (full, length, band, divided)
         # Provisional (t = 0 at sample 0) until _finalize_ir_origin.
         ir = oc.read_from_origin(full, length, 0) if divided else full
         self._ir_origin[key] = 0
@@ -1937,25 +1935,38 @@ class MeasurementSession:
         return ir
 
     async def _finalize_ir_origin(self) -> None:
-        """AE (2026-12-03, confirmed) / Arch N1-N2: ONE origin M for every IR
-        of the session = the max of their pre-ringing needs (>= 10 ms, in
-        10 ms steps). Each IR becomes len(ir) samples read from M before
-        t = 0 (undivided ones zero-padded, Arch N1); the WAV and the
-        diag.json origin_samples are rewritten."""
+        """AE 544c806e (1) / Arch N1-N2: ONE origin M for every IR of the
+        session = the smallest M (10 ms steps, >= 10 ms, <= 200 ms) at which
+        every divided IR's window keeps its magnitude within 0.5 dB of the
+        full result inside its valid band (W3). Each IR becomes len(ir)
+        samples read from M before t = 0 (undivided ones zero-padded, N1);
+        the WAV and diag.json are rewritten. An IR that fails at 200 ms is
+        "window too short" and is NOT used for a correction."""
         if not self._ir_full:
             return
         _ensure_rc_path()
         from room_correction import one_client as oc
         from room_correction.export import export_filter
         sr = self._config.sample_rate
-        m = oc.session_origin([need for (_f, _l, need, _d) in self._ir_full.values()], sr=sr)
+        m, short = oc.choose_session_origin(
+            {k: (full, length, band) for k, (full, length, band, divided)
+             in self._ir_full.items() if divided}, sr=sr)
         log.info("F-636 IR origin for this session: %d samples (%.0f ms), from %d IRs",
                  m, m / sr * 1e3, len(self._ir_full))
+        self._ir_window_too_short = list(short)
         ir_dir = os.path.join(self.run_dir, "impulse_responses")
-        for key, (full, length, _need, divided) in self._ir_full.items():
+        for key, (full, length, band, divided) in self._ir_full.items():
             ir = oc.read_from_origin(full, length, m) if divided else oc.place_origin(full, m)
-            self._impulse_responses[key] = ir
             self._ir_origin[key] = m
+            if key in short:
+                # A measured failure, never a silently clipped IR (AE).
+                log.warning("F-636 %s: %s (the %.0f ms window misses > %.1f dB of its "
+                            "magnitude in %.0f-%.0f Hz); not used for a correction",
+                            key, oc.WINDOW_TOO_SHORT, m / sr * 1e3, oc.WINDOW_TOL_DB,
+                            band[0], band[1])
+                self._impulse_responses.pop(key, None)
+            else:
+                self._impulse_responses[key] = ir
             ir_path = os.path.join(ir_dir, f"ir_{key}.wav")
             if os.path.exists(ir_path):
                 await asyncio.to_thread(export_filter, ir, ir_path, n_taps=len(ir), sr=sr)
@@ -1964,6 +1975,7 @@ class MeasurementSession:
                 with open(diag) as f:
                     d = json.load(f)
                 d["origin_samples"] = m
+                d["ir_status"] = oc.WINDOW_TOO_SHORT if key in short else "ok"
                 _pk = int(np.argmax(np.abs(ir))) if len(ir) else 0
                 d["ir_peak_ms"] = _pk / sr * 1000
                 with open(diag, "w") as f:
