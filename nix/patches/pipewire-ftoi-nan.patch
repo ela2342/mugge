@@ -1,36 +1,50 @@
+--- a/spa/include/spa/utils/defs.h
++++ b/spa/include/spa/utils/defs.h
+@@ -172,6 +172,17 @@
+ 	fmin(fmax(v, low), high);			\
+ })
+ 
++/* mugge F-626/F-632 (AE r2 cdbe66bb, Arch 011d20a6): a NON-FINITE float
++ * (NaN, +-Inf) becomes 0 (silence): corrupted data, never a signal. A bit
++ * test (exponent all ones), NOT isnan()/isfinite(): audioconvert builds
++ * with -Ofast (-ffinite-math-only), which may fold those to constants. */
++static inline float spa_f32_nonfinite_to_zero(float v)
++{
++	uint32_t bits;
++	memcpy(&bits, &v, sizeof(bits));
++	return (bits & 0x7f800000u) == 0x7f800000u ? 0.0f : v;
++}
++
+ 
+ #define SPA_SWAP(a,b)					\
+ ({							\
 --- a/spa/plugins/audioconvert/fmt-ops.h
 +++ b/spa/plugins/audioconvert/fmt-ops.h
-@@ -12,8 +12,16 @@
+@@ -12,8 +12,11 @@
  
  #define ITOF(type,v,scale,offs) \
  	(((type)(v)) * (1.0f / (scale)) - (offs))
-+/* mugge F-626/F-632 (AE r2): a NON-FINITE sample (NaN, +-Inf) becomes 0
-+ * (silence): it is corrupted data, never a signal. SPA_CLAMPF is
-+ * fminf(fmaxf(v, min), max): NaN gave the lower bound, Inf a bound: FULL SCALE. */
-+static inline float f32_nonfinite_to_zero(float v)
-+{
-+	return isfinite(v) ? v : 0.0f;
-+}
-+
++/* mugge F-626/F-632: a non-finite sample (NaN, +-Inf) becomes 0, not a
++ * clamp bound (full scale); spa_f32_nonfinite_to_zero is a bit test, so the
++ * -Ofast build of fmt-ops-c.c cannot fold it away. */
  #define FTOI(type,v,scale,offs,noise,min,max) \
 -	(type)f32_round(SPA_CLAMPF((v) * (scale) + (offs) + (noise), min, max))
-+	(type)f32_round(SPA_CLAMPF(f32_nonfinite_to_zero(v) * (scale) + (offs) + (noise), min, max))
++	(type)f32_round(SPA_CLAMPF(spa_f32_nonfinite_to_zero(v) * (scale) + (offs) + (noise), min, max))
  
  #define FMT_OPS_MAX_ALIGN	32u
  
 --- a/spa/plugins/filter-graph/plugin_builtin.c
 +++ b/spa/plugins/filter-graph/plugin_builtin.c
-@@ -1541,8 +1541,12 @@
+@@ -1541,8 +1541,11 @@
  
  	if (in != NULL && out != NULL) {
  		unsigned long n;
-+		/* mugge F-632 (AE r2): a NON-FINITE sample (NaN, +-Inf) becomes 0
-+		 * (silence), not a limit: SPA_CLAMPF is fminf(fmaxf(v, min), max),
-+		 * so NaN gave the lower limit (a DC offset) and Inf a limit. It is
-+		 * corrupted data, never a signal; finite values are unchanged. */
++		/* mugge F-632 (AE r2): a non-finite sample (NaN, +-Inf) becomes 0,
++		 * not a limit (NaN gave the lower limit: a DC offset). The same
++		 * bit-test helper as FTOI; finite values are unchanged. */
  		for (n = 0; n < SampleCount; n++)
 -			out[n] = SPA_CLAMPF(in[n], min, max);
-+			out[n] = isfinite(in[n]) ? SPA_CLAMPF(in[n], min, max) : 0.0f;
++			out[n] = SPA_CLAMPF(spa_f32_nonfinite_to_zero(in[n]), min, max);
  	}
  	if (ctrl != NULL && notify != NULL)
  		notify[0] = SPA_CLAMPF(ctrl[0], min, max);

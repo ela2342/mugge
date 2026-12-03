@@ -507,9 +507,15 @@
           test-signal-gen = signal-gen;
           # AE limiter r4 Q2: the LSP limiters offline with the record's settings.
           limiter-offline = import ./nix/checks/limiter-offline.nix { inherit pkgs; };
-          # F-626: NaN -> 0 at the f32 -> int conversion (patched vs unpatched).
+          # F-626/F-632 (AE r2, Arch 011d20a6): NaN/+-Inf -> 0 in the BUILT
+          # audioconvert (-Ofast) and clamp plugins, stock PipeWire as the
+          # negative control, plus the source tests at -O2 and -Ofast.
           pipewire-ftoi-nan = import ./nix/checks/pipewire-ftoi-nan.nix {
-            inherit pkgs; pwSrc = pwUnstable.src; };
+            inherit pkgs; pwSrc = pwUnstable.src; stock = pkgs.pipewire;
+            patched = { local-demo = pipewire-patched; }
+              // pkgs.lib.optionalAttrs (system == "aarch64-linux") {
+                pi5 = self.nixosConfigurations.mugge-pi5-deploy.config.services.pipewire.package; };
+          };
         };
 
         # -----------------------------------------------------------------
