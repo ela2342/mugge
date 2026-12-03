@@ -99,9 +99,11 @@ class TestExtractTopology:
             "clamp_hp_l", "clamp_hp_r", "clamp_iem_l", "clamp_iem_r",
             "scrub_left_hp", "scrub_right_hp", "scrub_sub1_lp", "scrub_sub2_lp"}
         for n in clamps:
-            if n["name"] in ("clamp_hp_l", "clamp_hp_r", "clamp_iem_l", "clamp_iem_r") \
-                    or n["name"].startswith("scrub_"):
+            if n["name"] in ("clamp_hp_l", "clamp_hp_r", "clamp_iem_l", "clamp_iem_r"):
                 assert n["control"]["Min"] == -1.0 and n["control"]["Max"] == 1.0
+                continue
+            if n["name"].startswith("scrub_"):   # F-642: wide, +-1000
+                assert n["control"]["Min"] == -1000.0 and n["control"]["Max"] == 1000.0
                 continue
             # Owner rule #99: sub 2 has no speaker in the boot profile: silent (0).
             if n["name"] == "clamp_sub2_lp":

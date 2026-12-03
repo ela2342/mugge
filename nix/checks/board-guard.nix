@@ -509,12 +509,12 @@ let
             && countIn ''"clamp_${ch}:Out"'' convCode == 1)
           (builtins.attrNames limChains)
         && lib.hasInfix ''outputs = [ "clamp_left_hp:Out" "clamp_right_hp:Out" "clamp_sub1_lp:Out" "clamp_sub2_lp:Out"'' convCode; }
-    { name = "a NaN scrub (patched builtin clamp, +-1.0) sits between gain and limiter on every speaker channel, and nowhere else (F-632, AE r2 89904a37)"; ok =
+    { name = "a NaN scrub (patched builtin clamp, wide +-1000) sits between gain and limiter on every speaker channel (F-632, AE r2 89904a37; F-642 range)"; ok =
         lib.all (ch: hasLink "gain_${ch}:Out" "scrub_${ch}:In"
             && countIn ''output = "scrub_${ch}:Out"'' convCode == 1
             && hasLink "scrub_${ch}:Out" (builtins.head limChains.${ch})
             && !(hasLink "gain_${ch}:Out" (builtins.head limChains.${ch}))
-            && countIn ''name = scrub_${ch} label = clamp control = { "Min" = -1.0 "Max" = 1.0 }'' convCode == 1)
+            && countIn ''name = scrub_${ch} label = clamp control = { "Min" = -1000.0 "Max" = 1000.0 }'' convCode == 1)
           (builtins.attrNames limChains)
         && countIn "name = scrub_" convCode == 4; }
     { name = "a backstop clamp is the LAST stage on ALL 8 channels; HP/IEM clamps at +-1.0 (F-632, AE 6cebac8e)"; ok =
