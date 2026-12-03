@@ -199,8 +199,16 @@ def test_nan_reaches_the_sink_as_exactly_zero(local_demo_url, ensure_dj_mode, ga
         # F-632 (AE 6cebac8e): with a backstop clamp last on all 8 channels,
         # the chain output itself is exactly 0.0 in F32 (any consumer), not
         # only after the f32 -> s32 conversion.
-        raw_bad = {ch: v for ch, v in raw_stats.items() if v["nan"] or v["inf"] or v["finite_nonzero"]}
-        assert not raw_bad, f"gate {gate}: the F32 chain output is not exactly 0 during NaN: {raw_bad}"
+        if gate == "open":
+            # INTERIM (AE, F-642, until the NaN-behaves-like-zero comparison
+            # lands): with the input scrubs the DJ tone summed with the NaN at
+            # the input port is zeroed with it, and the convolver tail of the
+            # tone before the NaN remains, so "exactly 0" does not apply.
+            # Asserted: no NaN/Inf in the F32 output on any channel; below.
+            raw_bad = {ch: v for ch, v in raw_stats.items() if v["nan"] or v["inf"]}
+        else:
+            raw_bad = {ch: v for ch, v in raw_stats.items() if v["nan"] or v["inf"] or v["finite_nonzero"]}
+        assert not raw_bad, f"gate {gate}: the F32 chain output during NaN: {raw_bad}"
         head = data[HEAD]
         head_peak = np.abs(head.astype(np.int64)).max(axis=0)
         print(f"F-626 gate {gate}: same-capture tone peaks before the NaN: {head_peak.tolist()}")
@@ -213,6 +221,17 @@ def test_nan_reaches_the_sink_as_exactly_zero(local_demo_url, ensure_dj_mode, ga
         hi = {ch: f"{int(tail[:, ch].max())} ({_dbfs(int(tail[:, ch].max()))})" for ch in range(CH)}
         print(f"F-626 gate {gate}: non-zero samples per channel during NaN: {bad}, "
               f"min {lo}, max {hi}")
+        if gate == "open":
+            # INTERIM (AE, F-642): every speaker sample within +-its live clamp,
+            # HP/IEM exactly 0.
+            limit = clamp_max()
+            over = {ch: int(np.abs(tail[:, ch].astype(np.int64)).max())
+                    for ch in range(4) if np.abs(tail[:, ch].astype(np.float64)).max() / FS > limit[ch] + 1e-6}
+            ears = {ch: bad[ch] for ch in range(4, CH) if bad[ch]}
+            assert not over and not ears, (
+                f"gate open (INTERIM criterion): speakers beyond +-clamp {over} (clamp {limit}); "
+                f"HP/IEM non-zero {ears}")
+            return
         assert all(n == 0 for n in bad.values()), (
             f"gate {gate}: NaN did not reach the outputs as exactly 0: non-zero {bad}, "
             f"min {lo}, max {hi} (a negative DC on the speakers = the clamp's lower "
@@ -247,8 +266,11 @@ def test_inf_reaches_the_outputs_as_exactly_zero(local_demo_url, ensure_dj_mode,
             if gate == "closed":
                 _api_post(local_demo_url, "/api/v1/venue/gate/close")
                 time.sleep(0.5)
-            with Source("f626-inf", sign * np.inf, 2.0):
-                time.sleep(1.0)
+            # A parallel F32 capture (AE INTERIM: no NaN/Inf in the F32 output).
+            with Capture("f626-cap-inf-f32", fmt="f32") as rawcap:
+                with Source("f626-inf", sign * np.inf, 2.0):
+                    time.sleep(1.0)
+                rawinf = rawcap.read(min_frames=RATE // 2)
             stop_t = time.monotonic()
             time.sleep(1.0)
             end_t = time.monotonic()
@@ -282,9 +304,21 @@ def test_inf_reaches_the_outputs_as_exactly_zero(local_demo_url, ensure_dj_mode,
         bad = {ch: {"nonzero": int(np.count_nonzero(raw_during[:, ch])),
                     "min": int(raw_during[:, ch].min()), "max": int(raw_during[:, ch].max())}
                for ch in range(CH) if np.any(raw_during[:, ch])}
-        assert not bad, (
+        nonfinite = {ch: int((~np.isfinite(rawinf[:, ch])).sum()) for ch in range(CH)
+                     if (~np.isfinite(rawinf[:, ch])).any()}
+        if gate == "open":
+            # INTERIM (AE, F-642, until the NaN-behaves-like-zero comparison
+            # lands): every speaker sample within +-its live clamp, HP/IEM
+            # exactly 0, and no NaN/Inf in the F32 output on any channel.
+            over = {ch: v for ch, v in bad.items() if ch < 4 and max(abs(v["min"]), abs(v["max"])) / FS > limit[ch] + 1e-6}
+            ears = {ch: v for ch, v in bad.items() if ch >= 4}
+            assert not over and not ears and not nonfinite, (
+                f"{'+' if sign > 0 else '-'}Inf, gate open (INTERIM criterion): speakers beyond "
+                f"+-clamp {over} (clamp {limit}); HP/IEM non-zero {ears}; F32 NaN/Inf {nonfinite}")
+            return
+        assert not bad and not nonfinite, (
             f"{'+' if sign > 0 else '-'}Inf, gate {gate}: not exactly 0 on all 8 outputs while "
-            f"the Inf plays (s32, signed raw): {bad}")
+            f"the Inf plays (s32, signed raw): {bad}; F32 NaN/Inf {nonfinite}")
     finally:
         _api_post(local_demo_url, "/api/v1/venue/gate/close")
         _restore_chain(local_demo_url)
