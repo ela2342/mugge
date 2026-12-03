@@ -150,6 +150,7 @@ def _poll_session_done(base_url, timeout_s=120):
 # Phase 1: Verify local-demo server health
 # ===========================================================================
 
+
 class TestLocalDemoHealth:
     """Verify the local-demo stack is running and healthy."""
 
@@ -338,8 +339,8 @@ class TestLocalDemoPostHocValidation:
             f"IR looks like a dirac ({energy_ratio:.4f} energy in one sample) "
             f"— room-sim reflections not captured?")
 
-        # F-636 lands: the QE ruling 52a0924a xfail branch is removed; any
-        # SNR failure fails.
+        # F-636 lands: the QE ruling r2 (232848ef) xfail branch is removed;
+        # any SNR failure fails.
         tail = data[int(len(data) * (1.0 - IR_TAIL_FRACTION)):]
         tail_rms = float(np.sqrt(np.mean(tail ** 2)))
         snr_db = peak_dbfs - 20.0 * np.log10(max(tail_rms, 1e-30))
@@ -405,8 +406,10 @@ class TestLocalDemoPostHocValidation:
             peak_db = 20.0 * np.log10(max(peak_abs, 1e-10))
             assert peak_db <= 0.0, (
                 f"D-009 violation in {fname}: peak {peak_db:.2f} dB > 0 dB")
+            assert peak_abs > 0.0, f"{fname} is all zeros: an empty filter"
             passband_db = 20.0 * np.log10(
                 max(float(np.max(np.abs(np.fft.rfft(data)))), 1e-10))
+            # F-636 lands: the QE ruling r2 passband xfail is removed.
             assert passband_db > FILTER_PASSBAND_FLOOR_DB, (
                 f"{fname} passband gain {passband_db:.2f} dB <= "
                 f"{FILTER_PASSBAND_FLOOR_DB} dB: an empty filter")
