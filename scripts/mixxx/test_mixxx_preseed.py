@@ -277,12 +277,16 @@ class SpeakerLimiter(unittest.TestCase):
             self.assertIn((f"conv_{c}:Out", f"delay_{c}:In"), self.links)
             self.assertIn((f"delay_{c}:Out", f"gain_{c}:In"), self.links)
             self.assertNotIn((f"conv_{c}:Out", f"gain_{c}:In"), self.links)
-            self.assertIn((f"gain_{c}:Out", f"{lim}:{pin}"), self.links)
+            # F-642 (AE r2 89904a37): gain -> scrub -> limiter.
+            self.assertIn((f"gain_{c}:Out", f"scrub_{c}:In"), self.links)
+            self.assertIn((f"scrub_{c}:Out", f"{lim}:{pin}"), self.links)
             self.assertIn((f"{lim}:{pout}", f"clamp_{c}:In"), self.links)
             into_clamp = [o for o, i in self.links if i == f"clamp_{c}:In"]
             self.assertEqual(into_clamp, [f"{lim}:{pout}"], f"clamp_{c} fed only by its limiter")
             from_gain = [i for o, i in self.links if o == f"gain_{c}:Out"]
-            self.assertEqual(from_gain, [f"{lim}:{pin}"], f"gain_{c} feeds only its limiter")
+            self.assertEqual(from_gain, [f"scrub_{c}:In"], f"gain_{c} feeds only its scrub")
+            from_scrub = [i for o, i in self.links if o == f"scrub_{c}:Out"]
+            self.assertEqual(from_scrub, [f"{lim}:{pin}"], f"scrub_{c} feeds only its limiter")
             self.assertIn(f'"clamp_{c}:Out"', self.t)
             self.assertNotIn(f'"gain_{c}:Out"\n', self.t.split("outputs")[-1])
 
