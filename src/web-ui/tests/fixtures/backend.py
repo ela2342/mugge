@@ -17,6 +17,7 @@ import re
 import socket
 import struct
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -497,23 +498,101 @@ LEVEL_FLOOR_DB = -120.0
 # hw-out channels fed by a stimulus on Mixxx out 1-2 in DJ mode: mains
 # L/R (1:1) and both subs (L+R sum), routing.rs dj_links.
 STIMULUS_HW_OUT_CHANNELS = (0, 1, 2, 3)
-# D-124 (#99, owner: "The only safe value for an unknown speaker is negative
-# infinity"): local-demo's boot profile has no speaker on sub 2, so hw-out
-# ch 3 stays SILENT after Open Gate (clamp 0). team-lead: assert it silent,
-# don't drop it. Floor checks still cover all four stimulus channels.
-SILENT_AFTER_OPEN_HW_OUT_CHANNELS = (3,)
-# The channels a 1 kHz positive control (mixxx-substitute TONE_FREQ_HZ) can
-# prove sound on after Open Gate: the MAINS only. Sub 1 (ch 2) is low-passed
-# at 200 Hz, so a 1 kHz tone reads ~-136 dB there (worker-10): it is neither
-# a positive nor a negative control for that tone. A sub-band stimulus would
-# need its own set for ch 2.
-SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS = (0, 1)
-LOWPASSED_HW_OUT_CHANNELS = (2,)
-assert sorted(SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS + LOWPASSED_HW_OUT_CHANNELS
-              + SILENT_AFTER_OPEN_HW_OUT_CHANNELS) == list(STIMULUS_HW_OUT_CHANNELS)
-# The same slot's gain node: GM opens it at 0 (Mult 0, "-INF dB" in the
-# Config tab), not at the venue's gain_db (GM log "D-124: silent").
-SILENT_AFTER_OPEN_GAIN_NODES = ("gain_sub2_lp",)
+# F-635: what each stimulus hw-out channel must read after Open Gate, DERIVED
+# from the test signal and the active profile instead of hard-coded sets:
+#   "silent"     a slot GM keeps at a hard zero (no speaker, or no power
+#                data: limiter_ceilings SILENT, D-124; owner: "The only safe
+#                value for an unknown speaker is negative infinity");
+#   "sound"      a speaker slot whose pass band holds the stimulus with an
+#                octave of margin (a positive control);
+#   "no_control" a speaker slot whose filter rejects the stimulus (e.g. the
+#                1 kHz tone on the 200 Hz sub low-pass, ~-136 dB): neither a
+#                positive nor a negative control for that signal.
+# The active profile is local-demo's boot profile (the one GM's limiter
+# record and local-demo's limiters are built from).
+PASS_MARGIN_OCTAVES = 1.0
+
+
+def _rc():
+    """limiter_ceilings + the crossover helpers (src/room-correction)."""
+    rc = str(Path(__file__).resolve().parents[3] / "room-correction")
+    if rc not in sys.path:
+        sys.path.insert(0, rc)
+    import limiter_ceilings as lc
+    from room_correction.generate_profile_filters import (
+        _normalize_crossover_freqs, _resolve_bandpass_edges)
+    return lc, _normalize_crossover_freqs, _resolve_bandpass_edges
+
+
+def _passes(filter_type, xo, edges, f_hz, margin=PASS_MARGIN_OCTAVES) -> bool:
+    k = 2.0 ** margin
+    if filter_type == "fullrange":
+        return True
+    if filter_type == "highpass":
+        return bool(xo) and f_hz >= max(xo) * k
+    if filter_type == "lowpass":
+        return bool(xo) and f_hz <= min(xo) / k
+    if filter_type == "bandpass" and edges:
+        lo, hi = edges
+        return lo * k <= f_hz <= hi / k
+    return False
+
+
+@functools.cache
+def hw_out_expectations(stimulus_hz: float | None = None) -> dict:
+    """{hw-out channel: "sound" | "silent" | "no_control"} for the stimulus
+    channels (default stimulus: mixxx-substitute's TONE_FREQ_HZ)."""
+    lc, norm_xo, bp_edges = _rc()
+    root = Path(__file__).resolve().parents[4]
+    f_hz = float(stimulus_hz if stimulus_hz is not None else tone().TONE_FREQ_HZ)
+    res = lc.boot_result(root, fir_dir=root / ".no-fir-dir-for-the-expectations")
+    from config_generator import load_profile_with_identities
+    profile, _ = load_profile_with_identities(
+        lc.BOOT_PROFILE, profiles_dir=str(root / "configs/speakers/profiles"),
+        identities_dir=str(root / "configs/speakers/identities"))
+    by_ch = {spk.get("channel"): spk for spk in (profile.get("speakers") or {}).values()}
+    xo = norm_xo(profile)
+    out = {}
+    for name, ch, _kind, _node in lc.SLOTS:
+        if ch not in STIMULUS_HW_OUT_CHANNELS:
+            continue
+        if res["slots"][name]["limit"] in lc.SILENT:
+            out[ch] = "silent"
+            continue
+        spk = by_ch.get(ch) or {}
+        ftype = spk.get("filter_type", "highpass")
+        edges = bp_edges(spk, xo) if ftype == "bandpass" else None
+        out[ch] = "sound" if _passes(ftype, xo, edges, f_hz) else "no_control"
+    return out
+
+
+def channels_expected(kind: str, stimulus_hz: float | None = None) -> tuple:
+    return tuple(ch for ch, k in sorted(hw_out_expectations(stimulus_hz).items()) if k == kind)
+
+
+@functools.cache
+def silent_gain_nodes() -> tuple:
+    """The gain nodes of the silent slots: GM opens them at 0 (Mult 0,
+    "-INF dB" in the Config tab), not at the venue's gain_db (D-124)."""
+    lc, _, _ = _rc()
+    by_ch = {ch: node for _n, ch, _k, node in lc.SLOTS}
+    return tuple(f"gain_{by_ch[ch]}" for ch in channels_expected("silent"))
+
+
+# The names the tests import, now computed (PEP 562), not hard-coded.
+_DERIVED = {
+    "SILENT_AFTER_OPEN_HW_OUT_CHANNELS": lambda: channels_expected("silent"),
+    "SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS": lambda: channels_expected("sound"),
+    # "no control for the stimulus": the old name, kept for its users.
+    "LOWPASSED_HW_OUT_CHANNELS": lambda: channels_expected("no_control"),
+    "SILENT_AFTER_OPEN_GAIN_NODES": silent_gain_nodes,
+}
+
+
+def __getattr__(name):
+    if name in _DERIVED:
+        return _DERIVED[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def virtual_stack_refusal(backend: str, pw_objects) -> str | None:

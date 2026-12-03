@@ -48,6 +48,7 @@ from fixtures.backend import (  # noqa: F401
     GM_PORT,
     LEVEL_FLOOR_DB,
     SILENT_AFTER_OPEN_HW_OUT_CHANNELS,
+    SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS,
     STIMULUS_HW_OUT_CHANNELS,
     VENUE,
     _pw_dump,
@@ -59,8 +60,9 @@ from fixtures.backend import (  # noqa: F401
     wait_for_peaks,
 )
 
-# hw-out channels that pass the 1 kHz stimulus: the mains (high-pass FIRs).
-TONE_PASSING_HW_OUT_CHANNELS = (0, 1)
+# hw-out channels that pass the stimulus (F-635: derived from the tone's
+# frequency and the active profile; today the mains, high-pass FIRs).
+TONE_PASSING_HW_OUT_CHANNELS = SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS
 
 
 pytestmark = [pytest.mark.service_integration, pytest.mark.destructive,
