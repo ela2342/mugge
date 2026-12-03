@@ -82,9 +82,9 @@ class TestParseSpaConfig:
 
 class TestExtractTopology:
     def test_node_count(self, topology):
-        # D-063: 8 convolver + 8 gain; limiter r4: + 3 limiters (mains stereo,
-        # sub1, sub2) + 4 backstop clamps; F-348 C5: + 4 speaker delays = 27
-        assert len(topology["nodes"]) == 27
+        # D-063: 8 convolver + 8 gain; F-627: + 4 mono limiters (one per
+        # speaker) + 4 backstop clamps; F-348 C5: + 4 speaker delays = 28
+        assert len(topology["nodes"]) == 28
 
     def test_clamp_nodes(self, topology):
         """Limiter r2/r4: the clamps are backstops AFTER the limiters, at the

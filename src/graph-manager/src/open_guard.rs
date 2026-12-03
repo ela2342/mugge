@@ -731,8 +731,9 @@ mod tests {
     fn c_the_shipped_profile_passes_both_cap_sources() {
         for src in ["amp_chain", "shipped_speakers"] {
             let w = plan_writes(&with_source(src), &seed_gen(), &running(false)).unwrap();
-            // 3 th + 8 clamp Min/Max + the silent sub 2's gain Mult/Add (D-124).
-            assert_eq!(w.len(), 3 + 8 + 2, "{}: {:?}", src, w);
+            // 4 th (F-627: one limiter per speaker) + 8 clamp Min/Max + the
+            // silent sub 2's gain Mult/Add (D-124).
+            assert_eq!(w.len(), 4 + 8 + 2, "{}: {:?}", src, w);
         }
     }
 
