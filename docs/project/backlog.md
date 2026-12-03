@@ -42,6 +42,14 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- GIG-BLOCKING (v410; F-642, the AE): after ONE NaN / Inf sample with
+  the gate OPEN, the SUB limiters go to FULL GAIN REDUCTION (the subs
+  stay silent); nothing gets louder. Fix: a NaN scrub before each
+  speaker limiter (worker-9). Also before the first gig session: F-641
+  (GM can leave links missing after a convolver rebuild;
+  code-complete, Sprint C) and F-636 (the measured IR misses the
+  direct sound; code-complete, Sprint C). MILESTONE: the Sprint A
+  batch is merged into ws/A-part3 at 39b59370.
 - GIG-BLOCKING SAFETY BUG (v406; F-632, the Architect confirmed): with
   the gate OPEN, PipeWire's builtin clamp turns a NaN into its lower
   limit: a sustained DC at -(th + 0.5 dB), about 40 V on sub 1 (1.6.2
@@ -5353,6 +5361,78 @@ priority!"
     QE audit fixes (Sprint A); both sprints' CI by name; the Pi tests;
     Sprint C (+ F-634). The amps-on state (header) applies. Others as
     in v407b.
+  - v410 (the MILESTONE build after the freeze; the CM 2026-12-03: the
+    Sprint A batch MERGED into ws/A-part3 at 39b59370: the QE fixes,
+    the F-632 bit test, F-629, U2, D-123, the clamps line with the D3
+    xfail F-642). Base = chore/backlog
+    0d6a4460840ae26aecb898e8972dbe55b05dbb0a (v408b, file
+    755b99d647c19db932824c8d8c85af2746f135f35e61172430dc65f9902d8a4b,
+    re-checked against origin). Consumes PM addendum 219
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v410-add219-20261203.txt,
+    sha256
+    9ac0b99e4823216ba186c0a80340c46b639348f85db377d1778fcba5eb94932c).
+  - VOID: the PM's v409 (e012a906, built on v408 ad1dab7c) was NEVER
+    PUSHED and stays void; this version replaces it. v408b is the live
+    file and is NOT voided. The stray row-6 fragment appears in
+    755b99d6 only inside the PM's changelog note quoting it; the valid
+    row 6 is the v408b mirror from 6daee2cc. The amps-on list is
+    UNCHANGED (21 rows).
+  - FILED: F-635 (P3), F-636 (P1), F-637 (P2), F-638 (P3, DONE), F-639
+    (P3, DONE), F-640 (P2), F-641 (P1, Architect HIGH), F-642 (P1,
+    gig-blocking). STATUS (the CM): F-641 and F-636 CODE-COMPLETE
+    (Sprint C; close at the Sprint C merge); F-642 OPEN.
+  - F-626 / F-632: the AE's MERGE-GATE CONDITION: the head that
+    becomes the Pi's DEFAULT must contain (1) the bit-test FTOI +
+    clamp patch fdf223b0 (fix/F-632-clamp-nan), (2) the HP / IEM
+    clamps (fix/F-632-hp-iem-clamps), (3) the limiter-offline NaN case
+    (ws/C-F627 e2563594); that merged head's OWN CI must show BY NAME
+    board-guard's patch-in-use + all-8-clamps-last rows GREEN and
+    test_f626_nan_silence PASSED. The four part-runs (47082447588,
+    47080935321, 47078878172, 47080445400) prove the parts only.
+    PENDING on PR #95 CI 47177111325; the PM records the closure when
+    it shows. F-626 FIX RECORD (worker-9,
+    live/worker-9/f626-f632-closure-report-r1.txt, sha256
+    f7db05314d2e05316bdbdc6ec8d3670a12e1903fc08d4f4356ef87996906e9e6):
+    the original NaN-only patch 67cddfc5 does NOT work in the built
+    libspa; F-626 is FIXED ONLY with fdf223b0 in the head. F-632
+    built-.so criterion MET (47080445400). F-632 P3 NIT (the AE, no
+    new ID): nix/checks/pipewire-ftoi-nan.nix should PRINT pwSrc's
+    version, so the same-version negative control shows in the log.
+  - F-642 / F-348 C5 NOTE (P3 code comment, the Architect's delay
+    addendum 8a866814; no new ID): the C5 pin of the delay nodes'
+    Feedback / Feedforward = EXACTLY 0.0 (open_guard.rs l.255-260 /
+    516-517) is ALSO a NaN-safety property (with fb != 0 a NaN
+    recirculates forever). Keep it a HARD check and say so in its code
+    comment with the next open_guard.rs change.
+  - SAFETY.MD SECTION 5 CHECK 13 (the TW, docs/sprint-gaps 5ec6801c,
+    parent 6daee2cc; the AE c50b2931 text): a PER-BOOT read that the
+    PipeWire journal since boot has NO "Failed to allocate sanitize
+    buffer" line (otherwise lsp-plugins passes a NaN unsanitized). It
+    is NOT an amps-on row and is not mirrored (like row 12, F-574);
+    recorded by sha only. Reaches main with Sprint B.
+  - RECURRENCES (no new IDs): F-387 (the TestGMFullSessionLifecycle
+    teardown CancelledError) on 46397426861 and 70f0bab8; F-452
+    ("Never reached terminal state", the filter_gen timeout) on
+    4ae35666 (47070945008), not on 394b77a2 (47074023429); F-580
+    (test_mute_click_closes_gate, "Output state not confirmed: press
+    to mute.") on 47087440968, the same class as
+    test_panic_button_gate_open_reads_mute (46413746734 /
+    46397002930), linked to the 0d6e395a diagnostics. F-609 UI RACE
+    FIXED (worker-10 8c4d2290: output-control.js re-reads on
+    server-confirmed state changes; worker-9's config.js fix dropped).
+  - WORKERS (PM picks): worker-10: F-636 (done in code), F-634, then
+    F-627; worker-6: F-639 -> F-638 -> F-641 (all done in code), now
+    F-580 (ws/C-F580-output-state, sprint/C base), then the first
+    unowned shared Sprint C red; worker-9: F-642 (the clamps branch).
+    SHARED SPRINT C REDS (f348 second profile, watchdog l2, venue_gate
+    open-gate): NOT assigned; the Sprint A QE fixes likely cover them;
+    RE-CHECK at the first CI after the A -> B -> C merge.
+  - OPEN TRACKING (v410; supersedes v408b's line): F-626 / F-632
+    closure on PR #95 CI 47177111325; F-642 (scrub + 10-s D3 test);
+    F-641 / F-636 / F-640 / F-637 (Sprint C); the shared Sprint C reds
+    after the merge CI; both sprints' Pi tests (the Pi hold is in
+    force); F-634, F-627. The amps-on state (header) applies. Others
+    as in v408b.
 
 ## Reserved IDs
 
@@ -5674,6 +5754,8 @@ Next free (v407; supersedes the line above; F-633 filed in this
 version): F-634, US-185, D-127, T66.
 Next free (v408b; supersedes the line above; F-634 filed in this
 version): F-635, US-185, D-127, T66.
+Next free (v410; supersedes the line above; F-635 to F-642 filed in
+this version): F-643, US-185, D-127, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -7010,6 +7092,71 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-642** P1, GIG-BLOCKING (the AE ruling
+  live/audio-engineer/ae-F626-F632-closure-ruling-r2.txt, sha256
+  89904a37bb8725ff3a5413804555e6f275769a16e79eeab173e21d5b991f4d32,
+  revises 499d8863; owner worker-9, the clamps branch): SYMPTOM (PW,
+  D3, run 47087261194): after ONE NaN / +Inf sample with the gate
+  OPEN, the SUBS go to DIGITAL SILENCE and stay there to the end of
+  the 2.29-s window (their return unmeasured); the mains recover in
+  0.14 s; nothing is loud (all within +-clamp). MECHANISM (worker-10's
+  A1-A3, live/worker-10/ci/47088387531-checks.log): the shipped
+  aarch64 lsp-plugins 1.2.25 treats NaN / +-Inf as HUGE FINITE values,
+  so the limiter goes to FULL GAIN REDUCTION. FIX (the AE): a patched
+  NaN SCRUB (the bit-test clamp, +-1.0) between gain_* and EACH
+  limiter on the 4 speaker channels; board-guard asserts the order
+  gain -> scrub -> limiter -> backstop -> out. TEST: a 10-s D3 with
+  every speaker's return time; PASS = all within 0.5 dB in 1 s. In
+  Sprint A as the D3 xfail (39b59370). UPSTREAM NOTE (not filed;
+  filing is the OWNER's call, next owner note's "ready to file" list):
+  live/worker-10/upstream-note-lsp-1.2.25-aarch64-nonfinite.md, sha256
+  5a3094d988d6384cac83f8c89f32c7f5c5222aeb711f2e83ab6d484b4fb3b7bc.
+  Dup check: F-626 / F-632 are NaN -> DC / full scale; F-641 is lost
+  links. Related: F-626, F-632, F-627, F-348.
+
+- **F-641** P1 (the Architect: HIGH, FUNCTIONAL, not audio safety; fix
+  BEFORE THE FIRST GIG SESSION;
+  live/architect/arch-F641-gm-missing-links-after-convolver-recreate-r1.md,
+  sha256
+  2fdb769519dec084a80ea30520ecc1e94b7b6cfb2b2aa922717c7506563abec6):
+  after the filter-chain convolver is RECREATED, GraphManager can
+  leave links MISSING (48 / 51 in DJ mode, e.g. Mixxx:out_1 ->
+  playback_AUX1, out_5 -> AUX5; CI 47076545532 / 47076580001) while
+  await_settled reports SETTLED; it can only make the PA quieter,
+  never louder. ROOT CAUSE (registry.rs): link_proxies entries are
+  removed only on GM's own Destroy, not on global_remove; PipeWire
+  reuses ids, so a recreated port's link is skipped. CODE-COMPLETE
+  (worker-6, ws/C-F641-gm-relink): 186fb28b (the prune fix + Rust
+  id-reuse tests), d42df816 (missing_endpoints), b780e301 + 0632f9f3
+  (the loop test: about 10 recreate -> standby -> dj cycles, all 51
+  links after each, post-recreate epoch; a PLAIN test, no xfail, the
+  Architect's ruling); PROOF CI 47162292141 ("id reuse seen in 10 of
+  10 cycles"). Closes at the SPRINT C merge. Dup check: F-628, F-320
+  E, F-587, F-592 differ. Related: F-587, F-592, F-628, F-626, F-348.
+
+- **F-636** P1 (the AE agrees; applies to the PI, not only local-demo;
+  owner worker-10, Sprint C, ws/C-F636-ir-window, stacked on F-631):
+  the MEASURED IR misses the direct sound: pw-record writes from
+  process start, the mic link lands about 1 s later and the session
+  trims only the 0.5-s pre-roll, so the direct sound falls past the
+  1-s IR window; the IR is leakage (-80.7 dBFS vs about -20...0
+  expected; worker-10 + worker-6 a0016ba5). FIX (the AE 3b69ca69 + the
+  sweep ruling): a full deconvolution + a peak window; signal-gen is
+  the single sweep source (peak dBFS level, >= 20 ms cosine fade-out),
+  the session takes its reference from it; delays only with a timing
+  reference, marked NOT MEASURED until then. TIMING (the Architect
+  6ad31a2c): CABLE-FREE: one client emits the excitation and captures
+  the UMIK-1 + the excitation in the same graph cycle (design note to
+  the Architect + AE before coding); an ADA8200 loop cable is a
+  LOW-PRIORITY owner option, only for absolute distances. TESTS: a 1-s
+  late link -> the same peak +-0.1 dB; a 3-ms offset +-1 sample; a
+  perfect path flat +-0.2 dB 30 Hz-18 kHz; QE dd16f10c: arrival INSIDE
+  the window + an SNR check (peak >= 40 dB above the last-25% tail
+  RMS) + the empty-filter check on every speaker of the session
+  profile. Until fixed, local-demo session results are NOT evidence
+  for F-262 / F-631 (QE af8de0d5). CODE-COMPLETE (the CM 2026-12-03).
+  Related: F-631, F-262, F-634, F-640.
 
 - **F-632** P1, GIG-BLOCKING until the fix is on the DEFAULT boot (the
   AD's Sprint A H1; the Architect confirmed 2d6cbf4f; the AE rulings
@@ -19943,6 +20090,25 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
 
 ## P2
 
+- **F-640** P2 (PM call, the AE may re-rate; worker-10 / the F-636
+  owner): the mic x reference CROSS-CORRELATION has NO WRONG-LOBE
+  GUARD: in worker-10's local run on 38cc3bb9 a wrong peak at 80 Hz
+  passed with clarity 18.9 (threshold 8) and gave a 30000-sample
+  error. The product code would ACCEPT a wrong delay (a silent
+  misalignment). Fix (the Architect / AE): a lobe check (the expected
+  latency window, the second-peak ratio or a band-limited check). Dup
+  check: no item for a wrong-lobe guard. Related: F-636.
+
+- **F-637** P2 (worker-6, Sprint C, on the F-631 branch): the
+  measurement session DEFAULTS to the hard-coded profile
+  2way-80hz-sealed (session.py _DEFAULT_PROFILE_NAME), not the ACTIVE
+  profile, and that profile cannot publish (F-617). AE RULING: measure
+  the ACTIVE profile (the loaded generation's meta.json) by default;
+  with none, REFUSE with a reason (no hard-coded fallback); choosing
+  another profile on purpose stays as today. Dup check: F-617 is the
+  unpublishable profile, not the default. Related: F-617, F-631,
+  F-636, D-122.
+
 - **F-634** P2 (QE + a worker; Sprint C; the QE empty-capture audit
   item (5)): the BROWSER CANVAS tests (spectrum, ws_smoke pcm, VU
   meters, TF magnitude) PASS on grid lines with ZERO frames. Fix: a
@@ -20581,6 +20747,29 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-639** P3, DONE (the CM 2026-12-03; worker-6): the CI step
+  "Upload e2e diagnostics" works, but only test_mute_browser_e2e wrote
+  to E2E_DIAG_DIR, so failed service-destructive tests (f626 NaN,
+  f348, watchdog l2) uploaded nothing (46413569131). Fix: a
+  tests/conftest.py `diag_files` fixture + a pytest makereport hook
+  that copies the listed files into E2E_DIAG_DIR/<test id>/ on
+  failure. Dup check: F-629 is the upload step. Related: F-629, F-626,
+  F-634.
+
+- **F-638** P3, DONE (the CM 2026-12-03; worker-6; a generator fix):
+  the NO-SPEAKER slot's generated filter is ALL-ZERO (before, the
+  clamp + the hard zero already silenced it). A slot with a speaker
+  keeps its filter (e.g. the test profile's sub 2, by design). Dup
+  check: D-124 / F-625 cover the GM-side zero. Related: D-124, F-625.
+
+- **F-635** P3 (worker-10; a test-fixture bug):
+  src/web-ui/tests/fixtures/backend.py
+  SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS = (0, 1, 2) is wrong for any 1
+  kHz positive control (sub 1's 200 Hz lowpass blocks it);
+  test_mute_e2e l.84 uses it as a membership check only, so no false
+  pass today. Fix: per-channel expectations by test signal. Dup check:
+  no hit for the constant. Related: F-634.
 
 - **F-633** P3, A FACT TO VERIFY (the AE; hardware fact; dup check:
   D-031 / F-632 related, no item for a finite DC offset): are the
