@@ -469,10 +469,11 @@ class MeasurementSession:
         self._speaker_caps: Dict[str, Any] = {}
         # Which FIR ran per speaker during the measurement (AE C4).
         self._fir_record: Dict[str, Any] = {}
-        # F-636 (c) (AE r2 ac9284e3, Arch N1/N5, AE 2026-12-03 final): t = 0
-        # of every stored IR sits at sample M, ONE M for the whole session
-        # (set by the subs' pre-ringing), fixed at the first IR.
-        self._ir_origin_session: Optional[int] = None
+        # F-636 (c) (AE r2 ac9284e3, Arch N1/N5, AE 2026-12-03 confirmed):
+        # t = 0 of every stored IR sits at sample M, ONE M for the session =
+        # the max over all its IRs' pre-ringing needs. Each IR's full
+        # circular result is kept until the sweeps end (_finalize_ir_origin).
+        self._ir_full: Dict[str, Any] = {}
         self._ir_origin: Dict[str, int] = {}
 
         self._broadcast_queue: asyncio.Queue = asyncio.Queue(maxsize=256)
@@ -1170,6 +1171,7 @@ class MeasurementSession:
         # "not measured" + the reason; the first speaker is measured again
         # at the end and a drift voids all.
         if self._speaker_caps:
+            await self._finalize_ir_origin()
             await self._finish_one_client_delays(_siggen_client)
             return
         # F-636 (AE 3b69ca69 (2), team-lead): the speaker delays are NOT
@@ -1903,23 +1905,21 @@ class MeasurementSession:
         slot = self._running_slot(ch.index)
         sr = self._config.sample_rate
         band = oc.valid_band(ref, sr=sr)
-        if self._ir_origin_session is None:
-            self._ir_origin_session = oc.session_origin_samples(sr=sr)
-            log.info("F-636 IR origin for this session: %d samples (%.0f ms)",
-                     self._ir_origin_session, self._ir_origin_session / sr * 1e3)
-        origin = self._ir_origin_session
-        if band != (0.0, 0.0) and oc.origin_samples(band, sr=sr) > origin:
-            log.warning("F-636 %s pos %d: its pre-ringing needs %d samples, the "
-                        "session origin is %d", ch.name, pos,
-                        oc.origin_samples(band, sr=sr), origin)
+        key = f"ch{ch.index}_pos{pos}"
+        length = len(ir)
         if slot["fir"] is not None and band != (0.0, 0.0):
-            ir = oc.divide_out_fir(ir, slot["fir"], band, sr=sr, origin=origin)
+            full = oc.divide_out_fir_full(ir, slot["fir"], band, sr=sr)
+            # The need of THIS IR's actual division (AE: running FIR + smooth
+            # edge), measured on its own result.
+            need = oc.result_pre_ringing(full, length)
             divided = True
         else:
-            # Arch N1: the same length and origin as a divided IR.
-            ir = oc.place_origin(ir, origin)
-            divided = False
-        self._ir_origin[f"ch{ch.index}_pos{pos}"] = origin
+            full, need, divided = np.asarray(ir, dtype=np.float64), 0, False
+        self._ir_full[key] = (full, length, need, divided)
+        # Provisional (t = 0 at sample 0) until _finalize_ir_origin.
+        ir = oc.read_from_origin(full, length, 0) if divided else full
+        self._ir_origin[key] = 0
+        origin = 0
         self._fir_record[ch.name] = {
             "generation": slot["generation"], "slot": slot["slot"],
             "fir_sha256": slot["fir_sha256"], "divided_out": divided,
@@ -1935,6 +1935,43 @@ class MeasurementSession:
                      f" ({judge.reason})" if judge.reason else
                      f", arrival {judge.arrival_s * 1e3:.3f} ms")
         return ir
+
+    async def _finalize_ir_origin(self) -> None:
+        """AE (2026-12-03, confirmed) / Arch N1-N2: ONE origin M for every IR
+        of the session = the max of their pre-ringing needs (>= 10 ms, in
+        10 ms steps). Each IR becomes len(ir) samples read from M before
+        t = 0 (undivided ones zero-padded, Arch N1); the WAV and the
+        diag.json origin_samples are rewritten."""
+        if not self._ir_full:
+            return
+        _ensure_rc_path()
+        from room_correction import one_client as oc
+        from room_correction.export import export_filter
+        sr = self._config.sample_rate
+        m = oc.session_origin([need for (_f, _l, need, _d) in self._ir_full.values()], sr=sr)
+        log.info("F-636 IR origin for this session: %d samples (%.0f ms), from %d IRs",
+                 m, m / sr * 1e3, len(self._ir_full))
+        ir_dir = os.path.join(self.run_dir, "impulse_responses")
+        for key, (full, length, _need, divided) in self._ir_full.items():
+            ir = oc.read_from_origin(full, length, m) if divided else oc.place_origin(full, m)
+            self._impulse_responses[key] = ir
+            self._ir_origin[key] = m
+            ir_path = os.path.join(ir_dir, f"ir_{key}.wav")
+            if os.path.exists(ir_path):
+                await asyncio.to_thread(export_filter, ir, ir_path, n_taps=len(ir), sr=sr)
+            diag = os.path.join(ir_dir, f"ir_{key}.diag.json")
+            try:
+                with open(diag) as f:
+                    d = json.load(f)
+                d["origin_samples"] = m
+                _pk = int(np.argmax(np.abs(ir))) if len(ir) else 0
+                d["ir_peak_ms"] = _pk / sr * 1000
+                with open(diag, "w") as f:
+                    json.dump(d, f)
+            except (OSError, ValueError) as exc:  # the diag is diagnostics only
+                log.warning("F-636 diag %s not updated: %s", key, exc)
+        for rec in self._fir_record.values():
+            rec["origin_samples"] = m
 
     async def _finish_one_client_delays(self, siggen) -> None:
         """Re-measure the first measured speaker (a drift voids all), then

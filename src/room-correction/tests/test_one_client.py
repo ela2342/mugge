@@ -227,7 +227,8 @@ def test_the_origin_holds_the_pre_ringing():
     running = _fir_highpass(80.0)
     measured = np.convolve(room, running)
     for band in ((120.0, 20000.0), (20.0, 112.6)):
-        m = oc.origin_samples(band, sr=SR, running_fir=running)
+        full = oc.divide_out_fir_full(measured, running, band, sr=SR)
+        m = oc.session_origin([oc.result_pre_ringing(full, len(measured))], sr=SR)
         rec = oc.divide_out_fir(measured, running, band, sr=SR, origin=m)
         # The negative-time part of the circular result: the samples after
         # the causal part (len(measured)) up to N, i.e. N - len(measured)
@@ -239,14 +240,22 @@ def test_the_origin_holds_the_pre_ringing():
         assert e_m >= 0.99 * e_all, (band, m, e_m / e_all)
 
 
-def test_one_session_origin_set_by_the_subs():
-    """AE 2026-12-03 (final): ONE M for every IR of a session, max(10 ms, the
-    subs' 99 % pre-ringing with the smooth edge), rounded up to 10 ms:
-    about 110-120 ms, and enough for every band (mains need less)."""
-    m = oc.session_origin_samples(sr=SR)
-    assert m % 480 == 0 and 480 <= m <= int(0.12 * SR), m
-    for band in ((120.0, 20000.0), (60.0, 20000.0), (20.0, 112.6), (20.0, 260.0)):
-        assert oc.origin_samples(band, sr=SR) <= m, (band, oc.origin_samples(band, sr=SR), m)
+def test_one_session_origin_is_the_longest_need():
+    """AE 2026-12-03 (confirmed): ONE M per session = the max over all its
+    IRs of the 99 % pre-ringing of their actual division (running FIR +
+    smooth edge), at least 10 ms, rounded up to 10 ms."""
+    assert oc.session_origin([], sr=SR) == 480
+    assert oc.session_origin([0, 100], sr=SR) == 480
+    assert oc.session_origin([481, 3000, 1200], sr=SR) == 3360   # 62.5 ms -> 70 ms
+    room = _room_ir()
+    needs = []
+    for b, f in (((120.0, 20000.0), _fir_highpass(200.0)),
+                 ((60.0, 20000.0), _fir_highpass(80.0)),
+                 ((20.0, 112.6), _fir_lowpass(80.0))):
+        measured = np.convolve(room, f)
+        needs.append(oc.result_pre_ringing(oc.divide_out_fir_full(measured, f, b, sr=SR), len(measured)))
+    m = oc.session_origin(needs, sr=SR)
+    assert m % 480 == 0 and m >= max(needs) and m - max(needs) < 480, (needs, m)
 
 
 def test_divided_and_undivided_positions_average_with_one_origin():

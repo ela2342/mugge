@@ -178,23 +178,55 @@ def origin_samples(band: Tuple[float, float], sr: int = SAMPLE_RATE,
     return max(int(round(ORIGIN_MIN_S * sr)), -(-need // step) * step)
 
 
-# AE (2026-12-03, final): ONE origin per session for EVERY IR, set by the
-# subs: a sub's valid band starts at the mic's 20 Hz floor, and that edge's
-# pre-ringing is the longest any channel needs.
-SESSION_ORIGIN_BAND = (MIC_RANGE_HZ[0], 120.0)
-
-
-def session_origin_samples(sr: int = SAMPLE_RATE) -> int:
-    """M for every IR of a session: max(10 ms, the subs' 99 % pre-ringing
-    with the smooth edge), rounded up to 10 ms (about 110-120 ms)."""
-    return origin_samples(SESSION_ORIGIN_BAND, sr=sr)
-
-
 def place_origin(ir: np.ndarray, origin: int) -> np.ndarray:
     """An undivided IR in the same convention (Arch N1): len(ir) samples,
     t = 0 at sample ``origin`` (zeros before it)."""
     ir = np.asarray(ir, dtype=np.float64)
     return np.concatenate([np.zeros(origin), ir[:len(ir) - origin]])
+
+
+def result_pre_ringing(full: np.ndarray, length: int,
+                       fraction: float = PRE_RINGING_FRACTION) -> int:
+    """The 99 % pre-ringing length of an ACTUAL division result (AE): ``full``
+    is divide_out_fir_full's circular buffer; its negative-time part is
+    everything after the causal ``length`` samples. Returns the M whose last
+    M samples before t = 0 hold ``fraction`` of that part's energy."""
+    full = np.asarray(full, dtype=np.float64)
+    neg = full[length:][::-1] ** 2
+    if not len(neg) or not np.any(neg):
+        return 0
+    e = np.cumsum(neg)
+    return int(np.searchsorted(e, fraction * e[-1])) + 1
+
+
+def session_origin(needs: List[int], sr: int = SAMPLE_RATE) -> int:
+    """AE (2026-12-03, confirmed): ONE M per session = the max over ALL the
+    session's IRs of the 99 % pre-ringing length of their ACTUAL division
+    (running FIR + smooth edge), at least 10 ms, rounded up to 10 ms."""
+    step = int(round(ORIGIN_STEP_S * sr))
+    need = max([0] + [int(n) for n in needs])
+    return max(int(round(ORIGIN_MIN_S * sr)), -(-need // step) * step)
+
+
+def divide_out_fir_full(ir: np.ndarray, running_fir: np.ndarray,
+                        band: Tuple[float, float], sr: int = SAMPLE_RATE,
+                        regularization: float = 1e-3) -> np.ndarray:
+    """The whole circular result of divide_out_fir (N samples, t = 0 at
+    sample 0, the non-causal part at the end): the session keeps it until
+    the session's origin is known, then reads len(ir) samples from -M."""
+    ir = np.asarray(ir, dtype=np.float64)
+    fir = np.asarray(running_fir, dtype=np.float64)
+    n = _n_fft(len(ir) + len(fir))
+    freqs = np.fft.rfftfreq(n, 1.0 / sr)
+    out = _divide(np.fft.rfft(ir, n=n), np.fft.rfft(fir, n=n),
+                  band_weight(freqs, band), regularization)
+    return np.fft.irfft(out, n=n)
+
+
+def read_from_origin(full: np.ndarray, length: int, origin: int) -> np.ndarray:
+    """``length`` samples read circularly from ``origin`` samples before
+    t = 0 (Arch N2): sample ``origin`` of the result is t = 0."""
+    return np.roll(np.asarray(full, dtype=np.float64), origin)[:length]
 
 
 def divide_out_fir(ir: np.ndarray, running_fir: np.ndarray,
@@ -210,14 +242,8 @@ def divide_out_fir(ir: np.ndarray, running_fir: np.ndarray,
     samples before t = 0, so the division's non-causal part (at the END of
     the buffer) lands in the first ``origin`` samples, not in the tail.
     Returns len(ir) samples; sample ``origin`` is t = 0."""
-    ir = np.asarray(ir, dtype=np.float64)
-    fir = np.asarray(running_fir, dtype=np.float64)
-    n = _n_fft(len(ir) + len(fir))
-    freqs = np.fft.rfftfreq(n, 1.0 / sr)
-    out = _divide(np.fft.rfft(ir, n=n), np.fft.rfft(fir, n=n),
-                  band_weight(freqs, band), regularization)
-    full = np.fft.irfft(out, n=n)
-    return np.roll(full, origin)[:len(ir)]
+    full = divide_out_fir_full(ir, running_fir, band, sr=sr, regularization=regularization)
+    return read_from_origin(full, len(ir), origin)
 
 
 @dataclass
