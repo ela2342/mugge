@@ -91,6 +91,17 @@ int main(int argc, char **argv) {
             if (lilv_port_is_a(plugin, port, input)) n_ain++; else n_aout++;
         }
     }
+    /* Arch A3: the port list and the channel/stride facts, on stdout. */
+    for (uint32_t p = 0; p < n_ports; p++) {
+        const LilvPort *port = lilv_plugin_get_port_by_index(plugin, p);
+        printf("port %u %s %s %s\n", p, lilv_node_as_string(lilv_port_get_symbol(plugin, port)),
+               lilv_port_is_a(plugin, port, audio) ? "audio" :
+               lilv_port_is_a(plugin, port, control) ? "control" :
+               lilv_port_is_a(plugin, port, atom_port) ? "atom" : "other",
+               lilv_port_is_a(plugin, port, input) ? "in" : "out");
+    }
+    printf("info n_ain %d n_aout %d file_channels %d file_frames %lld\n",
+           n_ain, n_aout, in_info.channels, (long long)in_info.frames);
     if (n_ain != in_info.channels) die("input channels != plugin audio inputs");
     if (n_aout < 1) die("plugin has no audio output");
 

@@ -22,6 +22,9 @@ pkgs.runCommandCC "limiter-offline" {
   $CC -O2 -Wall -Werror -o lv2host ${../../scripts/limiter/lv2host.c} \
     $(pkg-config --cflags --libs lilv-0 sndfile) -lm
   export LV2HOST="$PWD/lv2host"
+  # Arch A3: the machine and the CPU features (they pick lsp-dsp-lib's variant).
+  echo "INFO machine $(uname -m)"
+  grep -m1 -E '^(flags|Features)' /proc/cpuinfo | sed 's/^/INFO cpu /' || true
   python3 ${../../scripts/limiter/offline_check.py} \
     ${../../configs/pipewire/limiter-record.json} \
     ${../../configs/venues/home-lab-chn50p-ultimax-knobs-up.yml} \

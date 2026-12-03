@@ -73,6 +73,11 @@ def host(inst, ctl, plugin, x, work, tag):
     for k, v in ctl.items():
         args += ["-c", k, repr(float(v))]
     res = subprocess.run(args + [plugin], check=True, capture_output=True, text=True)
+    if tag == "nonfinite":
+        # Arch A3: the plugin's ports and lv2host's channel/stride facts.
+        for line in res.stdout.splitlines():
+            if line.startswith(("port ", "info ")):
+                print(f"INFO {inst} lv2host {line}")
     if res.stderr.strip():
         # AE D2: the LSP wrapper's own messages (e.g. "Failed to allocate
         # sanitize buffer", which would mean its input sanitizing is off).
@@ -174,6 +179,24 @@ def main(record_path, venue_path, work):
                 k = i + LATENCY
                 print(f"INFO {inst} around {k}: bad {np.round(out_bad[k - 2:k + 3], 6).tolist()} "
                       f"zeroed {np.round(out_zero[k - 2:k + 3], 6).tolist()}")
+            # Arch A1: the hits set to what the LSP sanitize gives (+0, +0,
+            # -0, +0): bit-equal to out_bad means the plugin did sanitize.
+            san = zero.copy()
+            for i, v in zip(idx, (0.0, 0.0, -0.0, 0.0)):
+                san[i] = v
+            out_san, _ = host(inst, r, plugin, san, work, "sanitized")
+            same = bool(np.array_equal(out_bad, out_san, equal_nan=True))
+            print(f"INFO {inst} A1 sanitized hits (+0,+0,-0,+0): bit-equal to the NaN/Inf run {same}; "
+                  f"max |diff| {float(np.max(np.abs(np.nan_to_num(out_bad, nan=9e9) - out_san))):.6g}")
+            # Arch A2: huge FINITE values at the hits (+1e30, +1e30, -1e30, +1e30):
+            # the same pattern as out_bad means the limiter saw a huge value.
+            huge = zero.copy()
+            for i, v in zip(idx, (1e30, 1e30, -1e30, 1e30)):
+                huge[i] = v
+            out_huge, _ = host(inst, r, plugin, huge, work, "huge")
+            print(f"INFO {inst} A2 +-1e30 hits: max |NaN/Inf run - 1e30 run| "
+                  f"{float(np.max(np.abs(np.nan_to_num(out_bad, nan=9e9) - out_huge))):.6g}; "
+                  f"1e30 run at the hits +{LATENCY}: {[float(out_huge[i + LATENCY]) for i in idx]}")
             # AE D1: the gain-reduction trace, 5 ms blocks from 5 ms before
             # each hit cluster to 200 ms after: the peak of the output with
             # the bad samples vs the zeroed run, and their ratio in dB (the
