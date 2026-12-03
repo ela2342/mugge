@@ -63,7 +63,7 @@ def _virtual_stack_only():
         pytest.fail(f"Refusing to inject NaN: {refusal}", pytrace=False)
 
 
-def _recreate_chain():
+def _recreate_chain(resettle: bool = True):
     """The NaN poisons the convolver state: a fresh chain (separate client)."""
     conf = Path(os.environ["PI4AUDIO_PW_CONF_DIR"]) / "30-convolver.conf"
     for name in (CONVOLVER_OUT, CONVOLVER):
@@ -80,7 +80,8 @@ def _recreate_chain():
                  NODES_TIMEOUT_S), "chain not recreated after the NaN test"
     if _wait(lambda: (_gm("watchdog_status").get("watchdog") or {}).get("latched"), 3.0):
         assert _gm("watchdog_unlatch").get("ok"), "watchdog_unlatch failed"
-    _resettle_dj()
+    if resettle:
+        _resettle_dj()
 
 
 def _resettle_dj(tries: int = 3) -> None:
@@ -275,3 +276,30 @@ def test_inf_reaches_the_outputs_as_exactly_zero(local_demo_url, ensure_dj_mode,
     finally:
         _api_post(local_demo_url, "/api/v1/venue/gate/close")
         _restore_chain(local_demo_url)
+
+
+@pytest.mark.xfail(strict=True, reason="F-641: GM re-links a recreated convolver only partly "
+                   "(CI 47070719724 49/51, 47076545532 48/51)")
+def test_f641_gm_restores_all_dj_links_after_a_convolver_recreation(ensure_dj_mode):
+    """F-641 (PM, provisional P2): after the convolver is destroyed and
+    recreated, GM must restore EVERY DJ-mode link within one set_mode +
+    await_settled (15 s). Today it does not, so this is a strict xfail: it
+    turns red (XPASS) once F-641 is fixed. The F-626 cases avoid the
+    recreation where they can (_restore_chain); this test keeps the bug
+    visible."""
+    try:
+        before = _gm("await_settled", since_epoch=_gm("set_mode", mode="dj").get("epoch", 0),
+                     timeout_ms=15000)
+        assert before.get("ok"), f"not settled before the recreation: {before}"
+        _recreate_chain(resettle=False)
+        epoch = _gm("set_mode", mode="dj").get("epoch", 0)
+        after = _gm("await_settled", since_epoch=epoch, timeout_ms=15000)
+        if not after.get("ok"):
+            links = subprocess.run(["pw-link", "-l"], capture_output=True, text=True,
+                                   timeout=10).stdout
+            print(f"F-641: GM after the recreation: {after}\npw-link -l:\n{links}")
+        assert after.get("ok") and after.get("actual") == after.get("desired"), (
+            f"F-641: GM restored {after.get('actual')}/{after.get('desired')} DJ links "
+            f"after a convolver recreation: {after}")
+    finally:
+        _resettle_dj()
