@@ -7,6 +7,8 @@ in ``tests/unit/conftest.py``.  Browser fixtures live in
 """
 
 import os
+import re
+import shutil
 import sys
 
 import pytest
@@ -62,3 +64,66 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "needs_usb_audio: requires USB audio hardware")
     config.addinivalue_line("markers", "needs_acoustic: requires acoustic environment")
     config.addinivalue_line("markers", "audio_producing: test produces audible output")
+
+
+# ---------------------------------------------------------------------------
+# Failure diagnostics as CI artifacts (F-639, F-629)
+# ---------------------------------------------------------------------------
+
+#: Set by scripts/test-e2e.sh (and ci.yml F-629 to $RUNNER_TEMP/e2e-diag);
+#: ci.yml uploads that dir when the e2e suite fails. Unset = no copying.
+DIAG_DIR_ENV = "E2E_DIAG_DIR"
+
+
+@pytest.fixture()
+def diag_files(request):
+    """A list a test appends file paths to (a capture WAV, a record JSON...).
+
+    If the test FAILS and E2E_DIAG_DIR is set, the files that exist are
+    copied into E2E_DIAG_DIR/<test id>/, so the CI artifact carries them.
+    Opt-in, one line per test: ``diag_files.append(path)``.
+    """
+    files: list = []
+    request.node._diag_files = files
+    return files
+
+
+def _diag_subdir(nodeid: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", nodeid)
+
+
+def _copy_diag_files(nodeid, files, diag_dir):
+    """Copy the existing ``files`` into diag_dir/<test id>/; return the copies.
+
+    Never raises: a diagnostics problem must not change the test outcome.
+    """
+    if not diag_dir or not files:
+        return []
+    out = os.path.join(diag_dir, _diag_subdir(nodeid))
+    copied = []
+    for f in files:
+        try:
+            if os.path.isfile(f):
+                os.makedirs(out, exist_ok=True)
+                dst = os.path.join(out, os.path.basename(f))
+                shutil.copy2(f, dst)
+                copied.append(dst)
+        except OSError as exc:
+            print(f"[e2e-diag] could not copy {f}: {exc}")
+    if copied:
+        print(f"[e2e-diag] {nodeid}: {len(copied)} file(s) -> {out}")
+    return copied
+
+
+def _after_report(item, rep):
+    """The hook's body: copy the test's diag files after a failed phase."""
+    if rep.failed:
+        _copy_diag_files(item.nodeid, getattr(item, "_diag_files", None),
+                         os.environ.get(DIAG_DIR_ENV))
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    _after_report(item, outcome.get_result())
+
