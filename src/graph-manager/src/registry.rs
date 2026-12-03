@@ -838,11 +838,34 @@ pub fn register_graph_listener(
 
             // We don't know the object type from global_remove, so try
             // removing from all three collections. At most one will match.
-            let removed = if g.remove_link(id).is_some() {
+            // F-641: whatever went away, drop the link-proxy entries it makes
+            // stale, or a reused PipeWire id blocks the re-creation forever.
+            let removed = if let Some(link) = g.remove_link(id) {
+                let n = crate::reconcile::prune_link_proxies(
+                    &mut *link_proxies_remove.borrow_mut(),
+                    Some((link.output_port, link.input_port)), &[]);
+                if n > 0 {
+                    log::info!("F-641: dropped {} stale link proxy for removed link id={}", n, id);
+                }
                 true
             } else if g.remove_port(id).is_some() {
+                let n = crate::reconcile::prune_link_proxies(
+                    &mut *link_proxies_remove.borrow_mut(), None, &[id]);
+                if n > 0 {
+                    log::info!("F-641: dropped {} stale link proxy(ies) for removed port id={}", n, id);
+                }
                 true
-            } else if g.remove_node(id).is_some() {
+            } else if g.node(id).is_some() {
+                // remove_node also drops the node's ports from the graph, so
+                // collect them first: their own global_remove may come later
+                // and would then be untracked.
+                let ports: Vec<u32> = g.ports_of_node(id).iter().map(|p| p.id).collect();
+                g.remove_node(id);
+                let n = crate::reconcile::prune_link_proxies(
+                    &mut *link_proxies_remove.borrow_mut(), None, &ports);
+                if n > 0 {
+                    log::info!("F-641: dropped {} stale link proxy(ies) for removed node id={}", n, id);
+                }
                 true
             } else {
                 // ID not tracked — this is normal for object types we don't

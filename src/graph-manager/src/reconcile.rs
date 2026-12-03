@@ -228,6 +228,41 @@ fn resolve_desired_link(
 }
 
 // ===========================================================================
+// F-641: link-proxy bookkeeping (pure, PipeWire-free)
+// ===========================================================================
+
+/// F-641: drop the link-proxy entries a `global_remove` makes stale.
+///
+/// `apply_actions` skips a Create whose `(output_port, input_port)` key is
+/// already in the proxy map ("already created"). Before F-641 only GM's own
+/// Destroy removed entries, so when PipeWire removed a link, port or node
+/// (e.g. the convolver recreated) the key stayed, and because PipeWire
+/// REUSES freed ids, a desired link on a reused port pair was skipped
+/// forever (the Architect, arch-F641 r1).
+///
+/// * `removed_link`: the removed link's own port pair, if a link went away;
+/// * `removed_ports`: every port id that went away (a port, or all ports of
+///   a removed node).
+///
+/// Returns how many entries were dropped.
+pub fn prune_link_proxies<V>(
+    proxies: &mut std::collections::HashMap<(u32, u32), V>,
+    removed_link: Option<(u32, u32)>,
+    removed_ports: &[u32],
+) -> usize {
+    let before = proxies.len();
+    if let Some(key) = removed_link {
+        proxies.remove(&key);
+    }
+    if !removed_ports.is_empty() {
+        proxies.retain(|(out_p, in_p), _| {
+            !removed_ports.contains(out_p) && !removed_ports.contains(in_p)
+        });
+    }
+    before - proxies.len()
+}
+
+// ===========================================================================
 // Tests
 // ===========================================================================
 
@@ -1403,4 +1438,50 @@ mod tests {
             "link between unknown nodes should be ignored, got {:?}", actions,
         );
     }
+
+    // -- F-641 ---------------------------------------------------------------
+
+    #[test]
+    fn f641_stale_key_after_port_reuse_is_pruned() {
+        // GM created Mixxx out port 10 -> convolver in port 20.
+        let mut proxies: HashMap<(u32, u32), &str> = HashMap::new();
+        proxies.insert((10, 20), "link");
+        proxies.insert((11, 21), "other");
+        // The convolver is recreated: its port 20 goes away ...
+        assert_eq!(prune_link_proxies(&mut proxies, None, &[20]), 1);
+        // ... and PipeWire reuses id 20 for the new convolver port: the
+        // Create for (10, 20) must no longer be skipped as "already created".
+        assert!(!proxies.contains_key(&(10, 20)));
+        assert!(proxies.contains_key(&(11, 21)));
+    }
+
+    #[test]
+    fn f641_removed_link_drops_its_own_key() {
+        let mut proxies: HashMap<(u32, u32), ()> = HashMap::new();
+        proxies.insert((10, 20), ());
+        proxies.insert((10, 22), ());
+        assert_eq!(prune_link_proxies(&mut proxies, Some((10, 20)), &[]), 1);
+        assert_eq!(proxies.len(), 1);
+        assert!(proxies.contains_key(&(10, 22)));
+    }
+
+    #[test]
+    fn f641_removed_node_drops_every_key_on_its_ports() {
+        let mut proxies: HashMap<(u32, u32), ()> = HashMap::new();
+        for (o, i) in [(10, 20), (11, 21), (12, 99), (20, 30)] {
+            proxies.insert((o, i), ());
+        }
+        // A node with ports 20 and 21 goes away (either end of a key).
+        assert_eq!(prune_link_proxies(&mut proxies, None, &[20, 21]), 3);
+        assert_eq!(proxies.keys().copied().collect::<Vec<_>>(), vec![(12, 99)]);
+    }
+
+    #[test]
+    fn f641_unrelated_removal_drops_nothing() {
+        let mut proxies: HashMap<(u32, u32), ()> = HashMap::new();
+        proxies.insert((10, 20), ());
+        assert_eq!(prune_link_proxies(&mut proxies, Some((1, 2)), &[3, 4]), 0);
+        assert_eq!(proxies.len(), 1);
+    }
+
 }
