@@ -229,6 +229,19 @@ E2E_EXIT=0
     --junitxml="$JUNIT_DIR/e2e.xml" "$@" || E2E_EXIT=$?
 check_skip_budget e2e "$JUNIT_DIR/e2e.xml" "$SKIP_BUDGET_E2E"
 
+# SCRATCH F-580 (not for merge): repeat the two "output state" tests 15x each
+# on the same stack; their failures print debugState() and the stack log
+# names the gate state reason. They do not change E2E_EXIT.
+F580_FAILS=0
+for i in $(seq 1 15); do
+    log "F580 repeat $i"
+    "$E2E_PYTHON" -m pytest -q --tb=line -p no:cacheprovider \
+        "tests/e2e/test_mute_browser_e2e.py::TestMuteClosesGate::test_mute_click_closes_gate" \
+        "tests/e2e/test_status_bar_e2e.py::TestPanicButton::test_panic_button_gate_open_reads_mute" \
+        || F580_FAILS=$((F580_FAILS + 1))
+done
+log "F580 repeats: $F580_FAILS of 15 rounds had a failure"
+
 # F-614/F-580: the stack log during the browser run too (GM gate and mute
 # handling behind a failing click).
 log "Stack log during browser E2E tests:"
