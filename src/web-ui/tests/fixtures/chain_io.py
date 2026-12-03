@@ -12,6 +12,7 @@ So the source is pw-play and the capture is pw-record, each with
 node.autoconnect = false, linked port by port with pw-link.
 """
 
+import os
 import subprocess
 import tempfile
 import time
@@ -104,6 +105,27 @@ def link_all(out_node: str, in_node: str, proc=None) -> None:
         assert r.returncode == 0, f"pw-link {out_node}:{o} -> {in_node}:{i}: {r.stderr}"
 
 
+def patched_root() -> str:
+    """The patched PipeWire the stack runs (test-e2e exports PW_STORE =
+    pipewire-patched, which carries the F-626 / F-632 patch)."""
+    root = os.environ.get("PW_STORE", "")
+    assert root, "PW_STORE is not set: cannot tell which PipeWire the capture uses"
+    return os.path.realpath(root)
+
+
+def client_libspa(pid: int) -> dict:
+    """The capturing process's own binary and its mapped libspa-audioconvert
+    (the f32 -> s32 conversion runs in the client's audioconvert)."""
+    exe = os.path.realpath(f"/proc/{pid}/exe")
+    conv = set()
+    with open(f"/proc/{pid}/maps") as f:
+        for line in f:
+            path = line.split()[-1] if line.strip() else ""
+            if path.endswith("libspa-audioconvert.so"):
+                conv.add(os.path.realpath(path))
+    return {"exe": exe, "audioconvert": sorted(conv)}
+
+
 class Capture:
     """pw-record of the 8 convolver-out ports (a stream, so GM keeps the links)."""
 
@@ -128,6 +150,21 @@ class Capture:
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         link_all(CONVOLVER_OUT, self.name, self.proc)
         time.sleep(0.3)
+        # AE: the capture must convert on the SAME patched libspa as the
+        # daemon, or an unpatched client proves nothing. Fail otherwise.
+        root = patched_root()
+        got = wait(lambda: client_libspa(self.proc.pid)["audioconvert"] or None, TIMEOUT_S) and \
+            client_libspa(self.proc.pid)
+        self.libspa = got or client_libspa(self.proc.pid)
+        print(f"F-626 capture {self.name}: pw-record {self.libspa['exe']}, "
+              f"audioconvert {self.libspa['audioconvert']}, patched root {root}")
+        assert self.libspa["audioconvert"], (
+            f"{self.name}: pw-record has no libspa-audioconvert mapped: {self.libspa}")
+        assert all(p.startswith(root + "/") for p in self.libspa["audioconvert"]), (
+            f"{self.name}: the capture converts on an UNPATCHED libspa-audioconvert "
+            f"{self.libspa['audioconvert']}, not under the patched {root}")
+        assert self.libspa["exe"].startswith(root + "/"), (
+            f"{self.name}: pw-record {self.libspa['exe']} is not from the patched {root}")
         return self
 
     def __exit__(self, *exc):
