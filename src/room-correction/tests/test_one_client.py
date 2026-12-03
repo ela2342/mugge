@@ -74,8 +74,12 @@ def test_known_offset_on_an_80hz_sub_within_its_tolerance():
     s = _sweep(3.0)
     ref = np.convolve(s, _fir_lowpass(80.0))
     L = 0.0211
-    a = _measure("sub1", ref, 0.0040, L, int(RNG.integers(0, SR)))
-    b = _measure("sub2", ref, 0.0070, L, int(RNG.integers(0, SR)))
+    # The capture starts in the same cycle as the sweep (one client), so the
+    # start offset is cycles, not a second: a log sweep spends only its first
+    # ~0.8 s below 120 Hz, and an offset that cuts that away leaves the sub
+    # no band to correlate (CI 47074023429: up to 1 s gave -24.9 ms).
+    a = _measure("sub1", ref, 0.0040, L, int(RNG.integers(0, SR // 20)))
+    b = _measure("sub2", ref, 0.0070, L, int(RNG.integers(0, SR // 20)))
     tol = oc.remeasure_tolerance_s(True, 80.0)
     assert tol == pytest.approx(0.25e-3)
     out = oc.session_delays([a, b], first_again=None, first_name=None, first_tol_s=tol)
@@ -156,7 +160,9 @@ def test_audio_errors_make_the_speaker_not_measured():
 def test_valid_band_follows_the_ref_and_the_mic_range():
     s = _sweep()
     lo, hi = oc.valid_band(np.convolve(s, _fir_highpass(200.0)), sr=SR)
-    assert 60.0 < lo < 200.0 and hi == pytest.approx(20000.0)
+    # The top edge is where the sweep's own end (its fade-out) falls 40 dB
+    # below the peak (AE C1), at most the mic's 20 kHz (CI: 19363 Hz).
+    assert 60.0 < lo < 200.0 and 18000.0 < hi <= 20000.0, (lo, hi)
     lo, hi = oc.valid_band(np.convolve(s, _fir_lowpass(80.0)), sr=SR)
     assert lo == pytest.approx(20.0) and 80.0 < hi < 400.0
     assert oc.valid_band(np.zeros(1000), sr=SR) == (0.0, 0.0)

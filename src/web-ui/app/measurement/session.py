@@ -1861,9 +1861,14 @@ class MeasurementSession:
                 rec_path = pathlib.Path(_profile_dirs()[0]).parents[1] / "pipewire" / "limiter-record.json"
             rec = _json.loads(rec_path.read_text())
             node = cs.SLOT_NODE[slot[0]]
-            inst = {"left_hp": "limiter_mains", "right_hp": "limiter_mains",
-                    "sub1_lp": "limiter_sub1", "sub2_lp": "limiter_sub2"}[node]
-            out["th_linear"] = rec.get("instances", {}).get(inst, {}).get("th")
+            # F-627: one limiter per speaker, limiter_<node>; a record from
+            # before it names the shared instances (GM refuses those at
+            # open_gate, but the level check here reads either).
+            insts = rec.get("instances", {})
+            inst = f"limiter_{node}" if f"limiter_{node}" in insts else {
+                "left_hp": "limiter_mains", "right_hp": "limiter_mains",
+                "sub1_lp": "limiter_sub1", "sub2_lp": "limiter_sub2"}[node]
+            out["th_linear"] = insts.get(inst, {}).get("th")
             out["silent"] = rec.get("backstop", {}).get(f"clamp_{node}") == 0.0
             prof = cs.meta(gen).get("profile")
             if prof:
