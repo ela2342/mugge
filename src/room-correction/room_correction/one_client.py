@@ -180,12 +180,49 @@ WINDOW_TOL_DB = 0.5           # AE 544c806e (W3): windowed vs full magnitude in 
 WINDOW_TOO_SHORT = "window too short"
 
 
+NOTCH_IGNORE_DB = 30.0        # AE (notch ruling): bins this far under the smoothed level don't count
+
+
+def _octave_smooth(mag: np.ndarray, freqs: np.ndarray, fraction: float) -> np.ndarray:
+    """dsp_utils.fractional_octave_smooth, vectorised (the same geometric
+    mean over +/- half of 1/fraction octave, on a uniform FFT grid)."""
+    log_mag = np.log10(np.maximum(mag, 1e-10))
+    c = np.concatenate([[0.0], np.cumsum(log_mag)])
+    ratio = 2.0 ** (0.5 / fraction)
+    lo = np.searchsorted(freqs, freqs / ratio, side="left")
+    hi = np.searchsorted(freqs, freqs * ratio, side="right")
+    lo = np.maximum(lo, 1)          # never the DC bin (freqs > 0)
+    out = np.copy(mag)
+    ok = (freqs > 0) & (hi > lo)
+    out[ok] = 10.0 ** ((c[hi[ok]] - c[lo[ok]]) / (hi[ok] - lo[ok]))
+    return out
+
+
+def correction_smooth(mag: np.ndarray, freqs: np.ndarray) -> np.ndarray:
+    """dsp_utils.psychoacoustic_smooth (what the correction step sees:
+    1/6 oct < 150 Hz, -> 1/3 oct by 250 Hz, -> 1/2 oct from 750-1250 Hz),
+    vectorised so the window search can call it per M step."""
+    s6, s3, s2 = (_octave_smooth(mag, freqs, k) for k in (6, 3, 2))
+    out = np.copy(np.asarray(mag, dtype=np.float64))
+    f = freqs
+    w1 = 0.5 * (1.0 - np.cos(np.pi * np.clip((f - 150.0) / 100.0, 0.0, 1.0)))
+    w2 = 0.5 * (1.0 - np.cos(np.pi * np.clip((f - 750.0) / 500.0, 0.0, 1.0)))
+    low = np.where(f < 250, s6 * (1 - w1) + s3 * w1, s3)
+    res = np.where(f < 750, low, s3 * (1 - w2) + s2 * w2)
+    res = np.where(f >= 1250, s2, res)
+    out[f > 0] = res[f > 0]
+    return out
+
+
 def window_error_db(full: np.ndarray, length: int, origin: int,
                     band: Tuple[float, float], sr: int = SAMPLE_RATE) -> float:
-    """AE 544c806e W3 (filter-gen is magnitude-only, Arch N4): the largest
-    |dB| difference, inside ``band``, between the magnitude of what
+    """AE 544c806e W3 + the notch ruling (filter-gen is magnitude-only,
+    Arch N4): the largest |dB| difference, inside ``band``, between what
     filter-gen receives (``length`` samples read from ``origin`` before
-    t = 0) and the FULL-length result's, on the result's own FFT grid."""
+    t = 0) and the FULL-length result, both SMOOTHED as the correction step
+    smooths them (correction_smooth), ignoring bins more than 30 dB under
+    the full result's smoothed level (a cut-only, 18 dB-capped correction
+    never fills a notch, so its depth doesn't matter)."""
     full = np.asarray(full, dtype=np.float64)
     n = len(full)
     rec = read_from_origin(full, length, origin)
@@ -193,10 +230,14 @@ def window_error_db(full: np.ndarray, length: int, origin: int,
     inb = (freqs >= band[0]) & (freqs <= band[1])
     if not np.any(inb):
         return 0.0
-    a = np.abs(np.fft.rfft(rec, n=n))[inb]
-    b = np.abs(np.fft.rfft(full, n=n))[inb]
-    floor = 1e-12 * max(float(b.max()), 1e-30)
-    return float(np.max(np.abs(20 * np.log10((a + floor) / (b + floor)))))
+    raw_full = np.abs(np.fft.rfft(full, n=n))
+    sm_full = correction_smooth(raw_full, freqs)
+    sm_win = correction_smooth(np.abs(np.fft.rfft(rec, n=n)), freqs)
+    use = inb & (raw_full >= sm_full * 10 ** (-NOTCH_IGNORE_DB / 20.0))
+    if not np.any(use):
+        return 0.0
+    d = 20 * np.log10(np.maximum(sm_win[use], 1e-30) / np.maximum(sm_full[use], 1e-30))
+    return float(np.max(np.abs(d)))
 
 
 def choose_session_origin(irs: Dict[str, Tuple[np.ndarray, int, Tuple[float, float]]],

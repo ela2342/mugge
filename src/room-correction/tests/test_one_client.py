@@ -256,6 +256,46 @@ def test_window_keeps_the_magnitude_for_mains_and_sub_bands():
                    for full, length, band in irs.values())
 
 
+def _peaking(f0, gain_db, q):
+    """RBJ peaking-EQ biquad (b, a)."""
+    A = 10 ** (gain_db / 40.0)
+    w0 = 2 * np.pi * f0 / SR
+    al = np.sin(w0) / (2 * q)
+    b = np.array([1 + al * A, -2 * np.cos(w0), 1 - al * A])
+    a = np.array([1 + al / A, -2 * np.cos(w0), 1 - al / A])
+    return b / a[0], a / a[0]
+
+
+def test_a_deep_room_notch_does_not_make_the_window_too_short():
+    """AE notch ruling: the window check compares the magnitudes SMOOTHED as
+    the correction smooths them and ignores bins more than 30 dB under the
+    smoothed level, so a room with a 30 dB notch inside the valid band is
+    NOT "window too short" at the session M."""
+    room = np.concatenate([_room_ir(), np.zeros(48000 - 4096)])
+    b, a = _peaking(1000.0, -30.0, 4.0)
+    notched = ss.lfilter(b, a, room)
+    f = np.fft.rfftfreq(1 << 16, 1.0 / SR)
+    depth = 20 * np.log10(np.abs(np.fft.rfft(notched, n=1 << 16)) / np.abs(np.fft.rfft(room, n=1 << 16)) + 1e-12)
+    assert np.min(depth[(f > 900) & (f < 1100)]) < -29.0   # the notch is there
+    band = (100.0, 18000.0)
+    irs = {"notched": _full(band, _fir_highpass(80.0), notched) + (band,),
+           "sub": _full((20.0, 112.6), _fir_lowpass(80.0), room) + ((20.0, 112.6),)}
+    m, short = oc.choose_session_origin(irs, sr=SR)
+    assert short == [], (m, short)
+    assert oc.window_error_db(*irs["notched"][:2], m, band, sr=SR) <= 0.5
+
+
+def test_correction_smooth_is_the_correction_steps_smoothing():
+    """The window check smooths exactly as dsp_utils.psychoacoustic_smooth
+    (what the correction step uses), only vectorised."""
+    from room_correction import dsp_utils
+    rng = np.random.default_rng(5)
+    f = np.fft.rfftfreq(4096, 1.0 / SR)
+    mag = np.abs(np.fft.rfft(rng.standard_normal(4096)))
+    assert np.allclose(oc.correction_smooth(mag, f), dsp_utils.psychoacoustic_smooth(mag, f),
+                       rtol=1e-9, atol=0.0)
+
+
 def test_a_too_narrow_band_is_window_too_short_not_clipped():
     """AE 544c806e (1): an IR that still fails W3 at the 200 ms cap is
     reported ("window too short"), the others keep their smallest M."""
