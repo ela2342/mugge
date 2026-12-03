@@ -227,11 +227,14 @@ def test_the_origin_holds_the_pre_ringing():
     running = _fir_highpass(80.0)
     measured = np.convolve(room, running)
     for band in ((120.0, 20000.0), (20.0, 112.6)):
-        m = oc.origin_samples(band, sr=SR)
+        m = oc.origin_samples(band, sr=SR, running_fir=running)
         rec = oc.divide_out_fir(measured, running, band, sr=SR, origin=m)
-        half = oc._n_fft(len(measured) + len(running)) // 2
-        assert half <= len(measured)
-        full_neg = oc.divide_out_fir(measured, running, band, sr=SR, origin=half)[:half]
+        # The negative-time part of the circular result: the samples after
+        # the causal part (len(measured)) up to N, i.e. N - len(measured)
+        # (half of N would also hold causal tail).
+        neg = oc._n_fft(len(measured) + len(running)) - len(measured)
+        assert m <= neg <= len(measured)
+        full_neg = oc.divide_out_fir(measured, running, band, sr=SR, origin=neg)[:neg]
         e_all, e_m = float(np.sum(full_neg ** 2)), float(np.sum(rec[:m] ** 2))
         assert e_m >= 0.99 * e_all, (band, m, e_m / e_all)
 

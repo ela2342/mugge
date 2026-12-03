@@ -150,13 +150,16 @@ def _divide(I: np.ndarray, F: np.ndarray, w: np.ndarray, regularization: float) 
 
 def pre_ringing_samples(band: Tuple[float, float], sr: int = SAMPLE_RATE,
                         n: int = 1 << 17, fraction: float = PRE_RINGING_FRACTION,
-                        regularization: float = 1e-3) -> int:
-    """The length before t = 0 that holds ``fraction`` of the band limit's
-    own negative-time energy (a unit impulse through the smooth-edged
-    division, as divide_out_fir does it)."""
+                        regularization: float = 1e-3,
+                        running_fir: Optional[np.ndarray] = None) -> int:
+    """The length before t = 0 that holds ``fraction`` of the division's
+    own negative-time energy: a unit impulse measured through
+    ``running_fir`` (none = flat) and divided as divide_out_fir does it
+    (the smooth band edge plus the regularised FIR division)."""
     freqs = np.fft.rfftfreq(n, 1.0 / sr)
-    one = np.ones(len(freqs), dtype=complex)
-    h = np.fft.irfft(_divide(one, one, band_weight(freqs, band), regularization), n=n)
+    F = (np.ones(len(freqs), dtype=complex) if running_fir is None
+         else np.fft.rfft(np.asarray(running_fir, dtype=np.float64), n=n))
+    h = np.fft.irfft(_divide(F, F, band_weight(freqs, band), regularization), n=n)
     neg = h[n // 2:][::-1] ** 2
     if not np.any(neg):
         return 0
@@ -164,11 +167,14 @@ def pre_ringing_samples(band: Tuple[float, float], sr: int = SAMPLE_RATE,
     return int(np.searchsorted(e, fraction * e[-1])) + 1
 
 
-def origin_samples(band: Tuple[float, float], sr: int = SAMPLE_RATE) -> int:
-    """max(10 ms, the 99 % pre-ringing length of ``band`` with the smooth
-    edge), rounded up to 10 ms (AE 2026-12-03)."""
+def origin_samples(band: Tuple[float, float], sr: int = SAMPLE_RATE,
+                   running_fir: Optional[np.ndarray] = None) -> int:
+    """max(10 ms, the 99 % pre-ringing length of the actual division of
+    ``band`` (smooth edge + ``running_fir``)), rounded up to 10 ms (AE
+    2026-12-03; CI 47082588721: the band window alone underestimated it)."""
     step = int(round(ORIGIN_STEP_S * sr))
-    need = pre_ringing_samples(band, sr=sr) if band != (0.0, 0.0) else 0
+    need = (pre_ringing_samples(band, sr=sr, running_fir=running_fir)
+            if band != (0.0, 0.0) else 0)
     return max(int(round(ORIGIN_MIN_S * sr)), -(-need // step) * step)
 
 
