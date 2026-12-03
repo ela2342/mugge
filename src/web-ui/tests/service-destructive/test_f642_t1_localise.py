@@ -45,9 +45,11 @@ import soundfile as sf
 
 from fixtures.backend import (  # noqa: F401
     BACKEND_TYPE,
+    GM_PORT,
     VENUE,
     _api_post,
     _pw_dump,
+    _rpc_call,
     virtual_stack_refusal,
 )
 from fixtures.chain_io import CONVOLVER, RATE, _ports, finish, node_ids, wait
@@ -330,8 +332,18 @@ def _run_variant(tag: str, stages: tuple, blocks: dict, hit) -> dict:
             "frames": len(x), "onset": on, "t2_props": t2}
 
 
-def test_f642_which_stage_holds_the_sub_offset(local_demo_url, ensure_dj_mode):
+def _gm(cmd: str, **fields) -> dict:
+    return _rpc_call("127.0.0.1", GM_PORT, {"cmd": cmd, **fields})
+
+
+def test_f642_which_stage_holds_the_sub_offset(local_demo_url):
+    """No DJ mode needed: the variants are separate clients fed by their own
+    source (CI 47177814570 errored in ensure_dj_mode's setup, GM 48/51
+    links after an earlier test's chain recreation, F-626)."""
     conf = _installed_conf()
+    # A latch left by an earlier test refuses Open Gate (as in test_f626).
+    if (_gm("watchdog_status").get("watchdog") or {}).get("latched"):
+        assert _gm("watchdog_unlatch").get("ok"), "watchdog_unlatch failed"
     print("F-642 T1 coefficient files (node, file, taps):")
     for row in _coeff_files(conf):
         print(f"  {row}")
