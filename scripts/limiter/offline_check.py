@@ -73,6 +73,10 @@ def host(inst, ctl, plugin, x, work, tag):
     for k, v in ctl.items():
         args += ["-c", k, repr(float(v))]
     res = subprocess.run(args + [plugin], check=True, capture_output=True, text=True)
+    if res.stderr.strip():
+        # AE D2: the LSP wrapper's own messages (e.g. "Failed to allocate
+        # sanitize buffer", which would mean its input sanitizing is off).
+        print(f"INFO {inst} {tag} lv2host stderr: {res.stderr.strip()[:500]}")
     outs = {}
     for line in res.stdout.splitlines():
         parts = line.split()
@@ -140,13 +144,13 @@ def main(record_path, venue_path, work):
     # leaves each limiter as exactly 0 and latches no gain reduction: the
     # output equals, bit for bit, the run where those samples are 0. A future
     # lsp bump that changes this (upstream master maps NaN -> -1e6) fails here.
-    t = np.arange(RATE // 10) / RATE
+    t = np.arange(RATE // 2) / RATE   # 0.5 s: room for a 200 ms trace after each hit cluster
     for inst in SIGNALS:
         r = dict(rec["instances"][inst])
         plugin = r.pop("plugin")
         base = 0.5 * r["th"] * np.sin(2 * np.pi * 1000.0 * t)
         bad, zero = base.copy(), base.copy()
-        idx = (1000, 1001, 1002, 2500)
+        idx = (1000, 1001, 1002, 12000)
         for i, v in zip(idx, (np.nan, np.inf, -np.inf, np.nan)):
             bad[i], zero[i] = v, 0.0
         out_bad, _ = host(inst, r, plugin, bad, work, "nonfinite")
@@ -170,6 +174,20 @@ def main(record_path, venue_path, work):
                 k = i + LATENCY
                 print(f"INFO {inst} around {k}: bad {np.round(out_bad[k - 2:k + 3], 6).tolist()} "
                       f"zeroed {np.round(out_zero[k - 2:k + 3], 6).tolist()}")
+            # AE D1: the gain-reduction trace, 5 ms blocks from 5 ms before
+            # each hit cluster to 200 ms after: the peak of the output with
+            # the bad samples vs the zeroed run, and their ratio in dB (the
+            # ducking depth and recovery). The input the plugin saw after
+            # its own sanitize is not readable from the host (private buffer).
+            blk = RATE // 200
+            for i in (idx[0], idx[-1]):
+                k = i + LATENCY
+                for b0 in range(k - blk, min(k + RATE // 5, len(out_bad)), blk):
+                    pb = float(np.max(np.abs(np.nan_to_num(out_bad[b0:b0 + blk], nan=9e9))))
+                    pz = float(np.max(np.abs(out_zero[b0:b0 + blk])))
+                    gr = 20 * np.log10(max(pb, 1e-30) / max(pz, 1e-30)) if pz > 1e-9 else float("nan")
+                    print(f"TRACE {inst} hit {i} t {(b0 - k) / RATE * 1e3:+.0f} ms: "
+                          f"out {pb:.6g} zeroed {pz:.6g} gr {gr:+.2f} dB")
     # Negative (AE + QE): a misspelled pinned setting must make the host fail,
     # never run on the plugin's default.
     r = dict(rec["instances"]["limiter_sub1_lp"])
