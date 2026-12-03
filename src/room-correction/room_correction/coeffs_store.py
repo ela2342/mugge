@@ -43,6 +43,16 @@ SLOTS = (
 )
 DIRAC = "dirac.wav"
 NAMES = tuple(s[0] for s in SLOTS) + (DIRAC,)
+# F-348 r2 §3: a generation's own records, listed in its SHA256SUMS (GM's G1
+# checks them like the WAVs). Older generations (the seed) have none.
+LIMITER_JSON = "limiter.json"
+DELAYS_JSON = "delays.json"
+RECORD_NAMES = (LIMITER_JSON, DELAYS_JSON)
+# The conf's builtin delays: "max-delay" (s), r2 §4 C5.
+MAX_DELAY_S = 0.05
+# Speaker slot -> the node name GM writes (delay_<node>, clamp_<node>).
+SLOT_NODE = {"combined_left_hp.wav": "left_hp", "combined_right_hp.wav": "right_hp",
+             "combined_sub1_lp.wav": "sub1_lp", "combined_sub2_lp.wav": "sub2_lp"}
 
 TAPS = 16384          # fixed (owner: never shorten speaker FIRs)
 RATE = 48000
@@ -197,6 +207,13 @@ def validate_file(path: str, name: str, slot: dict) -> list[dict]:
         out += [_bound(name, "S1", f, db, f >= fx, -3.0),
                 _bound(name, "S2", f, db, f >= 2 * fx, -18.0),
                 _bound(name, "S3", f, db, f >= 8 * fx, -40.0)]
+        # F-348 (AE 2e316366): the sub role's maximum f_max is a real limit,
+        # since the amp cap's K_isp is computed at it (all-zero passes above).
+        from limiter_ceilings import SUB_ROLE_F_MAX_HZ, fir_f_max
+        fm = fir_f_max(path)
+        out.append(_finding(name, "S5", fm is None or fm <= SUB_ROLE_F_MAX_HZ,
+                            freq_hz=fm, detail=f"a sub filter must pass nothing above "
+                            f"{SUB_ROLE_F_MAX_HZ:g} Hz (-60 dB); f_max {fm and round(fm, 1)} Hz"))
         if slot.get("f_hpf"):
             out += _protection_hpf(name, "S4", f, db, slot["f_hpf"])
     return out
@@ -291,16 +308,72 @@ def _copy_regular(src: str, dst: pathlib.Path) -> None:
 
 
 def check_generation(gen: str, base: pathlib.Path | None = None) -> bool:
-    """True if g<N> has all 5 files and they match its SHA256SUMS."""
+    """True if g<N> has all 5 files (and, F-348, either both record files or
+    neither) and they match its SHA256SUMS."""
     d = (base or root()) / gen
     try:
         sums = dict(line.split("  ", 1)[::-1] for line in
                     (d / "SHA256SUMS").read_text().splitlines() if line)
     except (OSError, ValueError):
         return False
-    return set(sums) == set(NAMES) and all(
+    if set(sums) not in (set(NAMES), set(NAMES) | set(RECORD_NAMES)):
+        return False
+    return all(
         (d / n).is_file() and not (d / n).is_symlink() and _sha256(d / n) == sums[n]
-        for n in NAMES)
+        for n in sums)
+
+
+def delays_from_profile(profile: dict) -> dict[str, float]:
+    """F-348: each speaker slot's delay in SECONDS from the profile's
+    ``delay_ms`` (0 for a slot without a speaker). C5: refused if < 0,
+    above max-delay or not finite."""
+    import math
+    by_ch = {spk.get("channel"): (key, spk) for key, spk in (profile.get("speakers") or {}).items()}
+    out = {}
+    for name, ch, _ in SLOTS:
+        key, spk = by_ch.get(ch, (None, {}))
+        raw = spk.get("delay_ms", 0.0) if spk else 0.0
+        try:
+            d = float(raw or 0.0) / 1000.0
+        except (TypeError, ValueError):
+            raise StoreError(f"{key}: delay_ms {raw!r} is not a number")
+        if not math.isfinite(d) or d < 0 or d > MAX_DELAY_S:
+            raise StoreError(f"{key}: delay {raw} ms outside 0..{MAX_DELAY_S * 1000:g} ms")
+        out[SLOT_NODE[name]] = d
+    return out
+
+
+def identity_review_hook(profile: dict, identities: dict) -> None:
+    """F-348 r2 §3 C1: the identity-review refusal (only shipped / AE-reviewed
+    speaker identities) is OUT until the owner decides (D-100). A no-op that
+    accepts every identity.
+
+    TODO(D-100): if the owner decides for it, raise StoreError here for an
+    identity that is not shipped or AE-reviewed.
+    """
+    return None
+
+
+def records_for(files: dict[str, str], profile_name: str, profile: dict, identities: dict,
+                hw_dir: pathlib.Path, handed_limiter: dict | None = None) -> dict[str, bytes]:
+    """F-348 C1: the generation's limiter.json RECOMPUTED by limiter_ceilings
+    from the profile, the hardware and these speaker FIRs, and its
+    delays.json (C5). A handed-in record that differs is refused: the store
+    never trusts it."""
+    from limiter_ceilings import profile_record
+    identity_review_hook(profile, identities)
+    try:
+        rec = profile_record(profile_name, profile, identities, pathlib.Path(hw_dir),
+                             {n: files[n] for n, *_ in SLOTS})
+    except ValueError as exc:   # incl. CeilingError, a bad D-123 override
+        raise StoreError(f"the limiter ceilings can't be computed: {exc}") from exc
+    if handed_limiter is not None and handed_limiter != rec:
+        raise StoreError("the limiter record does not match its recomputation for "
+                         "these filters and this profile; not published")
+    return {
+        LIMITER_JSON: (json.dumps(rec, indent=1, sort_keys=True) + "\n").encode(),
+        DELAYS_JSON: (json.dumps(delays_from_profile(profile), indent=1, sort_keys=True) + "\n").encode(),
+    }
 
 
 def set_current(gen: str, base: pathlib.Path | None = None) -> None:
@@ -318,11 +391,14 @@ def set_current(gen: str, base: pathlib.Path | None = None) -> None:
     _fsync_dir(base)
 
 
-def publish(files: dict[str, str], info: dict, base: pathlib.Path | None = None) -> str:
+def publish(files: dict[str, str], info: dict, base: pathlib.Path | None = None,
+            records: dict[str, bytes] | None = None) -> str:
     """Write a new generation from ``files`` (all 5 NAMES) and make it current.
 
-    The caller has validated the speaker files. Returns "g<N>". On any error
-    the half-written dir is removed and ``current`` is unchanged.
+    The caller has validated the speaker files. ``records`` (F-348: from
+    :func:`records_for`) are written as limiter.json + delays.json and listed
+    in SHA256SUMS. Returns "g<N>". On any error the half-written dir is
+    removed and ``current`` is unchanged.
     """
     base = base or root()
     if set(files) != set(NAMES):
@@ -335,8 +411,15 @@ def publish(files: dict[str, str], info: dict, base: pathlib.Path | None = None)
         for name in NAMES:
             _copy_regular(files[name], tmp / name)
             shas[name] = _sha256(tmp / name)
+        if records is not None:
+            if set(records) != set(RECORD_NAMES):
+                raise StoreError(f"need exactly {RECORD_NAMES}, got {sorted(records)}")
+            for name in RECORD_NAMES:
+                (tmp / name).write_bytes(records[name])
+                shas[name] = _sha256(tmp / name)
+        listed = NAMES + (RECORD_NAMES if records is not None else ())
         (tmp / "SHA256SUMS").write_text(
-            "".join(f"{shas[n]}  {n}\n" for n in NAMES))
+            "".join(f"{shas[n]}  {n}\n" for n in listed))
         n = max((_gen_n(g) for g in generations(base)), default=0) + 1
         gen = f"g{n}"
         (tmp / "meta.json").write_text(json.dumps(

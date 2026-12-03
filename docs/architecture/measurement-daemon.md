@@ -229,10 +229,11 @@ IDLE ─> SETUP ─> GAIN_CAL ─> MEASURING ─> RESULTS ─> FILTER_GEN ─> D
 Interim (F-348, 2026-10-28): DEPLOY and VERIFY are entered and left as
 "skipped" on every run, in mock and real mode alike. `_run_deploy`
 broadcasts a `deploy_progress` "skipped" event and returns before any
-`deploy_filters` / `deploy_pw_config` call or convolver reload.
+`deploy_filters` call or convolver reload (`deploy_pw_config` is removed,
+#99).
 `_run_verify` reports only the static filter-gen verification, with
-`live_verification: None`. There is no opt-in. US-174d re-enables deploy
-behind its deploy gate.
+`live_verification: None`. There is no opt-in. Only US-174d re-enables
+deploy, behind its deploy gate; the F-348 fix (#99) does not.
 
 Output location (F-348 B1): each session writes its IRs, `delays.yml`,
 speaker-key IRs and the generated WAVs plus `30-filter-chain-convolver.conf`

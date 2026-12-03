@@ -31,7 +31,6 @@ from app.speaker_routes import (
     _VALID_TOPOLOGIES, _VALID_ROLES, _VALID_ENCLOSURE_TYPES,
     _VALID_GM_MODES, _MAX_CHANNEL,
     _compute_target_gains, _activate_profile_impl,
-    _PW_CONF_FILENAME,
 )
 
 
@@ -1674,10 +1673,21 @@ def activate_dir(tmp_path, monkeypatch):
 
     import app.speaker_routes as mod
     monkeypatch.setattr(mod, "_speakers_dir", lambda: speakers)
-    monkeypatch.setattr(mod, "_PW_CONF_DIR", pw_conf)
-    monkeypatch.setattr(mod, "_ACTIVE_PROFILE_DIR", state)
+    # F-348: activation publishes a coefficient generation and writes no
+    # PipeWire config. The publish is faked here (the real one is in
+    # test_coeffs_deploy.py); PI4AUDIO_PW_CONF_DIR points at an empty dir
+    # that must stay empty.
+    monkeypatch.setenv("PI4AUDIO_PW_CONF_DIR", str(pw_conf))
+    published = []
+
+    def fake_publish(name):
+        published.append(name)
+        return {"deployed": True, "generation": "g7", "reload_warning": "Amps off?"}
+
+    monkeypatch.setattr(mod, "_publish_profile", fake_publish)
 
     return {
+        "published": published,
         "tmp_path": tmp_path,
         "speakers": speakers,
         "pw_conf": pw_conf,
@@ -1733,16 +1743,15 @@ class TestActivateProfileImpl:
         assert result["activated"] is True
         assert result["profile"] == "test-2way"
         assert result["safety_flow"] == "skipped"
-        assert "target_gains" in result
-        assert isinstance(result["target_gains"], dict)
-        # Config file should be written
-        conf_path = activate_dir["pw_conf"] / _PW_CONF_FILENAME
-        assert conf_path.exists()
-        # Active profile marker should be written
-        marker = activate_dir["state"] / "active-profile.yml"
-        assert marker.exists()
-        marker_data = yaml.safe_load(marker.read_text())
-        assert marker_data["profile"] == "test-2way"
+        # F-348: a new generation, restart needed, gate closed; no target
+        # gains, no PipeWire config, no separate marker file.
+        assert result["generation"] == "g7"
+        assert result["restart_required"] is True
+        assert result["gate"] == "closed"
+        assert "target_gains" not in result
+        assert activate_dir["published"] == ["test-2way"]
+        assert not any(activate_dir["pw_conf"].iterdir())
+        assert not any(activate_dir["state"].iterdir())
 
     def test_validation_failure_blocks_activation(self, activate_dir):
         """Profile with validation errors should not activate."""
@@ -1755,9 +1764,9 @@ class TestActivateProfileImpl:
         assert result["activated"] is False
         assert result["error"] == "validation_failed"
         assert result["validation"]["valid"] is False
-        # No config file should be written
-        conf_path = activate_dir["pw_conf"] / _PW_CONF_FILENAME
-        assert not conf_path.exists()
+        # Nothing published, no config written.
+        assert activate_dir["published"] == []
+        assert not any(activate_dir["pw_conf"].iterdir())
 
     @pytest.mark.parametrize("muted", [
         MuteResult(False, "close_gate_failed", detail="close_gate: GM timeout"),
@@ -1778,9 +1787,9 @@ class TestActivateProfileImpl:
         assert result["detail"] == f"{muted.error}: {muted.detail}"
         assert result["channels"] == list(muted.channels)
         assert result["zeroed"] == list(muted.zeroed)
-        # No config file should be written
-        conf_path = activate_dir["pw_conf"] / _PW_CONF_FILENAME
-        assert not conf_path.exists()
+        # Nothing published, no config written.
+        assert activate_dir["published"] == []
+        assert not any(activate_dir["pw_conf"].iterdir())
 
     def test_mute_skipped_in_mock_mode(self, activate_dir):
         """Mock mode skips the mute even if a mute callable is provided."""
@@ -1813,39 +1822,29 @@ class TestActivateProfileImpl:
         assert result["safety_flow"] == "muted"
         mute.assert_awaited_once_with()
 
-    def test_config_generation_failure(self, activate_dir):
-        """If PW config generation raises, activation fails gracefully."""
-        profile = _make_profile()
+    def test_publish_failure(self, activate_dir, monkeypatch):
+        """If the publish raises, activation fails gracefully (F-348)."""
+        import app.speaker_routes as mod
 
-        async def run():
-            with _patch_pw_gen(side_effect=RuntimeError("missing identity file")):
-                return await _activate_profile_impl(
-                    "test-2way", profile, None, True
-                )
+        def boom(name):
+            raise RuntimeError("missing identity file")
 
-        result = _run_async(run())
+        monkeypatch.setattr(mod, "_publish_profile", boom)
+        result = _run_async(_activate_profile_impl("test-2way", _make_profile(), None, True))
         assert result["activated"] is False
-        assert result["error"] == "config_generation_failed"
+        assert result["error"] == "publish_failed"
         assert "missing identity" in result["detail"]
 
-    def test_target_gains_in_result(self, activate_dir):
-        """Successful activation includes target gains for ramp-up."""
-        profile = _make_profile(gain_staging={
-            "satellite": {"power_limit_db": -6.0},
-            "subwoofer": {"power_limit_db": -10.0},
-        })
-
-        async def run():
-            with _patch_pw_gen("# mock PW config\n"):
-                return await _activate_profile_impl(
-                    "test-2way", profile, None, True
-                )
-
-        result = _run_async(run())
-        assert result["activated"] is True
-        tg = result["target_gains"]
-        assert "gain_left_hp" in tg
-        assert abs(tg["gain_left_hp"] - 0.501187) < 0.001
+    def test_publish_refusal_is_reported(self, activate_dir, monkeypatch):
+        """A validator/record refusal stops the activation with its reason."""
+        import app.speaker_routes as mod
+        monkeypatch.setattr(mod, "_publish_profile", lambda name: {
+            "deployed": False, "reason": "records_refused",
+            "detail": "Deployment refused: delay 60 ms outside 0..50 ms"})
+        result = _run_async(_activate_profile_impl("test-2way", _make_profile(), None, True))
+        assert result["activated"] is False
+        assert result["error"] == "records_refused"
+        assert "60 ms" in result["detail"]
 
     def test_warnings_included_in_result(self, activate_dir):
         """Activation result includes validation warnings."""
@@ -1900,30 +1899,17 @@ class TestActivateProfileEndpoint:
         assert data["activated"] is False
         assert data["error"] == "validation_failed"
 
-    def test_activate_writes_config_file(self, activate_dir, monkeypatch):
-        """Activation writes the PW config file to the expected path."""
+    def test_activate_writes_no_config_file(self, activate_dir, monkeypatch):
+        """F-348: activation writes NO PipeWire config and no marker file;
+        it publishes a coefficient generation (meta.json carries the profile)."""
         monkeypatch.setenv("PI_AUDIO_MOCK", "1")
-        mock_gen = "# PW filter-chain config\ncontext.modules = []\n"
-        with _patch_pw_gen(return_value=mock_gen):
-            client = TestClient(app)
-            resp = client.post("/api/v1/speakers/profiles/test-2way/activate")
+        client = TestClient(app)
+        resp = client.post("/api/v1/speakers/profiles/test-2way/activate")
         assert resp.status_code == 200
-        conf_file = activate_dir["pw_conf"] / _PW_CONF_FILENAME
-        assert conf_file.exists()
-        assert "context.modules" in conf_file.read_text()
-
-    def test_activate_writes_active_marker(self, activate_dir, monkeypatch):
-        """Activation writes the active-profile.yml marker."""
-        monkeypatch.setenv("PI_AUDIO_MOCK", "1")
-        mock_gen = "# mock\n"
-        with _patch_pw_gen(return_value=mock_gen):
-            client = TestClient(app)
-            resp = client.post("/api/v1/speakers/profiles/test-2way/activate")
-        assert resp.status_code == 200
-        marker = activate_dir["state"] / "active-profile.yml"
-        assert marker.exists()
-        data = yaml.safe_load(marker.read_text())
-        assert data["profile"] == "test-2way"
+        assert resp.json()["generation"] == "g7"
+        assert activate_dir["published"] == ["test-2way"]
+        assert not any(activate_dir["pw_conf"].iterdir())
+        assert not any(activate_dir["state"].iterdir())
 
     def test_activate_response_has_instructions(self, activate_dir, monkeypatch):
         """Response includes user-facing instructions about mute state."""
@@ -1934,4 +1920,8 @@ class TestActivateProfileEndpoint:
             resp = client.post("/api/v1/speakers/profiles/test-2way/activate")
         data = resp.json()
         assert "instructions" in data
-        assert "Mock mode" in data["instructions"]
+        # F-348: the same text in mock and real mode (restart, then apply the
+        # venue levels; F-609 wording).
+        assert "audio engine restarts" in data["instructions"]
+        assert "Apply venue levels" in data["instructions"]
+        assert "OPEN GATE" not in data["instructions"]

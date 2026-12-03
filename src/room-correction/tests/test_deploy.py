@@ -15,7 +15,6 @@ from room_correction.deploy import (
     DEFAULT_PW_CONF_DIR,
     DEFAULT_PW_CONF_NAME,
     deploy_filters,
-    deploy_pw_config,
     list_versioned_files,
     _get_active_filenames,
     cleanup_old_coefficients,
@@ -120,59 +119,13 @@ class TestDeployFilters:
         assert "left_hp" in result[0]
 
 
-# -- deploy_pw_config --------------------------------------------------------
+# -- F-348: no runtime PipeWire conf writer ---------------------------------
 
-class TestDeployPwConfig:
-    def test_writes_conf_file(self, tmp_path):
-        conf_dir = str(tmp_path / "pipewire.conf.d")
-        content = "context.modules = []\n"
-
-        result = deploy_pw_config(content, pw_conf_dir=conf_dir)
-
-        assert result == os.path.join(conf_dir, DEFAULT_PW_CONF_NAME)
-        assert os.path.exists(result)
-        with open(result) as f:
-            assert f.read() == content
-
-    def test_custom_conf_name(self, tmp_path):
-        conf_dir = str(tmp_path / "pipewire.conf.d")
-        content = "# custom config\n"
-
-        result = deploy_pw_config(
-            content, pw_conf_dir=conf_dir, conf_name="99-custom.conf"
-        )
-
-        assert result.endswith("99-custom.conf")
-        assert os.path.exists(result)
-
-    def test_dry_run_does_not_write(self, tmp_path):
-        conf_dir = str(tmp_path / "pipewire.conf.d")
-        content = "context.modules = []\n"
-
-        result = deploy_pw_config(content, pw_conf_dir=conf_dir, dry_run=True)
-
-        assert result == os.path.join(conf_dir, DEFAULT_PW_CONF_NAME)
-        assert not os.path.exists(result)
-
-    def test_creates_directory(self, tmp_path):
-        conf_dir = str(tmp_path / "deep" / "nested" / "dir")
-        content = "# test\n"
-
-        deploy_pw_config(content, pw_conf_dir=conf_dir)
-
-        assert os.path.isdir(conf_dir)
-
-    def test_overwrites_existing(self, tmp_path):
-        conf_dir = str(tmp_path / "pipewire.conf.d")
-        os.makedirs(conf_dir)
-        path = os.path.join(conf_dir, DEFAULT_PW_CONF_NAME)
-        with open(path, "w") as f:
-            f.write("old content")
-
-        deploy_pw_config("new content", pw_conf_dir=conf_dir)
-
-        with open(path) as f:
-            assert f.read() == "new content"
+def test_no_pw_conf_writer():
+    """F-348 r2 §1: deploy_pw_config is deleted; a second filter-chain conf
+    would be a second chain under the same names, without limiters."""
+    import room_correction.deploy as d
+    assert not hasattr(d, "deploy_pw_config")
 
 
 # -- list_versioned_files ----------------------------------------------------

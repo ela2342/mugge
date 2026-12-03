@@ -4,8 +4,9 @@ US-160 AC3: a browser test covers AC1 (no web UI control raises Mult while
 the gate is closed) and AC2 (the visible path back is Open Gate), and
 cross-checks every Mult in PipeWire with pw-cli, never the web-ui state.
 
-    - Gate closed (GM starts closed): the panic button reads MUTED, and a
-      click goes to the AUDIO GATE section; no Mult changes.
+    - Gate closed (GM starts closed): the button reads "MUTED · Apply venue
+      levels…" (F-609), and a click only opens the Apply confirm; no
+      request, no Mult changes.
     - Gate closed: a Config tab gain apply is refused (409), the sliders
       show the server readback, and all 8 Mult stay 0.
     - Gate open (virtual_gate_open, local-demo only): a MUTE click closes
@@ -22,6 +23,7 @@ import json
 import os
 import re
 import socket
+import tempfile
 import urllib.request
 
 import pytest
@@ -46,11 +48,13 @@ NOT_MUTED_HOLD_MS = 3_000
 HW_OUT_FLOOR_TIMEOUT_S = 2.0
 RAISE_MULT = 0.01  # -40 dB, inside the slider soft cap
 
-PANIC_TITLE_MUTE = "Mute all outputs now (closes the audio gate)"
-PANIC_TITLE_MUTED = ("All outputs muted: the audio gate is closed. To play "
-                     "again, use OPEN GATE in the Audio Gate section.")
-GATE_CLOSED_TEXT = ("Not applied: the audio gate is closed, so no gain was "
-                    "changed. Gains can only be changed while the gate is open.")
+# F-609 (UX r1 0fa7ae34): the one output control.
+LABEL_MUTED = "MUTED · Apply venue levels…"
+PANIC_TITLE_MUTE = "Mute all outputs now"
+PANIC_TITLE_MUTED = ("All outputs are muted. Press to apply the venue levels "
+                     "(asks first).")
+GATE_CLOSED_TEXT = ("Not applied: outputs are muted, so no gain was changed. "
+                    "Apply the venue levels first.")
 
 
 # ---------------------------------------------------------------------------
@@ -70,10 +74,10 @@ def _probe_server(url: str) -> bool:
 
 
 @pytest.fixture(scope="module")
-def local_demo_url():
+def local_demo_url(require_stack):
     url = os.environ.get("LOCAL_DEMO_URL", "http://localhost:8080")
     if not _probe_server(url):
-        pytest.skip(
+        require_stack(
             f"Local-demo server not reachable at {url}. "
             f"Start it with: nix run .#local-demo")
     return url
@@ -91,13 +95,68 @@ def _get(url: str, path: str) -> dict:
         return json.loads(resp.read())
 
 
+# F-614/F-580 (team-lead, worker-10): on a failure, record what the page
+# showed. The text facts go to the test log (CI keeps it); the screenshot
+# and the Playwright trace go to E2E_DIAG_DIR (default: a /tmp dir).
+DIAG_DIR = os.environ.get("E2E_DIAG_DIR") or os.path.join(
+    tempfile.gettempdir(), "test-e2e-diag")
+DIAG_JS = """() => {
+    const ov = document.getElementById('reconnect-overlay');
+    const btn = document.querySelector('[data-testid="panic-button"]');
+    const view = document.querySelector('.view.active');
+    return {
+        overlay_class: ov ? ov.className : null,
+        button_text: btn ? btn.textContent : null,
+        button_title: btn ? btn.title : null,
+        active_view: view ? view.id : null,
+        dsp_state: (document.getElementById('sb-dsp-state') || {}).textContent || null,
+    };
+}"""
+
+
+def _write_diagnostics(request, page, context, requests_seen) -> None:
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", request.node.nodeid)
+    os.makedirs(DIAG_DIR, exist_ok=True)
+    base = os.path.join(DIAG_DIR, name)
+    facts = {"test": request.node.nodeid}
+    try:
+        facts.update(page.evaluate(DIAG_JS))
+    except Exception as exc:
+        facts["page_error"] = repr(exc)
+    facts["requests"] = list(requests_seen)
+    for what, fn in (("screenshot", lambda: page.screenshot(path=base + ".png", full_page=True)),
+                     ("trace", lambda: context.tracing.stop(path=base + "-trace.zip"))):
+        try:
+            fn()
+            facts[what] = base + (".png" if what == "screenshot" else "-trace.zip")
+        except Exception as exc:
+            facts[what] = f"not recorded: {exc!r}"
+    text = json.dumps(facts, indent=1, sort_keys=True)
+    with open(base + "-facts.json", "w") as fh:
+        fh.write(text + "\n")
+    print(f"[e2e-diag] {text}")
+
+
 @pytest.fixture()
-def demo_page(browser, local_demo_url):
+def demo_page(browser, local_demo_url, request):
     """Fresh browser page navigated to the local-demo server."""
     context = browser.new_context()
+    context.tracing.start(screenshots=True, snapshots=True)
     pg = context.new_page()
+    # Every API request of the test (F-580: which frames sent what).
+    requests_seen: list[str] = []
+    pg.on("request", lambda r: requests_seen.append(f"{r.method} {r.url}")
+          if "/api/" in r.url else None)
     pg.goto(local_demo_url)
     yield pg
+    rep = getattr(request.node, "rep_call", None)
+    if rep is not None and rep.failed:
+        _write_diagnostics(request, pg, context, requests_seen)
+    else:
+        try:
+            context.tracing.stop()
+        except Exception:
+            pass
     # Leave the gate closed (= muted); there is no unmute (F-439).
     try:
         _post(local_demo_url, "/api/v1/audio/mute")
@@ -153,20 +212,21 @@ class TestMutedWhileGateClosed:
         _wait_for_ws_data(demo_page)
         assert _get(local_demo_url, "/api/v1/audio/mute-status")["gate"] == "closed"
         btn = demo_page.locator('[data-testid="panic-button"]')
-        expect(btn).to_have_text("MUTED", timeout=GATE_UI_TIMEOUT_MS)
-        expect(btn).to_have_class(re.compile(r"\bmuted\b"))
+        expect(btn).to_have_text(LABEL_MUTED, timeout=GATE_UI_TIMEOUT_MS)
+        expect(btn).to_have_class(re.compile(r"\boc-muted\b"))
         expect(btn).to_have_attribute("title", PANIC_TITLE_MUTED)
 
-    def test_muted_click_shows_audio_gate_section(self, demo_page):
+    def test_muted_click_opens_the_confirm_only(self, demo_page):
         _wait_for_ws_data(demo_page)
         btn = demo_page.locator('[data-testid="panic-button"]')
-        expect(btn).to_have_text("MUTED", timeout=GATE_UI_TIMEOUT_MS)
+        expect(btn).to_have_text(LABEL_MUTED, timeout=GATE_UI_TIMEOUT_MS)
         requests = _record_gate_requests(demo_page)
         btn.click()
-        expect(demo_page.locator("#view-config")).to_have_class(
-            re.compile(r"\bactive\b"), timeout=GATE_UI_TIMEOUT_MS)
-        expect(demo_page.locator("#cfg-audio-gate")).to_be_in_viewport()
-        expect(btn).to_have_text("MUTED")
+        dialog = demo_page.locator('[data-testid="apply-levels-dialog"]')
+        expect(dialog).to_be_visible(timeout=GATE_UI_TIMEOUT_MS)
+        dialog.get_by_role("button", name="Cancel").click()
+        expect(dialog).to_have_count(0)
+        expect(btn).to_have_text(LABEL_MUTED)
         assert requests == [], f"a MUTED click sent requests: {requests}"
         _assert_all_gains_zero("after a MUTED click")
 
@@ -219,7 +279,7 @@ class TestMuteClosesGate:
             timeout=WS_DATA_TIMEOUT_MS)
 
         btn.click()
-        expect(btn).to_have_text("MUTED", timeout=GATE_UI_TIMEOUT_MS)
+        expect(btn).to_have_text(LABEL_MUTED, timeout=GATE_UI_TIMEOUT_MS)
         assert _get(local_demo_url, "/api/v1/audio/mute-status") == {
             "is_muted": True, "gate": "closed"}
         _assert_all_gains_zero("after a MUTE click")
@@ -235,9 +295,11 @@ class TestMuteClosesGate:
 
         requests = _record_gate_requests(demo_page)
         btn.click()
-        expect(demo_page.locator("#view-config")).to_have_class(
-            re.compile(r"\bactive\b"), timeout=GATE_UI_TIMEOUT_MS)
-        expect(btn).to_have_text("MUTED")
+        dialog = demo_page.locator('[data-testid="apply-levels-dialog"]')
+        expect(dialog).to_be_visible(timeout=GATE_UI_TIMEOUT_MS)
+        demo_page.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        expect(btn).to_have_text(LABEL_MUTED)
         assert requests == [], f"the second click sent requests: {requests}"
         _assert_all_gains_zero("after the second click")
 
@@ -257,4 +319,4 @@ class TestFailedMuteNeverShowsMuted:
         assert resp.value.status == 502
         demo_page.wait_for_timeout(NOT_MUTED_HOLD_MS)
         expect(btn).to_have_text("MUTE")
-        expect(btn).not_to_have_class(re.compile(r"\bmuted\b"))
+        expect(btn).not_to_have_class(re.compile(r"\boc-muted\b"))

@@ -74,22 +74,23 @@ def test_B1_close_zeroes_every_gain(gm, fake_pw, client, route):
 
 def test_B1_activation_mutes_every_gain(monkeypatch, gm, fake_pw,
                                         activate_dir):  # noqa: F811
-    """T2: the D-043 mute leaves all 10 at 0 before the config write."""
+    """T2: the D-043 mute leaves all 10 at 0 before the new filters are
+    published (F-348: a coefficient generation, no config write)."""
     from starlette.testclient import TestClient
 
+    import app.speaker_routes as mod
     from app.main import app
 
     monkeypatch.setenv("PI_AUDIO_MOCK", "0")
     at_generation = {}
 
-    def generate(*args, **kwargs):
+    def publish(name):
         at_generation.update(fake_pw.mults)
-        return "# mock PW config\n"
+        return {"deployed": True, "generation": "g7", "reload_warning": "Amps off?"}
 
-    with _patch_pw_gen(side_effect=generate):
-        resp = TestClient(app).post(
-            "/api/v1/speakers/profiles/test-2way/activate")
-    assert at_generation, f"config was never generated: {resp.text}"
+    monkeypatch.setattr(mod, "_publish_profile", publish)
+    resp = TestClient(app).post("/api/v1/speakers/profiles/test-2way/activate")
+    assert at_generation, f"the filters were never published: {resp.text}"
     assert _live(at_generation) == {}, (
         f"gains playing when the config was generated: {_live(at_generation)}")
     assert resp.status_code == 200, resp.text

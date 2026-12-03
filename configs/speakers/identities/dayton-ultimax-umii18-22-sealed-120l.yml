@@ -40,6 +40,18 @@ sensitivity_db_spl: 87
 # D-029 gain staging
 max_boost_db: 0
 mandatory_hpf_hz: null  # D-031 exception: see comment above
+# The validator accepts the null HPF only with this explicit field (AE);
+# its text is the rationale above, verbatim.
+d031_exception: >-
+  D-031 EXCEPTION (owner directive): mandatory_hpf_hz is null (no subsonic
+  protection HPF). Rationale: The UMII18-22 has >16mm Xmax (28mm per spec) in
+  a 120L sealed enclosure. The sealed alignment provides inherent mechanical
+  loading below resonance (cone excursion is restoring-force limited, not
+  unloaded as in ported designs). The McGrey PA4504 at 450W into 4 ohm cannot
+  exceed the driver's mechanical limits in this enclosure. This exception does
+  NOT apply to ported enclosures with this driver, where excursion rises
+  sharply below port tuning. If the enclosure changes, re-evaluate D-031
+  protection requirements.
 
 # Power handling
 # The DRIVER's rating (Dayton UMII18-22 datasheet: 1200 W RMS, 2400 W peak);

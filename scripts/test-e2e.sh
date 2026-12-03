@@ -45,12 +45,62 @@ CLEANUP_DONE=false
 log() { echo "[test-e2e] $*"; }
 log_err() { echo "[test-e2e] ERROR: $*" >&2; }
 
+# F-614 skip budget (QE e2988620): the most SKIPPED tests each step may have.
+# Only marker-selected tiers may skip on the real stack; any other skip is a
+# hidden failure, so more skips than this turns the run red.
+#   service-integration: 1 = test_convolver_reload::TestReloadFailurePreservesOld
+#                            (@pytest.mark.destructive, needs --destructive)
+#   e2e:                21 = test_hardware_e2e (21 tests, @pytest.mark.destructive)
+#   destructive:         0 (runs with --destructive)
+SKIP_BUDGET_SI=1
+SKIP_BUDGET_E2E=21
+SKIP_BUDGET_SD=0
+JUNIT_DIR=$(mktemp -d /tmp/test-e2e-junit-XXXXXX)
+SKIP_BUDGET_EXIT=0
+
+# check_skip_budget <step> <junit.xml> <budget>: count the skipped test cases
+# in a pytest junit report; list them and fail the run if over budget.
+check_skip_budget() {
+    local step="$1" xml="$2" budget="$3" skipped
+    if [ ! -f "$xml" ]; then
+        log_err "skip budget: no junit report for $step ($xml)"
+        SKIP_BUDGET_EXIT=1
+        return
+    fi
+    skipped=$("$E2E_PYTHON" - "$xml" <<'PYEOF'
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+# xfail cases are also <skipped> in junit, with type="pytest.xfail"; they
+# are known failures, not skips, so only type="pytest.skip" counts.
+cases = [c for c in root.iter("testcase")
+         if c.find("skipped") is not None
+         and c.find("skipped").get("type") == "pytest.skip"]
+for c in cases:
+    msg = c.find("skipped").get("message", "")
+    print(f"  skipped: {c.get('classname')}::{c.get('name')} ({msg})", file=sys.stderr)
+print(len(cases))
+PYEOF
+) || {
+        log_err "skip budget: could not read the junit report for $step"
+        SKIP_BUDGET_EXIT=1
+        return
+    }
+    if [ "$skipped" -gt "$budget" ]; then
+        log_err "skip budget exceeded for $step: $skipped skipped > budget $budget (F-614)"
+        SKIP_BUDGET_EXIT=1
+    else
+        log "skip budget for $step: $skipped skipped <= budget $budget"
+    fi
+}
+
 cleanup() {
     if $CLEANUP_DONE; then return; fi
     CLEANUP_DONE=true
     log "Tearing down local-demo stack..."
     "$BASH_BIN" "$LOCAL_DEMO" stop 2>/dev/null || true
     rm -f "${START_LOG:-}"
+    rm -rf "${JUNIT_DIR:-}"
     log "Cleanup complete."
 }
 
@@ -145,13 +195,20 @@ sleep 2
 
 start_stack
 
+# F-614 (QE e2988620): this runner guarantees the stack, so the tests'
+# "stack not reachable" guard (tests/conftest.py require_stack) FAILS
+# instead of skipping.
+export PI4AUDIO_REQUIRE_STACK=1
+
 # ---- 3. Run service-integration tests (no browser) ----
 
 log "Running service-integration tests..."
 cd "$REPO_DIR/src/web-ui"
 SI_LOG_START=$(wc -c <"$START_LOG")
 SI_EXIT=0
-"$E2E_PYTHON" -m pytest tests/service-integration/ -v -rs --tb=short "$@" || SI_EXIT=$?
+"$E2E_PYTHON" -m pytest tests/service-integration/ -v -rs --tb=short \
+    --junitxml="$JUNIT_DIR/service-integration.xml" "$@" || SI_EXIT=$?
+check_skip_budget service-integration "$JUNIT_DIR/service-integration.xml" "$SKIP_BUDGET_SI"
 
 # F-394: show what the stack logged during the service-integration run
 # (GM mode switches, reconciliation, missing endpoints).
@@ -162,8 +219,21 @@ log "End of stack log."
 # ---- 4. Run browser E2E tests ----
 
 log "Running browser E2E tests..."
+# F-614/F-580: a failing browser test writes its screenshot, Playwright
+# trace and page facts here (the facts are also printed to the log).
+export E2E_DIAG_DIR="${E2E_DIAG_DIR:-$(mktemp -d /tmp/test-e2e-diag-XXXXXX)}"
+log "Browser failure diagnostics go to $E2E_DIAG_DIR"
+E2E_LOG_START=$(wc -c <"$START_LOG")
 E2E_EXIT=0
-"$E2E_PYTHON" -m pytest tests/e2e/ -v -rs --tb=short "$@" || E2E_EXIT=$?
+"$E2E_PYTHON" -m pytest tests/e2e/ -v -rs --tb=short \
+    --junitxml="$JUNIT_DIR/e2e.xml" "$@" || E2E_EXIT=$?
+check_skip_budget e2e "$JUNIT_DIR/e2e.xml" "$SKIP_BUDGET_E2E"
+
+# F-614/F-580: the stack log during the browser run too (GM gate and mute
+# handling behind a failing click).
+log "Stack log during browser E2E tests:"
+tail -c +"$((E2E_LOG_START + 1))" "$START_LOG" | sed 's/^/[stack] /'
+log "End of stack log."
 
 # ---- 5. Run destructive service tests on a fresh stack ----
 
@@ -181,8 +251,14 @@ SD_LOG_START=$(wc -c <"$START_LOG")
 SD_EXIT=0
 # The convolver fixture copies the stack's own 30-convolver.conf. Same path
 # as local-demo's web UI uses; XDG_CONFIG_HOME is the stack's, from env.
+# The coefficient store and its loaded marker are the stack's too (F-348
+# test; local-demo.sh exports the same paths to the web UI).
 PI4AUDIO_PW_CONF_DIR="$XDG_CONFIG_HOME/pipewire/pipewire.conf.d" \
-    "$E2E_PYTHON" -m pytest tests/service-destructive/ -v -rs --tb=short --destructive "$@" || SD_EXIT=$?
+MUGGE_COEFFS_DIR="$DEMO_BASE_DIR/coeffs-store" \
+MUGGE_COEFFS_LOADED="$DEMO_BASE_DIR/coeffs-loaded" \
+    "$E2E_PYTHON" -m pytest tests/service-destructive/ -v -rs -rP --tb=short --destructive \
+        --junitxml="$JUNIT_DIR/service-destructive.xml" "$@" || SD_EXIT=$?
+check_skip_budget service-destructive "$JUNIT_DIR/service-destructive.xml" "$SKIP_BUDGET_SD"
 
 log "Stack log during destructive service tests:"
 tail -c +"$((SD_LOG_START + 1))" "$START_LOG" | sed 's/^/[stack] /'
@@ -198,6 +274,9 @@ fi
 if [ $SD_EXIT -ne 0 ]; then
     log_err "Destructive service tests failed (exit $SD_EXIT)"
 fi
-if [ $SI_EXIT -ne 0 ] || [ $E2E_EXIT -ne 0 ] || [ $SD_EXIT -ne 0 ]; then
+if [ $SKIP_BUDGET_EXIT -ne 0 ]; then
+    log_err "Skip budget exceeded (F-614): a test skipped that should have run"
+fi
+if [ $SI_EXIT -ne 0 ] || [ $E2E_EXIT -ne 0 ] || [ $SD_EXIT -ne 0 ] || [ $SKIP_BUDGET_EXIT -ne 0 ]; then
     exit 1
 fi

@@ -484,11 +484,12 @@ class TestPanicButtonIdleState:
     """Panic button follows the gate when no measurement is active (F-439)."""
 
     def test_panic_shows_muted_in_idle(self, page):
-        """A1: idle with the mock gate closed, #sb-panic-btn shows 'MUTED'."""
+        """A1: idle with the mock gate closed, #sb-panic-btn shows
+        'MUTED · Apply venue levels…' (F-609)."""
         _wait_for_ws_data(page)
         btn = page.locator("#sb-panic-btn")
         expect(btn).to_be_visible()
-        expect(btn).to_have_text("MUTED")
+        expect(btn).to_have_text("MUTED · Apply venue levels…")
 
     def test_panic_has_data_testid(self, page):
         """M4: Exactly one panic button with data-testid='panic-button'."""

@@ -47,6 +47,7 @@ from fixtures.backend import (  # noqa: F401
     BACKEND_TYPE,
     GM_PORT,
     LEVEL_FLOOR_DB,
+    SILENT_AFTER_OPEN_HW_OUT_CHANNELS,
     STIMULUS_HW_OUT_CHANNELS,
     VENUE,
     _pw_dump,
@@ -57,6 +58,9 @@ from fixtures.backend import (  # noqa: F401
     virtual_stack_refusal,
     wait_for_peaks,
 )
+
+# hw-out channels that pass the 1 kHz stimulus: the mains (high-pass FIRs).
+TONE_PASSING_HW_OUT_CHANNELS = (0, 1)
 
 
 pytestmark = [pytest.mark.service_integration, pytest.mark.destructive,
@@ -427,11 +431,20 @@ class TestUnlatchWritesNoGain:
 
         # Positive control: Close Gate -> Open Gate is the way back, and the
         # tone reaches hw-out then, so the floor reading above was not vacuous.
+        # On the MAINS only: the stimulus is a 1 kHz sine and sub 1's filter
+        # is the reviewed low-pass (200 Hz crossover), so sub 1 carries no
+        # 1 kHz tone by design (CI: -135.8 dBFS on ch 2); sub 2 is silent
+        # (D-124, checked below).
         assert _gm("close_gate").get("ok")
         resp = _gm("open_gate")
         assert resp.get("ok"), f"open_gate after unlatch failed: {resp}"
-        peaks = wait_for_peaks(level_hw_out_port, STIMULUS_HW_OUT_CHANNELS,
+        peaks = wait_for_peaks(level_hw_out_port, TONE_PASSING_HW_OUT_CHANNELS,
                                lambda p: min(p) >= LEVEL_FLOOR_DB + ABOVE_FLOOR_DB,
                                timeout=OPEN_TIMEOUT_S)
         assert min(peaks) >= LEVEL_FLOOR_DB + ABOVE_FLOOR_DB, (
             f"positive control: no tone on hw-out after Close Gate -> Open Gate: {peaks}")
+        # D-124: sub 2 has no speaker in local-demo's boot profile: silent.
+        silent = max_peak(read_live_levels(level_hw_out_port, count=3),
+                          SILENT_AFTER_OPEN_HW_OUT_CHANNELS)
+        assert max(silent) <= LEVEL_FLOOR_DB, (
+            f"hw-out ch 4 (no speaker) not silent after Open Gate: {silent}")

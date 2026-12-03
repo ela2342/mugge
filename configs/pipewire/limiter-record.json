@@ -2,8 +2,57 @@
  "backstop": {
   "clamp_left_hp": 0.0215061,
   "clamp_right_hp": 0.0215061,
-  "clamp_sub1_lp": 0.192276,
-  "clamp_sub2_lp": 0.192276
+  "clamp_sub1_lp": 0.191136,
+  "clamp_sub2_lp": 0.0
+ },
+ "cap_source": "amp_chain",
+ "caps": {
+  "left_hp": {
+   "amp_clip_cap": 0.128847,
+   "amp_clip_k_isp_db": 3.0,
+   "shipped_ceiling": 0.0203031
+  },
+  "right_hp": {
+   "amp_clip_cap": 0.128847,
+   "amp_clip_k_isp_db": 3.0,
+   "shipped_ceiling": 0.0203031
+  },
+  "sub1_lp": {
+   "amp_clip_cap": 0.180444,
+   "amp_clip_k_isp_db": 0.075,
+   "shipped_ceiling": 0.180444
+  },
+  "sub2_lp": {
+   "amp_clip_cap": 0.180444,
+   "amp_clip_k_isp_db": 0.075,
+   "shipped_ceiling": 0.003981
+  }
+ },
+ "delays": {
+  "delay_left_hp": {
+   "Delay (s)": 0.0,
+   "Feedback": 0.0,
+   "Feedforward": 0.0,
+   "max_delay_s": 0.05
+  },
+  "delay_right_hp": {
+   "Delay (s)": 0.0,
+   "Feedback": 0.0,
+   "Feedforward": 0.0,
+   "max_delay_s": 0.05
+  },
+  "delay_sub1_lp": {
+   "Delay (s)": 0.0,
+   "Feedback": 0.0,
+   "Feedforward": 0.0,
+   "max_delay_s": 0.05
+  },
+  "delay_sub2_lp": {
+   "Delay (s)": 0.0,
+   "Feedback": 0.0,
+   "Feedforward": 0.0,
+   "max_delay_s": 0.05
+  }
  },
  "fir_sha256": {
   "combined_left_hp.wav": "ef48666301157cdbd934b51039ab272df4a6a5e57eb84f19a9ae91a6a67b59f6",
@@ -22,6 +71,8 @@
    "at": 2.0,
    "boost": 0,
    "dith": 0,
+   "enabled": 1,
+   "extsc": 0,
    "g_in": 1.0,
    "g_out": 1.0,
    "knee": 1.0,
@@ -30,6 +81,8 @@
    "ovs": 0,
    "plugin": "http://lsp-plug.in/plugins/lv2/limiter_stereo",
    "rt": 20.0,
+   "scp": 1.0,
+   "slink": 100.0,
    "th": 0.0203031
   },
   "limiter_sub1": {
@@ -37,6 +90,8 @@
    "at": 2.0,
    "boost": 0,
    "dith": 0,
+   "enabled": 1,
+   "extsc": 0,
    "g_in": 1.0,
    "g_out": 1.0,
    "knee": 1.0,
@@ -45,13 +100,16 @@
    "ovs": 0,
    "plugin": "http://lsp-plug.in/plugins/lv2/limiter_mono",
    "rt": 20.0,
-   "th": 0.18152
+   "scp": 1.0,
+   "th": 0.180444
   },
   "limiter_sub2": {
    "alr": 0,
    "at": 2.0,
    "boost": 0,
    "dith": 0,
+   "enabled": 1,
+   "extsc": 0,
    "g_in": 1.0,
    "g_out": 1.0,
    "knee": 1.0,
@@ -60,7 +118,8 @@
    "ovs": 0,
    "plugin": "http://lsp-plug.in/plugins/lv2/limiter_mono",
    "rt": 20.0,
-   "th": 0.18152
+   "scp": 1.0,
+   "th": 0.003981
   }
  },
  "k_cal_db": 1.0,
@@ -83,21 +142,21 @@
    "speaker": "sat_right"
   },
   "combined_sub1_lp.wav": {
-   "dbfs": -14.82,
+   "dbfs": -14.87,
    "f_max_hz": 1122.1,
-   "k_isp_db": 0.023,
+   "k_isp_db": 0.075,
    "limit": "amp",
    "node": "sub1_lp",
    "speaker": "sub1"
   },
   "combined_sub2_lp.wav": {
-   "dbfs": -14.82,
+   "dbfs": -48.0,
    "f_max_hz": null,
-   "k_isp_db": 3.0,
-   "limit": "same-kind",
+   "k_isp_db": 0.075,
+   "limit": "no-speaker",
    "node": "sub2_lp",
    "speaker": null
   }
  },
- "version": 1
+ "version": 2
 }

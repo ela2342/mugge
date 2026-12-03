@@ -121,6 +121,14 @@ def apply_backend_skips(config, items):
     # Skip all tests if the local-demo stack is not reachable
     if not is_reachable(LOCAL_DEMO_URL):
         if not wait_for_stack(LOCAL_DEMO_URL, STACK_TIMEOUT):
+            # F-614 (QE e2988620): the real-stack runner (scripts/test-e2e.sh)
+            # sets PI4AUDIO_REQUIRE_STACK=1 and guarantees the stack, so a
+            # dead stack stops the run red instead of skipping every test.
+            if os.environ.get("PI4AUDIO_REQUIRE_STACK") == "1":
+                pytest.exit(
+                    f"local-demo stack not reachable at {LOCAL_DEMO_URL} "
+                    "(PI4AUDIO_REQUIRE_STACK=1: the runner requires the stack)",
+                    returncode=1)
             skip = pytest.mark.skip(
                 reason=f"local-demo stack not reachable at {LOCAL_DEMO_URL}"
             )
@@ -489,6 +497,23 @@ LEVEL_FLOOR_DB = -120.0
 # hw-out channels fed by a stimulus on Mixxx out 1-2 in DJ mode: mains
 # L/R (1:1) and both subs (L+R sum), routing.rs dj_links.
 STIMULUS_HW_OUT_CHANNELS = (0, 1, 2, 3)
+# D-124 (#99, owner: "The only safe value for an unknown speaker is negative
+# infinity"): local-demo's boot profile has no speaker on sub 2, so hw-out
+# ch 3 stays SILENT after Open Gate (clamp 0). team-lead: assert it silent,
+# don't drop it. Floor checks still cover all four stimulus channels.
+SILENT_AFTER_OPEN_HW_OUT_CHANNELS = (3,)
+# The channels a 1 kHz positive control (mixxx-substitute TONE_FREQ_HZ) can
+# prove sound on after Open Gate: the MAINS only. Sub 1 (ch 2) is low-passed
+# at 200 Hz, so a 1 kHz tone reads ~-136 dB there (worker-10): it is neither
+# a positive nor a negative control for that tone. A sub-band stimulus would
+# need its own set for ch 2.
+SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS = (0, 1)
+LOWPASSED_HW_OUT_CHANNELS = (2,)
+assert sorted(SOUNDING_AFTER_OPEN_HW_OUT_CHANNELS + LOWPASSED_HW_OUT_CHANNELS
+              + SILENT_AFTER_OPEN_HW_OUT_CHANNELS) == list(STIMULUS_HW_OUT_CHANNELS)
+# The same slot's gain node: GM opens it at 0 (Mult 0, "-INF dB" in the
+# Config tab), not at the venue's gain_db (GM log "D-124: silent").
+SILENT_AFTER_OPEN_GAIN_NODES = ("gain_sub2_lp",)
 
 
 def virtual_stack_refusal(backend: str, pw_objects) -> str | None:

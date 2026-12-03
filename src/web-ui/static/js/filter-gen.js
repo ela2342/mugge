@@ -439,7 +439,7 @@
 
                 if (resp.status === 200 && resp.body.deployed) {
                     setDeployStatus("Filters stored as " + (resp.body.generation || "a new version") +
-                        ". Gate closed. They take effect after the audio engine restart.", "c-safe");
+                        ". Outputs muted. They take effect after the audio engine restart.", "c-safe");
                     deployedButNotReloaded = true;
 
                     // Show deployed paths
@@ -506,7 +506,7 @@
         var btn = $("fir-reload-btn");
         if (btn) btn.disabled = true;
         setReloadSpinner(true);
-        setReloadStatus("Closing the gate and restarting the audio engine...", "c-warning");
+        setReloadStatus("Muting all outputs and restarting the audio engine...", "c-warning");
 
         fetch(API_RELOAD, {
             method: "POST",
@@ -520,7 +520,7 @@
                 setReloadSpinner(false);
 
                 if (resp.status === 200 && resp.body.reloaded) {
-                    setReloadStatus("Audio engine restarted with the new filters. The gate is closed; open it when ready.", "c-safe");
+                    setReloadStatus("Audio engine restarted with the new filters. Outputs are muted; apply the venue levels when ready.", "c-safe");
                     deployedButNotReloaded = false;
                     // Remove pending badge
                     var resultEl = $("fir-deploy-result");
@@ -532,7 +532,7 @@
                 } else if (resp.status === 503) {
                     setReloadStatus("Restart unavailable: " + (resp.body.detail || "systemctl not found"), "c-warning");
                 } else if (resp.status === 409) {
-                    setReloadStatus("Not restarted: " + (resp.body.detail || "the gate did not close"), "c-danger");
+                    setReloadStatus("Not restarted: " + (resp.body.detail || "the outputs could not be muted"), "c-danger");
                 } else {
                     setReloadStatus("Reload failed: " + (resp.body.detail || resp.body.error || "unknown"), "c-danger");
                 }
@@ -549,6 +549,16 @@
     // -- Event binding --
 
     function bindEvents() {
+        // F-348: a profile activation published a new generation; show the
+        // existing "Amps off? + restart" prompt (via the active-filters read).
+        document.addEventListener("pi-audio-filters-changed", function () {
+            deployedButNotReloaded = true;
+            showReloadSection(true);
+            loadActiveFilters();
+            var sec = $("fir-reload-section");
+            if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: "nearest" });
+        });
+
         var btn = $("fir-generate-btn");
         if (btn) btn.addEventListener("click", generateFilters);
 

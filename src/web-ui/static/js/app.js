@@ -16,6 +16,14 @@ var PiAudio = (function () {
     var RECONNECT_MAX_MS = 10000;
     var STALE_CHECK_MS = 5000;      // F-134: staleness check interval
     var STALE_THRESHOLD_MS = 10000; // F-134: force-close after 10s silence
+    // F-608 (AE r3 43091753, O1 + O3): /ws/system sends at least once a
+    // second, so 3 s of silence is a fault. At that mark the socket counts
+    // as lost for the display (the "Connection lost" overlay) and the gate
+    // consumers get one synthetic gate "unknown"; the F-134 force-close
+    // stays at 10 s. The first fresh frame restores both.
+    var STALE_DISPLAY_MS = { "/ws/system": 3000 };
+    var STALE_CHECK_PATH_MS = { "/ws/system": 1000 };
+    var GATE_PATH = "/ws/system";
 
     var params = new URLSearchParams(window.location.search);
     var scenario = params.get("scenario") || "A";
@@ -63,6 +71,14 @@ var PiAudio = (function () {
         }
     }
 
+    // F-608 O3: the gate displays (banner, MUTE, Config indicator) show
+    // their existing UNKNOWN states. Only global consumers get it, never a
+    // path's own handler; ``stale: true`` marks it as no reading.
+    function dispatchGateUnknown() {
+        dispatchToGlobalConsumers(GATE_PATH,
+            { gate: { state: "unknown" }, stale: true });
+    }
+
     function switchView(name) {
         if (name === activeView) return;
         var viewEls = document.querySelectorAll(".view");
@@ -93,8 +109,18 @@ var PiAudio = (function () {
     // -- WebSocket management --
 
     function connectWebSocket(path, onMessage, onConn) {
-        var state = { ws: null, connected: false, attempt: 0 };
+        var state = { ws: null, connected: false, stale: false, attempt: 0 };
         sockets[path] = state;
+        var displayStaleMs = STALE_DISPLAY_MS[path] || 0;
+        var checkMs = STALE_CHECK_PATH_MS[path] || STALE_CHECK_MS;
+
+        // F-608: mark the socket lost for the display (once per loss).
+        function markLost() {
+            if (state.stale) return;
+            state.stale = true;
+            updateConnectionDot();
+            if (path === GATE_PATH) dispatchGateUnknown();
+        }
 
         function connect() {
             var proto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -106,13 +132,15 @@ var PiAudio = (function () {
             // F-134: staleness watchdog — force-close if no data for STALE_THRESHOLD_MS.
             var lastDataTime = Date.now();
             var stalenessTimer = setInterval(function () {
-                if (ws.readyState === WebSocket.OPEN &&
-                    Date.now() - lastDataTime > STALE_THRESHOLD_MS) {
+                if (ws.readyState !== WebSocket.OPEN) return;
+                var silent = Date.now() - lastDataTime;
+                if (displayStaleMs && silent >= displayStaleMs) markLost();
+                if (silent > STALE_THRESHOLD_MS) {
                     console.warn("[F-134] WebSocket stale for " + path +
                         ", forcing reconnect");
                     ws.close();
                 }
-            }, STALE_CHECK_MS);
+            }, checkMs);
 
             ws.onopen = function () {
                 state.connected = true;
@@ -124,6 +152,11 @@ var PiAudio = (function () {
 
             ws.onmessage = function (ev) {
                 lastDataTime = Date.now();
+                if (state.stale) {
+                    // The fresh frame below restores the gate displays.
+                    state.stale = false;
+                    updateConnectionDot();
+                }
                 try {
                     var data = JSON.parse(ev.data);
                     onMessage(data);
@@ -137,6 +170,11 @@ var PiAudio = (function () {
                 clearInterval(stalenessTimer);
                 state.connected = false;
                 if (onConn) onConn(false);
+                if (displayStaleMs) {
+                    // Stays lost until the first frame after the reconnect.
+                    if (path === GATE_PATH && !state.stale) dispatchGateUnknown();
+                    state.stale = true;
+                }
                 updateConnectionDot();
                 scheduleReconnect();
             };
@@ -161,7 +199,7 @@ var PiAudio = (function () {
     function updateConnectionDot() {
         var allConnected = true;
         for (var path in sockets) {
-            if (!sockets[path].connected) {
+            if (!sockets[path].connected || sockets[path].stale) {
                 allConnected = false;
                 break;
             }

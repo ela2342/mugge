@@ -142,8 +142,10 @@ class TestReloadFailurePreservesOld:
             if f.endswith(".wav")
         ] if os.path.isdir(coeffs_dir) else []
 
-        if not wav_files:
-            pytest.skip("No coefficient WAV files found in COEFFS_DIR")
+        # F-614 (QE e2988620, kind F): this test only runs in the destructive
+        # tier (the marker above), which is meant to have the coefficients,
+        # so a missing coefficient file FAILS.
+        assert wav_files, f"No coefficient WAV files found in {coeffs_dir}"
 
         target = os.path.join(coeffs_dir, wav_files[0])
         backup = target + ".bak"

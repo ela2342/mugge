@@ -15,7 +15,7 @@ import json
 
 import pytest
 
-from fixtures.backend import tone_on_sw_tap  # noqa: F401
+from fixtures.backend import read_live_levels, tone_on_sw_tap  # noqa: F401
 
 
 pytestmark = pytest.mark.service_integration
@@ -105,21 +105,22 @@ class TestLevelBridge:
         """
         assert len(tone_on_sw_tap) == 2
 
-    def test_level_bridge_hw_out_responds(self, ensure_dj_mode, read_levels,
-                                           level_hw_out_port):
+    def test_level_bridge_hw_out_responds(self, ensure_dj_mode, level_hw_out_port):
         """level-bridge-hw-out responds with peak data.
 
         In local-demo, the hw-out bridge monitors the virtual USBStreamer
         sink. Signal may or may not be present depending on whether the
         null sink passes audio through. We only verify the bridge responds
         with valid peak data (connectivity test).
+
+        QE empty-capture audit (5a385b5b) item 4: read_live_levels, so a
+        stale or dead tap that prints one line FAILS (snapshots must arrive
+        and their graph position advance).
         """
-        lines = read_levels(level_hw_out_port, count=1)
-        assert len(lines) >= 1, (
-            f"No data from level-bridge-hw-out on port {level_hw_out_port}")
-        data = lines[0]
-        peak = data.get("peak", [])
-        assert len(peak) > 0, f"No peak data in level-bridge response: {data}"
+        lines = read_live_levels(level_hw_out_port, count=3)
+        for data in lines:
+            peak = data.get("peak", [])
+            assert len(peak) > 0, f"No peak data in level-bridge response: {data}"
 
 
 # ---------------------------------------------------------------------------

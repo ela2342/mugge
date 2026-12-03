@@ -39,10 +39,10 @@ def _probe_server(url: str) -> bool:
 
 
 @pytest.fixture(scope="module")
-def local_demo_url():
+def local_demo_url(require_stack):
     url = os.environ.get("LOCAL_DEMO_URL", "http://localhost:8080")
     if not _probe_server(url):
-        pytest.skip(
+        require_stack(
             f"Local-demo server not reachable at {url}. "
             f"Start it with: nix run .#local-demo")
     return url
@@ -97,18 +97,16 @@ def _switch_tab(page, view_name: str):
 class TestGateStartsClosed:
     """Verify D-063 safety: gate starts closed, no audio flows."""
 
-    def test_gate_indicator_shows_closed(self, demo_page):
-        """Gate indicator on Config tab shows CLOSED."""
+    def test_output_line_shows_muted(self, demo_page):
+        """The Config tab Output line shows MUTED (F-609)."""
         _wait_for_ws_data(demo_page)
         _switch_tab(demo_page, "config")
-        demo_page.wait_for_timeout(1000)
-
-        indicator = demo_page.locator("#gate-indicator")
-        expect(indicator).to_be_attached()
-        text = indicator.text_content().strip().upper()
-        assert "CLOSED" in text, (
-            f"D-063 safety violation: gate indicator shows '{text}', "
-            f"expected CLOSED")
+        line = demo_page.locator("#cfg-output-line")
+        expect(line).to_contain_text("MUTED", timeout=5000)
+        text = line.text_content()
+        assert text.startswith("MUTED"), (
+            f"D-063 safety violation: the Output line shows '{text}', "
+            f"expected MUTED")
 
     def test_gate_banner_visible_on_load(self, demo_page):
         """Gate banner is visible on initial page load (gate closed)."""
@@ -124,27 +122,27 @@ class TestGateStartsClosed:
             "(gate starts closed)")
 
     def test_gate_api_confirms_closed(self, demo_page, local_demo_url):
-        """API confirms gate is closed."""
-        try:
-            resp = urllib.request.urlopen(
-                f"{local_demo_url}/api/v1/venue/gate/status", timeout=5)
-            data = json.loads(resp.read())
-            gate_open = data.get("gate_open", True)
-            assert not gate_open, (
-                f"D-063 safety violation: API reports gate_open={gate_open}")
-        except Exception:
-            # If the endpoint doesn't exist, skip gracefully
-            pytest.skip("Gate status API not available")
+        """The API confirms the gate is closed (D-063).
 
-    def test_open_gate_button_exists_and_visible(self, demo_page):
-        """OPEN GATE button exists and is visible on Config tab."""
+        F-613 #1 (QE 226f018a): the real endpoints, no try/except around the
+        assert; a missing endpoint or an HTTP error FAILS (urlopen raises),
+        it never skips. /api/v1/audio/mute-status reads the gate fresh
+        (gain_guard); /api/v1/venue/current is GM's get_gate.
+        """
+        mute = json.loads(urllib.request.urlopen(
+            f"{local_demo_url}/api/v1/audio/mute-status", timeout=5).read())
+        assert mute.get("gate") == "closed" and mute.get("is_muted") is True, (
+            f"D-063 safety violation: mute-status reports {mute}")
+        current = json.loads(urllib.request.urlopen(
+            f"{local_demo_url}/api/v1/venue/current", timeout=5).read())
+        assert current.get("gate_open") is False, (
+            f"D-063 safety violation: venue/current reports {current}")
+
+    def test_way_back_is_the_status_bar_control(self, demo_page):
+        """F-609: the way back is the status-bar "MUTED · Apply venue
+        levels…", visible on every tab; its press only opens the confirm."""
         _wait_for_ws_data(demo_page)
-        _switch_tab(demo_page, "config")
-        demo_page.wait_for_timeout(1000)
-
-        open_btn = demo_page.locator("#gate-open-btn")
-        expect(open_btn).to_be_attached()
-        # In local-demo, the button may be enabled if a venue was loaded
-        # by a prior test. We verify the element exists and is visible.
-        assert open_btn.is_visible(), (
-            "D-063 safety: OPEN GATE button should be visible on Config tab")
+        btn = demo_page.locator('[data-testid="panic-button"]')
+        expect(btn).to_have_text("MUTED · Apply venue levels…", timeout=5000)
+        assert btn.is_visible(), (
+            "D-063 safety: the output control must be visible")

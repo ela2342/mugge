@@ -63,6 +63,16 @@ class FilterChainCollector:
         # time.monotonic() of the last successful get_state (F-439: gate
         # freshness; _state survives a disconnect).
         self._state_time: float | None = None
+        # F-580: time.monotonic() at which the stored get_state was SENT. An
+        # answer to an older request never replaces a newer reading.
+        self._state_sent: float | None = None
+        # F-580 (AE 2): a level-raising action through the server marks
+        # every reading requested before it stale; the gate reads "unknown"
+        # until a reading requested after it arrives.
+        self._stale_before: float | None = None
+        # F-580: one RPC at a time on the shared stream (the poll loop and
+        # refresh_state); created lazily inside the running loop.
+        self._rpc_lock: asyncio.Lock | None = None
         self._watchdog: dict | None = None
         self._gain_integrity: dict | None = None
 
@@ -134,7 +144,30 @@ class FilterChainCollector:
             return "unknown"
         if time.monotonic() - self._state_time > GATE_STATE_MAX_AGE_S:
             return "unknown"
+        if (self._stale_before is not None
+                and (self._state_sent is None or self._state_sent < self._stale_before)):
+            return "unknown"
+        # F-320 E: GM reports "unknown" until it has read all 8 gains back
+        # at 0 since its start (or after a closed-gate gain). An older GM
+        # without the field falls back to gate_open.
+        if self._state.get("gate_state") == "unknown":
+            return "unknown"
         return "open" if self._state.get("gate_open") is True else "closed"
+
+    def limiter_state(self) -> dict | None:
+        """GM's ``limiter`` status from a FRESH get_state, else None.
+
+        None (unknown) when there is no state, the collector is
+        disconnected, or the state is older than ``GATE_STATE_MAX_AGE_S``,
+        as for the gate (UX r2 b8717e63 state 7).
+        """
+        if (self._state is None or self._state_time is None
+                or not self._connected):
+            return None
+        if time.monotonic() - self._state_time > GATE_STATE_MAX_AGE_S:
+            return None
+        lim = self._state.get("limiter")
+        return lim if isinstance(lim, dict) else None
 
     def notify_mode_change(self, mode: str) -> None:
         """Update cached GM state mode after a confirmed mode change.
@@ -325,7 +358,48 @@ class FilterChainCollector:
         await self._wait_backoff()
         return False
 
+    def _lock(self) -> asyncio.Lock:
+        if self._rpc_lock is None:
+            self._rpc_lock = asyncio.Lock()
+        return self._rpc_lock
+
     async def _send_command(self, cmd: dict) -> dict | None:
+        """One RPC under the stream lock (F-580: refresh_state and the poll
+        loop share this connection)."""
+        async with self._lock():
+            return await self._send_command_unlocked(cmd)
+
+    async def _get_state_stamped(self) -> tuple[float, dict | None]:
+        """get_state, with the monotonic time it was sent (under the lock)."""
+        async with self._lock():
+            sent = time.monotonic()
+            return sent, await self._send_command_unlocked({"cmd": "get_state"})
+
+    def _store_state(self, sent: float, resp: dict | None) -> bool:
+        """Keep ``resp`` unless a reading requested later is already stored."""
+        if not (resp and resp.get("ok")):
+            return False
+        if self._state_sent is not None and sent < self._state_sent:
+            return False
+        self._state = resp
+        self._state_time = time.monotonic()
+        self._state_sent = sent
+        return True
+
+    def mark_stale(self) -> None:
+        """F-580 (AE 2): a level-raising action is about to run; no reading
+        requested before now may show the gate as it was."""
+        self._stale_before = time.monotonic()
+
+    async def refresh_state(self) -> bool:
+        """F-580: read GM's state now (after a verified mute), so no frame
+        after the mute carries a reading requested before it."""
+        if not self._connected:
+            return False
+        sent, resp = await self._get_state_stamped()
+        return self._store_state(sent, resp)
+
+    async def _send_command_unlocked(self, cmd: dict) -> dict | None:
         """Send a JSON command and read the response line.
 
         Returns the parsed response dict, or None on failure.
@@ -363,6 +437,12 @@ class FilterChainCollector:
                     continue
 
                 return resp
+        except asyncio.CancelledError:
+            # F-580: cancelled mid-RPC (the 2-s cap on the after-mute
+            # refresh): the answer may still come and would be read as the
+            # NEXT command's reply. Drop the stream; the poll reconnects.
+            self._disconnect()
+            raise
         except asyncio.TimeoutError:
             log.warning("GraphManager RPC timed out")
             self._disconnect()
@@ -385,10 +465,8 @@ class FilterChainCollector:
                     self._links = links_resp
 
                 # Query full state (mode, nodes, devices).
-                state_resp = await self._send_command({"cmd": "get_state"})
-                if state_resp and state_resp.get("ok"):
-                    self._state = state_resp
-                    self._state_time = time.monotonic()
+                sent, state_resp = await self._get_state_stamped()
+                self._store_state(sent, state_resp)
 
                 # Query safety status (F-072: watchdog + gain integrity).
                 wd_resp = await self._send_command(

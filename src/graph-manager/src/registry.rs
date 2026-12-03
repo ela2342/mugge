@@ -42,7 +42,6 @@ use crate::link_audit;
 use crate::reconcile::{self, LinkAction};
 use crate::routing::{Mode, RoutingTable};
 use crate::rpc::GraphEvent;
-use crate::watchdog;
 use crate::watchdog::{Watchdog, WatchdogAction};
 
 // Compile-time canary: Registry must be layout-compatible with NonNull<pw_registry>.
@@ -473,26 +472,16 @@ fn run_watchdog_check(
             // "gain_left_hp:Mult"). No subprocess — <1ms per param.
             let missing = watchdog.borrow().missing_at_latch().to_vec();
             log::error!(
-                "WATCHDOG MUTE: Setting Mult=0.0 on {} gain params via convolver node {} (missing: {:?})",
-                watchdog::GAIN_PARAM_NAMES.len(),
+                "WATCHDOG MUTE: zeroing every gain stage via convolver node {} (missing: {:?})",
                 convolver_node_id,
                 missing,
             );
 
-            // Execute mute via native PW API — no pw-cli subprocess.
-            // Safety-critical: best-effort per param. If one fails, we
-            // continue to mute the remaining gain builtins.
-            for name in watchdog::GAIN_PARAM_NAMES {
-                let prefixed = format!("{}:Mult", name);
-                log::error!("WATCHDOG: Muting {} (convolver node {}) via set_node_param_mult", prefixed, convolver_node_id);
-                if registry.set_node_param_mult(convolver_node_id, &prefixed, 0.0) {
-                    log::error!("WATCHDOG: Muted {}", prefixed);
-                } else {
-                    log::error!(
-                        "WATCHDOG: Native set_param failed for {} (convolver node {})",
-                        prefixed, convolver_node_id,
-                    );
-                }
+            // Native PW API, best-effort per param (one failure does not stop
+            // the rest). F-348 add-2: the 8 known stages at once, then every
+            // other gain_* discovered on the convolver.
+            if !crate::zero_every_gain(registry, convolver_node_id) {
+                log::error!("WATCHDOG: a gain zero write failed (convolver node {})", convolver_node_id);
             }
 
             // Emit watchdog mute event.

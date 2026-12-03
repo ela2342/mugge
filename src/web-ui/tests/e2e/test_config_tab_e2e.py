@@ -36,10 +36,10 @@ def _probe_server(url: str) -> bool:
 
 
 @pytest.fixture(scope="module")
-def local_demo_url():
+def local_demo_url(require_stack):
     url = os.environ.get("LOCAL_DEMO_URL", "http://localhost:8080")
     if not _probe_server(url):
-        pytest.skip(
+        require_stack(
             f"Local-demo server not reachable at {url}. "
             f"Start it with: nix run .#local-demo")
     return url
@@ -170,14 +170,12 @@ class TestConfigVenueSection:
         """Venue selection dropdown is present."""
         expect(config_page.locator("#venue-select")).to_be_attached()
 
-    def test_gate_indicator_exists(self, config_page):
-        """Gate indicator element is present."""
-        expect(config_page.locator("#gate-indicator")).to_be_attached()
+    def test_output_line_exists(self, config_page):
+        """The read-only Output line is present (F-609)."""
+        expect(config_page.locator("#cfg-output-line")).to_be_attached()
 
-    def test_gate_open_button_exists(self, config_page):
-        """OPEN GATE button is present."""
-        expect(config_page.locator("#gate-open-btn")).to_be_attached()
-
-    def test_gate_close_button_exists(self, config_page):
-        """CLOSE GATE button is present."""
-        expect(config_page.locator("#gate-close-btn")).to_be_attached()
+    def test_no_gate_buttons(self, config_page):
+        """F-609: one control in one place (the status bar); no OPEN / CLOSE
+        GATE on the Config tab."""
+        expect(config_page.locator("#gate-open-btn")).to_have_count(0)
+        expect(config_page.locator("#gate-close-btn")).to_have_count(0)

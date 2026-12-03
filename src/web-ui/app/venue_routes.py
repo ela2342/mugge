@@ -212,6 +212,7 @@ async def gate_open():
     refusal = _open_refusal(gain_guard)
     if refusal is not None:
         return refusal
+    gain_guard.note_level_raise()   # F-580 (AE 2): before the gate opens
     try:
         gm = _gm_client()
         try:
@@ -227,6 +228,25 @@ async def gate_open():
                      "detail": f"GraphManager not reachable: {exc}"},
         )
     except Exception as exc:
+        # UX r2 b8717e63 states 2/3: a limiter refusal in the UX words.
+        from . import limiter_indicators
+        reason = str(exc).split("failed: ", 1)[-1]
+        # F-320 E: GM's stable code while it confirms every gain at 0; the
+        # browser shows the UX text for the code (UX r1 74edd8a7).
+        if reason.split(":", 1)[0] == "gate_state_unknown":
+            log.warning("Open Gate refused: %s", reason)
+            return JSONResponse(
+                status_code=409,
+                content={"ok": False, "error": "gate_state_unknown", "detail": reason},
+            )
+        limiter = limiter_indicators.refusal_message(reason)
+        if limiter is not None:
+            log.warning("Open Gate refused by the limiter guard: %s", reason)
+            return JSONResponse(
+                status_code=409,
+                content={"ok": False, "error": limiter[0], "detail": limiter[1],
+                         "reason": reason},
+            )
         return JSONResponse(
             status_code=400,
             content={"error": "open_gate_failed", "detail": str(exc)},

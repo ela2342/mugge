@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import enum
+import json
 import logging
 import os
 import stat
@@ -55,7 +56,9 @@ _DEFAULT_PROFILE_NAME = "2way-80hz-sealed"
 # F-348 (PO c06db0a8 item 2): a session run is measure only. It stops after
 # filter generation into the output dir; deploy and verify are skipped with
 # this message. There is no opt-in; re-enabling is US-174d's deploy gate.
-_MEASURE_ONLY_MSG = "Measure only: install disabled until F-348 fix and US-174d"
+# TW (#99): F-348 is fixed; the install waits for US-174d only.
+_MEASURE_ONLY_MSG = ("Measure only for now: installing filters from a measurement "
+                     "comes with a later update (US-174d).")
 
 # F-348/B1 (Architect a49947b8): the client output_dir is ignored for all
 # writes. Each session writes into a fresh run dir under a service-owned
@@ -942,6 +945,40 @@ class MeasurementSession:
                     n_taps=len(ir), sr=self._config.sample_rate)
                 log.info("Deconvolved IR for %s: %d samples, saved %s",
                          key, len(ir), ir_path)
+                # IR level diagnosis (QE qe-F-IR-level-ruling-r1): where the
+                # IR peak is, and where the sweep starts in the recording.
+                # A peak near the end of the IR window means the sweep onset
+                # sits about that late in the trimmed recording.
+                try:
+                    _ir = np.asarray(ir, dtype=np.float64)
+                    _rec = np.asarray(recording, dtype=np.float64)
+                    _sr = self._config.sample_rate
+                    _pk = int(np.argmax(np.abs(_ir))) if len(_ir) else 0
+                    _ir_pk = float(np.max(np.abs(_ir))) if len(_ir) else 0.0
+                    _thr = 0.1 * float(np.max(np.abs(_rec))) if len(_rec) else 0.0
+                    _on = int(np.argmax(np.abs(_rec) >= _thr)) if _thr > 0 else -1
+                    log.info(
+                        "IR diag %s: IR peak %.1f dBFS at %.1f ms of %.1f ms; "
+                        "recording %d samples, peak %.1f dBFS, onset (10%% of "
+                        "peak) at %.1f ms; reference sweep peak %.1f dBFS",
+                        key, 20 * np.log10(max(_ir_pk, 1e-30)), _pk / _sr * 1000,
+                        len(_ir) / _sr * 1000, len(_rec),
+                        20 * np.log10(max(float(np.max(np.abs(_rec))) if len(_rec) else 0.0, 1e-30)),
+                        _on / _sr * 1000,
+                        20 * np.log10(max(float(np.max(np.abs(sweep))), 1e-30)))
+                    # QE ruling r2 (232848ef): the same facts as structured
+                    # data next to the IR, so the post-hoc tests read the
+                    # session's own onset vs the IR window (no log parsing).
+                    # onset_ms is null when the recording has no onset.
+                    with open(os.path.join(ir_dir, f"ir_{key}.diag.json"), "w") as _f:
+                        json.dump({
+                            "ir_peak_ms": _pk / _sr * 1000,
+                            "window_ms": len(_ir) / _sr * 1000,
+                            "onset_ms": (_on / _sr * 1000) if _on >= 0 else None,
+                            "recording_samples": len(_rec),
+                        }, _f)
+                except Exception as exc:  # diagnostics never break a session
+                    log.warning("IR diag %s failed: %s", key, exc)
 
                 peak_dbfs = float(
                     20 * np.log10(max(np.max(np.abs(recording)), 1e-10)))
@@ -1267,9 +1304,10 @@ class MeasurementSession:
             identities_dir=identities_dir,
             validate=False,
         )
-        pw_conf_path = os.path.join(output_dir, "30-filter-chain-convolver.conf")
+        from ..filter_routes import REFERENCE_CONF_HEADER, REFERENCE_CONF_NAME
+        pw_conf_path = os.path.join(output_dir, REFERENCE_CONF_NAME)
         with open(pw_conf_path, "w") as f:
-            f.write(pw_conf)
+            f.write(REFERENCE_CONF_HEADER + pw_conf)
 
         crossover_raw = profile.get("crossover", {}).get("frequency_hz")
 
@@ -1363,7 +1401,7 @@ class MeasurementSession:
     def _deploy_sync(self, fg_result: dict) -> dict:
         """Run deployment synchronously (called in thread pool)."""
         _ensure_rc_path()
-        from room_correction.deploy import deploy_filters, deploy_pw_config
+        from room_correction.deploy import deploy_filters
 
         self._check_abort("CP-6a")
 
@@ -1390,14 +1428,8 @@ class MeasurementSession:
             "message": f"Deployed {len(deployed_wavs)} WAV files, installing PW config",
         })
 
-        # Deploy PW filter-chain .conf
-        pw_conf_content = fg_result.get("pw_conf_content", "")
+        # F-348: no PipeWire conf is written (deploy_pw_config is gone).
         pw_conf_path = ""
-        if pw_conf_content:
-            pw_conf_path = deploy_pw_config(
-                conf_content=pw_conf_content,
-                dry_run=dry_run,
-            )
 
         # Reload PipeWire convolver so it picks up the new coefficients.
         # Destroy the convolver node; PipeWire re-reads .conf.d/ and recreates

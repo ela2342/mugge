@@ -198,11 +198,28 @@ async def lifespan(app: FastAPI):
             await app.state.levels_hw_in.start()
         app.state.cdsp = FilterChainCollector(host=gm_host, port=gm_port)
         await app.state.cdsp.start()
+        # F-580: after a verified mute, re-read GM's state before the sweep
+        # ends, so /ws/system never shows a pre-close reading after it.
+        gain_guard.register_verified_mute_hook(app.state.cdsp.refresh_state)
+        # F-580 (AE 2): a level-raising action marks older readings stale.
+        gain_guard.register_level_raise_hook(app.state.cdsp.mark_stale)
         app.state.system_collector = SystemCollector()
         await app.state.system_collector.start()
         app.state.pw = PipeWireCollector(host=gm_host, port=gm_port)
         await app.state.pw.start()
         log.info("All collectors started")
+
+        # UX r2 b8717e63 state 1: count backstop hits from the hw-out meter
+        # (after the clamp), whether or not a browser is open.
+        from . import limiter_indicators
+        app.state.backstop_detector = limiter_indicators.BackstopDetector()
+        app.state.backstop_task = None
+        if app.state.levels_hw_out is not None:
+            app.state.backstop_task = asyncio.create_task(
+                limiter_indicators.run_detector(
+                    app.state.levels_hw_out, app.state.cdsp,
+                    app.state.backstop_detector),
+                name="backstop-detector")
 
         # 3c. Create thermal monitor + gain limiter (US-092 protection chain).
         # The monitor tracks per-channel thermal state from RMS levels.
@@ -248,6 +265,9 @@ async def lifespan(app: FastAPI):
         if svc is not None and hasattr(svc, "stop"):
             await svc.stop()
 
+    task = getattr(app.state, "backstop_task", None)
+    if task is not None:
+        task.cancel()
     if not MOCK_MODE:
         log.info("Stopping collectors...")
         for name in ("levels_sw", "levels_hw_out", "levels_hw_in",
@@ -348,6 +368,12 @@ try:
 except ImportError:
     pass  # hardware_routes not yet available (pre-commit)
 
+try:
+    from .setup_view_routes import router as setup_view_router
+    app.include_router(setup_view_router)
+except ImportError:
+    pass  # US-184 setup view
+
 if AUTH_ENABLED:
     from .auth.routes import router as auth_router
     app.include_router(auth_router)
@@ -398,7 +424,8 @@ async def list_pcm_sources():
 # -- Audio mute (F-040, F-439) --
 # MUTE closes the D-063 gate, then zeroes and reads back every gain_* on the
 # convolver (GM's close covers only its fixed 8 names; F-439 B1).  There is
-# no unmute: the only way back is Open Gate (/api/v1/venue/gate/open).
+# no unmute: the only way back is applying the venue levels (F-609; the
+# status-bar "MUTED · Apply venue levels…" -> /api/v1/venue/gate/open).
 
 @app.post("/api/v1/audio/mute")
 async def audio_mute():
@@ -418,7 +445,7 @@ async def audio_unmute():
     """Removed (F-439): unmute restored pre-mute gains past a closed gate."""
     return JSONResponse(
         {"ok": False, "error": "unmute_removed",
-         "detail": "Unmute was removed. Use Open Gate to play again."},
+         "detail": "Unmute was removed. Apply the venue levels to play again."},
         status_code=410)
 
 
@@ -433,6 +460,23 @@ async def audio_mute_status():
     if gain_guard.mute_unverified() or gain_guard.mute_in_progress():
         gate = "unknown"
     return {"is_muted": gate == "closed", "gate": gate}
+
+
+@app.post("/api/v1/limiter/backstop/clear")
+async def limiter_backstop_clear(body: dict | None = None):
+    """Acknowledge a backstop PEAK chip (UX r2 state 1): reset its count.
+
+    ``{"chip": "L"}`` clears one chip, no body clears all four. Read-only
+    otherwise: no gain, gate or limiter setting changes.
+    """
+    from . import limiter_indicators
+    det = getattr(app.state, "backstop_detector", None)
+    chip = (body or {}).get("chip")
+    if chip is not None and chip not in limiter_indicators.CHIPS:
+        return JSONResponse(status_code=422, content={"ok": False, "error": "unknown chip"})
+    if det is not None:
+        det.clear(chip)
+    return {"ok": True}
 
 
 # -- WebSocket endpoints --

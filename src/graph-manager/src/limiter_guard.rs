@@ -7,9 +7,14 @@
 //! - a missing instance (no `<instance>:th` param on the convolver node):
 //!   "limiter missing" (AE indicator fact S2);
 //! - `th` differs from the record by more than 0.01 dB, or a pinned setting
-//!   (ovs, lk, at, rt, mode, knee, boost, alr, g_in, g_out, dith) differs:
+//!   (ovs, lk, at, rt, mode, knee, boost, alr, g_in, g_out, dith, and since
+//!   F-607 enabled, extsc, scp, and slink on the stereo mains) differs:
 //!   "limiter mismatch" (S3).
-//! GM never writes `th` (r2 §4). The check runs once per open_gate request,
+//! Since F-348 the open_gate order lives in open_guard.rs: every limiter
+//! boots at its own speaker + amp value (a slot without that data silent,
+//! D-124) and GM writes the loaded generation's th,
+//! clamps and delays (replacing r4's "GM never writes th"); this module keeps
+//! the record parser, `status_json` and the r4 checks below. The check runs once per open_gate request,
 //! on the convolver node's Props params (the same `pw-dump` source as the
 //! gain integrity check).
 //!
@@ -38,6 +43,38 @@ pub struct LimiterRecord {
     /// Speaker slot file -> the f_max (Hz) its th was computed from; None =
     /// the slot carried an all-zero FIR (nothing passes).
     pub f_max_hz: BTreeMap<String, Option<f64>>,
+    /// Speaker slot file -> its node, ceiling and limit source (UX r2
+    /// b8717e63 indicators: per-channel ceilings; the old 5b "fail-safe"
+    /// state is gone, owner rule #99 / D-124).
+    pub slots: BTreeMap<String, SlotInfo>,
+    /// `clamp_<node>` -> its level (linear).
+    pub backstop: BTreeMap<String, f64>,
+    /// Speaker slot file -> the sha256 of the FIR the th was computed from.
+    pub fir_sha256: BTreeMap<String, String>,
+    /// F-348 add-3 (the shipped record only): node -> its caps.
+    pub caps: BTreeMap<String, Caps>,
+    /// F-348 add-3: "amp_chain" | "shipped_speakers" (the shipped record only).
+    pub cap_source: Option<String>,
+    /// F-348 C5 (the shipped record only): `delay_<node>` -> its numeric
+    /// settings (max_delay_s, boot "Delay (s)", pinned Feedback/Feedforward).
+    pub delays: BTreeMap<String, BTreeMap<String, f64>>,
+}
+
+/// F-348 add-3: one speaker channel's caps in the shipped record (linear).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Caps {
+    pub amp_clip_cap: f64,
+    pub shipped_ceiling: f64,
+}
+
+/// One speaker slot of the record (`slots.<file>`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SlotInfo {
+    pub node: String,
+    pub dbfs: Option<f64>,
+    pub limit: String,
+    /// The backstop clamp level `clamp_<node>` (linear; limiter th + 0.5 dB).
+    pub backstop: Option<f64>,
 }
 
 /// The speaker slot files of a coefficient generation (F-581).
@@ -82,12 +119,59 @@ impl LimiterRecord {
             instances.insert(name.clone(), m);
         }
         let mut f_max_hz = BTreeMap::new();
+        let mut slot_info = BTreeMap::new();
         if let Some(slots) = v.get("slots").and_then(|s| s.as_object()) {
             for (name, e) in slots {
                 f_max_hz.insert(name.clone(), e.get("f_max_hz").and_then(|f| f.as_f64()));
+                let text = |k: &str| e.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+                slot_info.insert(name.clone(), SlotInfo {
+                    node: text("node"),
+                    dbfs: e.get("dbfs").and_then(|x| x.as_f64()),
+                    limit: text("limit"),
+                    backstop: None,
+                });
             }
         }
-        Ok(LimiterRecord { profile, instances, f_max_hz })
+        let mut backstop = BTreeMap::new();
+        if let Some(b) = v.get("backstop").and_then(|b| b.as_object()) {
+            for s in slot_info.values_mut() {
+                s.backstop = b.get(&format!("clamp_{}", s.node)).and_then(|x| x.as_f64());
+            }
+            for (k, x) in b {
+                if let Some(f) = x.as_f64() {
+                    backstop.insert(k.clone(), f);
+                }
+            }
+        }
+        let fir_sha256 = v
+            .get("fir_sha256")
+            .and_then(|f| f.as_object())
+            .map(|m| m.iter().filter_map(|(k, x)| x.as_str().map(|s| (k.clone(), s.to_string()))).collect())
+            .unwrap_or_default();
+        let mut caps = BTreeMap::new();
+        if let Some(c) = v.get("caps").and_then(|c| c.as_object()) {
+            for (node, e) in c {
+                let num = |k: &str| e.get(k).and_then(|x| x.as_f64()).filter(|x| *x > 0.0);
+                match (num("amp_clip_cap"), num("shipped_ceiling")) {
+                    (Some(a), Some(b)) => {
+                        caps.insert(node.clone(), Caps { amp_clip_cap: a, shipped_ceiling: b });
+                    }
+                    _ => return Err(format!("limiter record: caps.{} needs positive amp_clip_cap and shipped_ceiling", node)),
+                }
+            }
+        }
+        let cap_source = v.get("cap_source").and_then(|c| c.as_str()).map(|s| s.to_string());
+        let mut delays = BTreeMap::new();
+        if let Some(d) = v.get("delays").and_then(|d| d.as_object()) {
+            for (node, e) in d {
+                let m: BTreeMap<String, f64> = e
+                    .as_object()
+                    .map(|o| o.iter().filter_map(|(k, x)| x.as_f64().map(|f| (k.clone(), f))).collect())
+                    .unwrap_or_default();
+                delays.insert(node.clone(), m);
+            }
+        }
+        Ok(LimiterRecord { profile, instances, f_max_hz, slots: slot_info, backstop, fir_sha256, caps, cap_source, delays })
     }
 
     pub fn load(path: &str) -> Result<Self, String> {
@@ -133,6 +217,40 @@ pub fn check(record: &LimiterRecord, params: &[(String, f64)]) -> Result<(), Str
         }
     }
     Ok(())
+}
+
+/// The limiter status for get_state (UX r2 b8717e63 indicators): the record
+/// facts plus the last guard result. `last` = None: not checked yet.
+pub fn status_json(
+    record: &Option<Result<LimiterRecord, String>>,
+    last: &Option<Result<(), String>>,
+) -> serde_json::Value {
+    use serde_json::json;
+    let rec = match record {
+        None => return json!({"record": "none"}),
+        Some(Err(e)) => return json!({"record": "unreadable", "reason": e}),
+        Some(Ok(r)) => r,
+    };
+    let channels: BTreeMap<&str, &SlotInfo> =
+        rec.slots.values().map(|s| (s.node.as_str(), s)).collect();
+    let (checked, ok, reason) = match last {
+        None => (false, serde_json::Value::Null, serde_json::Value::Null),
+        Some(Ok(())) => (true, json!(true), serde_json::Value::Null),
+        Some(Err(e)) => (true, json!(false), json!(e)),
+    };
+    json!({
+        "record": "ok",
+        "profile": rec.profile,
+        "checked": checked,
+        "ok": ok,
+        "reason": reason,
+        // Owner rule #99: no fail-safe ceiling exists any more; a slot without
+        // its own speaker + amp data is silent (D-123 shows it).
+        "failsafe": false,
+        "silent": rec.slots.values().filter(|s| s.limit == "no-data" || s.limit == "no-speaker")
+            .map(|s| s.node.clone()).collect::<Vec<_>>(),
+        "channels": channels,
+    })
 }
 
 fn generation_name(s: &str) -> Option<String> {
@@ -319,6 +437,62 @@ mod tests {
     }
 
     #[test]
+    fn status_json_carries_record_facts_and_the_last_check() {
+        let shipped = include_str!("../tests/fixtures/limiter-record.json");
+        let rec = Some(LimiterRecord::parse(shipped));
+        let v = status_json(&rec, &None);
+        assert_eq!(v["record"], "ok");
+        assert_eq!(v["checked"], false);
+        assert_eq!(v["failsafe"], false);
+        assert_eq!(v["channels"]["left_hp"]["dbfs"], -33.85);
+        assert_eq!(v["channels"]["sub1_lp"]["dbfs"], -14.87);
+        assert_eq!(v["channels"]["sub2_lp"]["limit"], "no-speaker");
+        assert_eq!(v["silent"], serde_json::json!(["sub2_lp"]));
+        assert_eq!(v["channels"]["right_hp"]["backstop"], 0.0215061);
+        let v = status_json(&rec, &Some(Err("limiter missing: limiter_sub1 (x)".into())));
+        assert_eq!((v["checked"].clone(), v["ok"].clone()), (serde_json::json!(true), serde_json::json!(false)));
+        assert_eq!(v["reason"], "limiter missing: limiter_sub1 (x)");
+        assert_eq!(status_json(&rec, &Some(Ok(())))["ok"], true);
+        assert_eq!(status_json(&None, &None)["record"], "none");
+        assert_eq!(status_json(&Some(Err("bad".into())), &None)["record"], "unreadable");
+        assert_eq!(status_json(&rec, &None)["failsafe"], false);
+    }
+
+    /// tests/fixtures/limiter-record.json is a byte-identical copy of the
+    /// shipped configs/pipewire/limiter-record.json (the GM Nix source has
+    /// no configs/): limiter_ceilings.py --write writes both, and its
+    /// --check (test_shipped_conf_and_record_are_current) fails if they differ.
+    ///
+    /// F-607: the SHIPPED record pins enabled, extsc, scp (all 3 instances)
+    /// and slink (the stereo mains), so a bypassed limiter is refused.
+    #[test]
+    fn shipped_record_pins_enabled_extsc_scp_slink() {
+        let r = LimiterRecord::parse(include_str!("../tests/fixtures/limiter-record.json"))
+            .unwrap();
+        for inst in ["limiter_mains", "limiter_sub1", "limiter_sub2"] {
+            let c = &r.instances[inst];
+            assert_eq!((c["enabled"], c["extsc"], c["scp"]), (1.0, 0.0, 1.0), "{}", inst);
+        }
+        assert_eq!(r.instances["limiter_mains"]["slink"], 100.0);
+        // The running graph as recorded passes; each of the 4 changed is refused.
+        let live: Vec<(String, f64)> = r
+            .instances
+            .iter()
+            .flat_map(|(i, c)| c.iter().map(move |(k, v)| (format!("{}:{}", i, k), *v)))
+            .collect();
+        assert_eq!(check(&r, &live), Ok(()));
+        let e = check(&r, &with(live.clone(), "limiter_sub1:enabled", 0.0)).unwrap_err();
+        assert_eq!(e, "limiter mismatch: limiter_sub1 enabled 0 vs record 1");
+        for (key, bad) in [("limiter_mains:extsc", 1.0), ("limiter_sub2:scp", 0.5),
+                           ("limiter_mains:slink", 0.0)] {
+            let e = check(&r, &with(live.clone(), key, bad)).unwrap_err();
+            assert!(e.starts_with("limiter mismatch: "), "{}: {}", key, e);
+        }
+        let no_enabled: Vec<_> = live.into_iter().filter(|(k, _)| k != "limiter_mains:enabled").collect();
+        assert!(check(&r, &no_enabled).unwrap_err().contains("enabled not readable"));
+    }
+
+    #[test]
     fn pinned_setting_differs_is_refused() {
         let r = LimiterRecord::parse(RECORD).unwrap();
         let v = with(good(), "limiter_mains:boost", 1.0); // the LSP default
@@ -330,7 +504,11 @@ mod tests {
 
     fn store(fmax_sub1: serde_json::Value) -> (std::path::PathBuf, std::path::PathBuf, LimiterRecord) {
         use sha2::{Digest, Sha256};
-        let base = std::env::temp_dir().join(format!("gm-lim-{}-{}", std::process::id(),
+        // A counter, not only the clock: parallel tests got the same name
+        // (macOS clock resolution), so one test's symlink() hit the other's.
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let base = std::env::temp_dir().join(format!("gm-lim-{}-{}-{}", std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let g = base.join("g2");
         std::fs::create_dir_all(&g).unwrap();

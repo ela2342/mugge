@@ -30,9 +30,9 @@ tested (QE).
 **No amps, headphones or IEM, and no signal-gen measurement use,** until
 every Pi 5 row of the AMPS-ON PRECONDITION LIST (Pi 5) below holds. The
 PM keeps the list in the backlog, using the same item numbers; if the
-backlog adds an item, this table must be updated too. The list has 19
-rows: 1-14 and 19-23 (rows 15-18 are reserved for the US-174d PR, not
-merged yet). On the Pi 5, rows 1-3, 5-14 and 19-23 must ALL hold; row 4
+backlog adds an item, this table must be updated too. The list has 20
+rows: 1-14 and 19-24 (rows 15-18 are reserved for the US-174d PR, not
+merged yet). On the Pi 5, rows 1-3, 5-14 and 19-24 must ALL hold; row 4
 applies to the Pi 4 only. For a defect row, "holds" means the defect is
 closed and its fix verified on the Pi 5, unless the row itself names an
 alternative (rows 14 and 21).
@@ -43,7 +43,7 @@ alternative (rows 14 and 21).
 | 2 | F-341 AC3 | The pre-flight `nc` commands (Section 5, checks #3 and #6) are verified on the Pi 5 NixOS image. Until then, no signal-gen measurement session on the Pi 5 |
 | 3 | US-172 | The HiFiBerry block is back to three working layers: layer (a) (`force_eeprom_read=0`) is verified to take effect, or the AE re-rules. The two-layer state is accepted only while nothing is connected to the HAT output (see "Outputs" below) |
 | 4 | US-170 | Pi 4 only (N/A on the Pi 5): the F-358 runtime check on the Pi 4 before any Pi 4 audio use |
-| 5 | F2 | Metering bridge nodes come back after a PipeWire restart. Until then, the F2 rule below |
+| 5 | F2 | Metering bridge nodes come back after a PipeWire restart. Holds since F-587 (bridges BindsTo/PartOf pipewire), verified on the Pi 5 (#93 Pi check: 3 of 3 restarts, back within 6 s). The F2 rule's checks (meters live, gate closed, signal-gen idle) still run after every restart. A bridge losing its connection while PipeWire keeps running (F-592) is not covered by this row and stays under the F2 rule's manual step. |
 | 6 | F-037 | Web UI on 8080 has no authentication. It is open on the LAN by owner ruling, accepted only while nothing is connected to any Pi output |
 | 7 | F-361 | The link audit protects only ports named `playback_AUX0..7` |
 | 8 | F-373 | After a USB re-enumeration the USBStreamer sink recovers without a PipeWire restart. The fix is re-tested with a physical replug: afterwards the USBStreamer hardware mixer reads no higher than before, all 16 gain values are 0, read as in "Gains at boot" (node state logged, F-395) and the gate is closed (AE) |
@@ -52,12 +52,13 @@ alternative (rows 14 and 21).
 | 11 | F-372 | The S-001 path check is a string-prefix test, and the profile name is not sanitised |
 | 12 | RTTIME | A PipeWire RT overrun is SIGKILLed with no warning first (see "Unannounced PipeWire kill" below) |
 | 13 | US-159 G16 (F-373) | Any re-adoption of the USBStreamer sink after a re-enumeration (by GraphManager or WirePlumber) comes up gated: gains 0, gate closed, and audio returns only when the operator re-opens the gate (an instant step to the venue gain, F-315; there is no ramp). To be tested (AE; US-159 T65) |
-| 14 | Gate-authority defects (AD M4) | F-338, F-339, F-320, F-314, F-325 and F-349 are closed, or each has an interim operating rule in the merged safety.md (planned in PR #45, paused since 2026-10-26; until it merges, the rules in this row and in the Pi 5 rules below apply) that is followed. For F-314, F-349, F-338 and F-339 the interim rule must be AE-accepted. For F-338 and F-339 it must not rely on the web-UI Close Gate or on a CloseGate success reply: the emergency stop is the amp power switches (including the HP/IEM amps); a person at the switches the whole time the amps are on. After any gate close, mute or GraphManager restart, reading the gains does not prove "muted" yet. Switch the amps off, including the headphone/IEM amps, and headphones/IEMs not worn, and keep them off until PipeWire is restarted or the Pi is cold power-cycled, with all 16 gains verified at their boot values (safety.md, Gains at boot) and the gate closed. A gains reading counts only if the filter-chain node and its output node were idle or running immediately before and after the reading (states logged with it); a reading on a suspended node shows 0 whatever the real gain is and proves nothing (F-395, Gate-2 r6b). Once the live readback is proven on the Pi, this goes back to: "muted" is proven only by all 16 gains reading exactly 0.000000 via `pw-cli enum-params` on a node that is idle or running. That interim covers supervised sessions only; before any gig or unattended use, F-338 and F-339 are closed. For any own-speaker venue (e.g. CHN-50P), F-321 and F-322 are also closed |
+| 14 | Gate-authority defects (AD M4) | F-338, F-339, F-320, F-314, F-325 and F-349 are closed, or each has an interim operating rule in the merged safety.md (planned in PR #45, paused since 2026-10-26; until it merges, the rules in this row and in the Pi 5 rules below apply) that is followed. For F-314, F-349, F-338 and F-339 the interim rule must be AE-accepted. For F-338 and F-339 it must not rely on the web-UI MUTE or on a close_gate success reply: the emergency stop is the amp power switches (including the HP/IEM amps); a person at the switches the whole time the amps are on. After any MUTE or GraphManager restart, reading the gains does not prove "muted" yet. Switch the amps off, including the headphone/IEM amps, and headphones/IEMs not worn, and keep them off until PipeWire is restarted or the Pi is cold power-cycled, with all 16 gains verified at their boot values (safety.md, Gains at boot) and the gate closed. A gains reading counts only if the filter-chain node and its output node were idle or running immediately before and after the reading (states logged with it); a reading on a suspended node shows 0 whatever the real gain is and proves nothing (F-395, Gate-2 r6b). Once the live readback is proven on the Pi, this goes back to: "muted" is proven only by all 16 gains reading exactly 0.000000 via `pw-cli enum-params` on a node that is idle or running. That interim covers supervised sessions only; before any gig or unattended use, F-338 and F-339 are closed. For any own-speaker venue (e.g. CHN-50P), F-321 and F-322 are also closed |
 | 19 | F-465 | F-465 fixed and AC3 b-e passed on that generation; see F-465 rule |
-| 20 | F-410, F-320 D, F-344, F-345 | While the D-063 gate is closed, no action other than Open Gate raises any Mult: the web UI unmute never restores gains behind a closed gate (F-410, closes with the F-439 / F-320 F PR), and the GM watchdog unlatch writes no Mult (F-320 D, fixed: unlatch only clears the latch, and Open Gate is refused while the watchdog is latched). Neither Config tab gain Apply (F-344) nor the web-UI thermal limiter (F-345) writes a non-zero Mult while the gate is closed, and the limiter is reduce-only against the live value (both close with the F-439 PR, AE 455e0190 / 3232e202 §2(d)). F-410, F-344 and F-345 must still be fixed; no interim operating rule counts; AE acceptance required |
-| 21 | F-348 | No generated filter-chain conf can bring the gains up behind a closed gate. A generated conf writes the venue gains as its Mult defaults, and they take effect at the next PipeWire restart (F-348). Holds when F-348 is closed (including F-348b, US-159 G13 in full: GraphManager's gate close, standby close, watchdog mute and gain-integrity check cover every gain_* on the convolver, not only its fixed 8 names; merged and verified on the Pi 5), or when the F-348 rule below is followed. Row 14's interim alternative does not cover F-348 |
+| 20 | F-410, F-320 D, F-344, F-345 | While muted (the D-063 gate closed), no action other than Apply venue levels raises any Mult: the web UI unmute never restores gains behind a closed gate (F-410, closes with the F-439 / F-320 F PR), and the GM watchdog unlatch writes no Mult (F-320 D, fixed: unlatch only clears the latch, and Apply venue levels is refused while the watchdog is latched). Neither Config tab gain Apply (F-344) nor the web-UI thermal limiter (F-345) writes a non-zero Mult while the gate is closed, and the limiter is reduce-only against the live value (both close with the F-439 PR, AE 455e0190 / 3232e202 §2(d)). F-410, F-344 and F-345 must still be fixed; no interim operating rule counts; AE acceptance required |
+| 21 | F-348 | No PipeWire conf other than the shipped one is loaded. Since F-348 (#99) Activate profile, deploy and rollback only publish coefficient generations; GraphManager refuses Apply venue levels with two filter chains and zeroes every gain_* stage. Holds when #99's build is the default boot and a Pi read shows no user-dir filter-chain conf; until then, the F-348 rule below. |
 | 22 | F-540 | The speaker FIR filters that will run (`combined_*.wav`) have been reviewed by the AE for CONTENT before any amps-on session: on every speaker channel the D-031 driver-protection highpass is present at or above the protection frequency of that driver's profile (Section 2); the filter gain is <= -0.5 dB at every frequency, cut only (D-009, Section 4); and each filter matches the venue and speaker profile it was generated for and the channel it is loaded on (left, right, sub1, sub2), and every speaker identity used by the active profile is either shipped (byte-identical, by sha256, to the shipped file in the Nix store; a same-name user copy in /var/lib/mugge is not shipped) or AE-reviewed against its datasheet (AE file + sha). The pre-amps-on read lists every identity the active profile resolves, with its path and sha256. The US-173 B5b deploy checks (and row 17, reserved) prove only WHICH filters PipeWire runs; this row proves what they contain. AE acceptance required |
-| 23 | F-567 | The web UI shows the APPLIED gains, read back from the live gain_* Mult on the convolver (not the intended venue value). On the deployed build, after a venue load and Open Gate, every channel's gain display shows its live value within 1 s on every connected browser, without a reload: the dB value, "muted (venue)" for a channel whose live Mult is exactly 0 with the gate open, "OFF" while the gate is closed, or "unknown" if the read fails (never the last good value). A display of "-inf" for a non-zero live Mult, a stale value, or any displayed value LOWER than the live Mult (the dangerous direction: it under-reports the level) = FAIL. AE + UX acceptance required |
+| 23 | F-567 | The web UI shows the APPLIED gains, read back from the live gain_* Mult on the convolver (not the intended venue value). On the deployed build, after a venue load and Apply venue levels, every channel's gain display shows its live value within 1 s on every connected browser, without a reload: the dB value, "muted (venue)" for a channel whose live Mult is exactly 0 with the gate open, "OFF" while muted, or "unknown" if the read fails (never the last good value). A display of "-inf" for a non-zero live Mult, a stale value, or any displayed value LOWER than the live Mult (the dangerous direction: it under-reports the level) = FAIL. AE + UX acceptance required |
+| 24 | F-604 | The on-Pi limiter-guard refusal test passed on the #93 build: with the amps OFF, the filter set PipeWire is running is made to differ from the published one (`/var/lib/mugge/coeffs/current` re-pointed to another generation, with no PipeWire restart). Apply venue levels is then refused with the guard's reason ('Not applied: ...'), the state reads MUTED and all 16 gain values read 0. `current` is then pointed back. It runs once, at the owner's first session on that build, with the owner present and OK, before that session's first real Apply venue levels with the amps on. If it fails (the levels apply), press MUTE at once; no amps-on on that build. |
 
 Until the list is closed, these rules apply on the Pi 5:
 
@@ -77,6 +78,19 @@ Until the list is closed, these rules apply on the Pi 5:
   bridge by hand. A bridge that loses its PipeWire connection while
   PipeWire keeps running is NOT recovered automatically (F-592); the
   meters then show nothing, and that is not proof of silence.
+- **F-320 E (GraphManager restart with the gate open).** Builds before
+  #95: if GraphManager restarts while the gate is open (after a crash it
+  restarts itself within about 3 s, or after a manual restart of its
+  unit), PipeWire keeps the venue gains, so the speakers keep playing, but
+  every display shows the gate CLOSED. MUTE then shows MUTED and only
+  switches to the Config tab, and Close Gate is greyed out; Open Gate followed by Close Gate silences them (old screens, before F-609). Builds with #95: GraphManager
+  starts with the gate state UNKNOWN, sets all 8 gains to 0, reads them
+  back, and only then reports CLOSED. So a GraphManager crash during play
+  mutes the PA, and the owner applies the venue levels again. Apply venue levels is refused while the state is UNKNOWN. While the gate is closed, GraphManager also
+  checks every 30 s that all gains read 0; if one doesn't, it sets them
+  back to 0, logs a warning, and the close reason names the channel. (AE;
+  the 'Builds before #95' part comes out once a build with #95 is on the
+  Pi's default boot.)
 - **Unannounced PipeWire kill:** `RLIMIT_RTTIME` is 200 ms soft and hard
   (F-358), so a runaway RT loop gets PipeWire SIGKILLed with no SIGXCPU
   warning first. An unannounced PipeWire SIGKILL or restart is a
@@ -153,8 +167,7 @@ Until the list is closed, these rules apply on the Pi 5:
   behaviour (US-175) is: when GraphManager re-links after the restart, the
   D-063 gate comes back closed and all 8 gain nodes read 0 (GraphManager
   may keep the venue gains as pending values for the next gate
-  opening), audio never resumes by itself, and re-opening the gate is an
-  explicit operator action through the normal gate opening (an instant
+  opening), audio never resumes by itself, and applying the venue levels again is an explicit operator action ('Apply venue levels…' + confirm) (an instant
   step, F-315). **This is NOT yet verified. Do not rely on it.** After every WirePlumber restart, the amps stay off. Before
   switching them on again, restart PipeWire or cold power-cycle the Pi.
   Either one interrupts the USBStreamer: announce it; amps off, including
@@ -166,8 +179,7 @@ Until the list is closed, these rules apply on the Pi 5:
   running, Gate-2 r6b; Pi check pending). This interim rule applies
   until US-175 is verified AND the live gains readback is proven on the
   Pi (Gate-2 r6b sandbox result plus the AE's Pi check, F-395). The AE
-  then lifts it. Also do the `pw-link -l` check from the F-318 rule. An open gate or
-  a failed `pw-link -l` check after a WirePlumber restart is a defect
+  then lifts it. Also do the `pw-link -l` check from the F-318 rule. Levels applied (not MUTED) or a failed `pw-link -l` check after a WirePlumber restart is a defect
   against US-175: report it. An unplanned restart shows in
   `journalctl --user -u wireplumber`; treat it the same way.
 - **F-341 rule:** do not rely on pre-flight checks #3 and #6 as written on
@@ -196,11 +208,10 @@ Until the list is closed, these rules apply on the Pi 5:
   headphones/IEMs not worn; report. (Section 5 check 10 is added by PR #45,
   paused; until then this paragraph is the rule.)
 - **Gate:** the GraphManager gate boots closed. Do not open it while any
-  Pi 5 row (1-3, 5-14, 19-23) of the list above is open.
+  Pi 5 row (1-3, 5-14, 19-24) of the list above is open.
 - **F-465 rule (no venue armed):** the GraphManager service has no venues
-  directory, so it cannot arm a venue. Without a venue the gate cannot
-  open and the gains stay 0: the gap blocks audio, it does not make
-  audio unsafe. Do not open the gate, start a DJ session or turn amps on,
+  directory, so it cannot arm a venue. Without a venue, Apply venue levels is refused and the gains stay 0: the gap blocks audio, it does not make
+  audio unsafe. Do not apply venue levels, start a DJ session or turn amps on,
   on any generation, until the F-465 fix has deployed and AC3 (b-e) has
   passed on the Pi 5 on that generation. AC3 is the US-173 coefficient
   check: (b) the coefficient WAVs match their committed sha256, (c)
@@ -217,22 +228,20 @@ Until the list is closed, these rules apply on the Pi 5:
   latches: unlatch, then `close_gate`, then confirm all 16 gain values
   (8 Mult + 8 Add) read 0 (read as in "Gains at boot") before anything
   else.
-- **F-348 rule (generated convolver conf):** until F-348 is fixed, a
-  generated
+- **F-348 rule (generated convolver conf):** until #99's build is the
+  Pi's default boot AND a one-time Pi read shows no
+  `~/.config/pipewire/pipewire.conf.d/*filter-chain*` file (an old
+  activation can have left one; AE), a generated
   `~/.config/pipewire/pipewire.conf.d/30-filter-chain-convolver.conf`
   comes up at the next PipeWire restart with the venue gains as its
   defaults, while the gate reads closed. "Gains at boot" catches this only
-  at boot, not after a mid-session restart. So: (1) Which actions write
-  that file (F-581, f5446e1f): activating a speaker profile in the web UI,
-  and calling room_correction's `deploy_pw_config` by hand. Both write it
-  with the venue gains as defaults, so the risk above applies after the
-  next PipeWire restart. Filter deploy and filter rollback no longer write
-  any PipeWire conf: they publish or re-point the coefficient set under
+  at boot, not after a mid-session restart. So: (1) Since #99, no web-UI
+  action writes a PipeWire conf: Activate profile, filter deploy and
+  rollback publish or re-point a coefficient generation under
   /var/lib/mugge/coeffs, which takes effect at the next PipeWire restart
-  with the gate closed. The new filters run only after that restart, and
-  they need the AE's amps-on row-22 content review before an amps-on
-  session. The measurement DEPLOY step is disabled (F-348) and writes
-  nothing. (2) Before any PipeWire restart, confirm that the file either
+  with the gate closed (deploy_pw_config is removed). Builds before #99:
+  activating a speaker profile in the web UI writes that file. (2) Before
+  any PipeWire restart, confirm that the file either
   does not exist, or that it is the shipped conf, its only gain_* nodes
   are GraphManager's 8 (gain_left_hp, gain_right_hp, gain_sub1_lp,
   gain_sub2_lp, gain_hp_l, gain_hp_r, gain_iem_l, gain_iem_r), and all 8
@@ -240,14 +249,12 @@ Until the list is closed, these rules apply on the Pi 5:
   off, and have it removed in a CM CHANGE session. (3) After the restart,
   pass the "Gains at boot" read, and confirm in pw-dump that there is
   exactly one pi4audio-convolver node, before the amps go on and before
-  headphones or IEM go back in. Until F-348b is merged and verified on the
-  Pi 5, 3-way, 4-way and MEH speaker profiles (any profile that produces
-  another gain_* name) stay virtual-only. The web UI MUTE and Close Gate
-  zero and verify every gain_* (F-439), but GraphManager's own protections
-  do not. On a generated 3-way, 4-way or MEH conf none of the speaker
-  gains carries one of GraphManager's 8 names, so GraphManager's gate
-  close, standby close and watchdog mute zero no speaker gain at all
-  there.
+  headphones or IEM go back in. Since #99, GraphManager's start-up
+  zeroing, the 30-s check while muted, MUTE and the watchdog mute
+  zero and read back EVERY gain_* stage on the convolver, not only its 8
+  names, and Apply venue levels is refused if two filter chains are loaded. 3-way,
+  4-way and MEH profiles are refused at publish, because they don't fit
+  the shipped 2-way chain.
 - **Outputs:** the WirePlumber allowlist disables every ALSA card except the
   USBStreamer (and the UMIK-1 capture). The HiFiBerry DAC+ HAT is blocked on
   2 layers (allowlist and module blacklist). The third layer
@@ -343,6 +350,13 @@ protection in the audio pipeline, regardless of enclosure type:
   over-excursion.
 - **Satellites:** HPF at or above the crossover frequency to prevent
   bass-induced damage to small drivers.
+
+Exception: the shipped Dayton UMII18-22 identity
+(`dayton-ultimax-umii18-22-sealed-120l`) has no mandatory highpass, by owner
+directive (sealed 120 L box, 28 mm Xmax). It carries an explicit
+`d031_exception` field, and the validator accepts a missing highpass only
+with that field (US-155 AC3 / O-13). The exception does not cover a ported
+or a different box.
 
 **Post-D-040 implementation:** The PipeWire filter-chain convolver loads
 combined FIR coefficient WAV files that embed both the crossover slope and
@@ -650,31 +664,46 @@ understands the impact.
 ### Panic MUTE Integration (F-040, F-439)
 
 The MUTE button (always visible in the status bar) runs one mute sweep
-(`gain_guard.mute_all`): it closes the D-063 audio gate, finds every `gain_*`
-node on the convolver (`pw-dump` and `pw-cli enum-params` together, so N-way
-profiles are covered, not only GraphManager's fixed 8 names), writes 0 to each
-one, and reads them all back. Only if every `gain_*` reads back exactly 0 with
-the gate closed does the mute count as done. The Audio Gate section's Close
-Gate (`POST /api/v1/venue/gate/close`) and the mute before a profile
-activation (D-043) run the same sweep. MUTE takes no snapshot and needs no
-confirmation. There is no UNMUTE: `POST /api/v1/audio/unmute` returns 410 and
-writes nothing.
+(`gain_guard.mute_all`): it closes the D-063 gate, finds every `gain_*` node
+on the convolver (`pw-dump` and `pw-cli enum-params` together), writes 0 to
+each one, and reads them all back. Only if every `gain_*` reads back exactly 0
+does the mute count as done, and the button reads 'MUTED · Apply venue
+levels…'. MUTE takes no snapshot and needs no confirmation. The mute before a
+profile activation (D-043) runs the same sweep. There is no UNMUTE: `POST
+/api/v1/audio/unmute` returns 410 and writes nothing. A press on 'MUTED ·
+Apply venue levels…' runs no sweep; it opens the 'Apply venue levels?'
+confirm. While the state is UNKNOWN or a mute failed, the button reads MUTE
+and a press runs the sweep again.
 
-- **While the sweep runs** the gate state is unknown and the banner reads
-  MUTING ("outputs may still be live"). The button never reads MUTED during a
-  sweep. A second MUTE joins the running sweep (one zero-writer at a time),
-  and a browser that gives up does not stop it.
-- **If the mute cannot be confirmed** (gate close failed, or any `gain_*`
-  not read back as 0) the request returns 502 (`close_gate_failed` or
+- While the sweep runs: the state is unknown and the banner reads MUTING
+  ('outputs may still be live'). The button never reads MUTED during a sweep.
+  A second MUTE joins the running sweep (one zero-writer at a time), and a
+  browser that gives up does not stop it.
+- Lost connection (F-608): if the web UI gets no update from the Pi for 3 s,
+  every output display switches to UNKNOWN and the 'Connection lost' overlay
+  appears; the page reconnects on its own. MUTE stays clickable above the
+  overlay: a press sends the real mute, and if it can't reach the Pi it shows
+  MUTE FAILED.
+- The Config tab's Output line is read-only. It follows the same state as the
+  banner and MUTE: MUTED (with the reason), levels applied, UNKNOWN (red) or
+  MUTING. It has no buttons.
+- If the mute cannot be confirmed (the close failed, or any `gain_*` not read
+  back as 0): the request returns 502 (`close_gate_failed` or
   `mute_unverified`), the red MUTE FAILED banner appears, and the button stays
   on MUTE. A failed mute never shows MUTED.
-- **Open Gate is refused** with 409 while a sweep runs (`mute_in_progress`)
-  and after a failed mute (`mute_unverified`), until a MUTE or Close Gate
-  succeeds with a full read-back. Opening the gate does not clear MUTE FAILED.
-- **The only way to raise gain again** is Open Gate in the Audio Gate section
-  of the Config tab (confirmation required; the step to the venue gain is
-  instant, F-315). After a mute, Open Gate restores only GraphManager's 8
-  gains; any other `gain_*` stays at 0 until the profile is re-activated.
+- Apply venue levels is refused ('Not applied: ...') while a sweep runs
+  (`mute_in_progress`), after a failed mute (`mute_unverified`) until a MUTE
+  succeeds with a full read-back, while the state is UNKNOWN, while the
+  watchdog safety mute is active, by the limiter guard, and without a venue.
+  Applying levels does not clear MUTE FAILED.
+- The only way to raise gain again is 'Apply venue levels…' with its confirm
+  (it names the venue and its levels; the step to the venue gain is instant,
+  F-315; it is a gain increase and the confirm is the owner's OK, S-012). It
+  restores GraphManager's 8 channels only; any other `gain_*` stays at 0
+  (N-way profiles are refused at publish).
+- If GraphManager finds a gain above 0 while muted, it sets it back to 0 and
+  shows 'A gain was found above 0 while muted and was set back to 0
+  (<channels>).'
 
 The MUTE operation does NOT drop the PipeWire stream — this is critical for
 USBStreamer transient safety (Section 1). The audio path remains connected;
@@ -699,14 +728,13 @@ explicitly rejected it as a safety risk.
 
 **Why it is dangerous:**
 
-All 8 gain nodes boot at Mult 0 (D-063 universal gate). Opening the gate is an
-instant step to the venue gain (F-315); there is no ramp. The venue gain is the
+All 8 gain nodes boot at Mult 0 (D-063 universal gate). Applying the venue levels is an instant step to the venue gain (F-315); there is no ramp. The venue gain is the
 active venue profile's `gain_db` (D-009 hard cap 0 dB).
 Own-speaker profiles attenuate the speaker channels heavily (for example
 `configs/venues/markaudio-ultimax-200hz.yml`: -60 dB mains, -64 dB sub 1, -120
 dB sub 2). In `production.yml` and `markaudio-ultimax-200hz.yml` the headphone
 and IEM channels are at 0 dB, so their level is set only by the headphone/IEM
-amplifiers: turn those down before opening the gate. `foh-passthrough.yml` is
+amplifiers: turn those down before applying the venue levels. `foh-passthrough.yml` is
 0 dB on all 8 channels with Dirac coefficients, so there is no crossover and
 no subsonic protection (D-031). It is only for feeding a venue FoH system that
 does its own gain staging, never our own 4x450W amps. The old fixed defaults
@@ -714,7 +742,7 @@ does its own gain staging, never our own 4x450W amps. The old fixed defaults
 only in mock data, code comments and tool defaults (since F-320 D,
 GraphManager no longer writes them on unlatch). Setting a
 speaker-channel gain node to unity while our speakers are connected, whether
-by `pw-cli` or by opening the gate on the wrong profile, sends full-scale
+by `pw-cli` or by applying the venue levels on the wrong profile, sends full-scale
 audio through the 4x450W amplifier chain. Even momentarily, this can damage
 drivers and ears.
 

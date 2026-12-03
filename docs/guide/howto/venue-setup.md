@@ -75,14 +75,31 @@ appropriate crossover and protection filters.
     summary: topology, crossover frequency, number of channels, and the
     speaker identities it references.
 
-13. Press **Activate**. Activating a profile first mutes all outputs (closes
-    the audio gate and sets every channel gain to zero), then applies the
-    profile. Outputs stay muted afterwards: the red 'AUDIO GATE CLOSED' banner
-    is shown until you press OPEN GATE in the Audio Gate section. Outputs then
-    step straight to venue gain, with no fade-in (F-315). If the mute cannot be
-    confirmed, activation is aborted and the profile is not applied: the
-    previous profile stays active, and some outputs may be silent while others
-    are still live (see step 33 for what to do).
+13. Press **Activate**. Activating a profile first mutes all outputs (sets
+    every channel gain to zero and confirms it), then stores the
+    profile as a new filter generation (F-348). The profile's status line
+    reads (amber): "Stored <profile name> as <generation>. It takes effect
+    after the audio engine restart (see Filters below). Outputs are muted."
+    The profile does not run yet. If the mute cannot be confirmed, nothing is
+    stored: the previous profile stays active, and some outputs may be silent
+    while others are still live (see step 33 for what to do).
+
+    The page scrolls to Config > Filters, where the restart box reads: "Amps
+    off? New filters take effect when the audio engine restarts. The restart
+    resets the USBStreamer, which can thump through the amps. Outputs stay
+    muted afterwards; press MUTED · Apply venue levels… when you are ready."
+    Turn the amps off, tick "The amps are off" (the button stays disabled
+    until you do), and press **RESTART AUDIO ENGINE**. The status reads
+    "Muting all outputs and restarting the audio engine..." and then, on
+    success (green): "Audio engine restarted with the new filters. Outputs are
+    muted; apply the venue levels when ready." The profile now runs, with the
+    'MUTED — no audio output' banner shown until you press **MUTED · Apply
+    venue levels…** at the top and confirm (step 33). Outputs then step
+    straight to venue gain, with no fade-in (F-315). Applying the venue levels
+    afterwards uses the new profile's limits. If the restart does
+    not happen, the status starts with "Not restarted:", "Restart
+    unavailable:", "Reload failed:" or "Reload request failed:", followed by
+    the reason.
 
 14. After activation, confirm in the Config tab that the active profile name
     matches what you selected and the channel assignments look correct.
@@ -106,8 +123,8 @@ room, computes correction filters, and deploys them -- all from the web UI.
 > or reloaded. The generated filters stay in a new run dir for that session,
 > `~/.local/state/pi4audio/measurement/run-*/` (`$XDG_STATE_HOME/pi4audio/measurement/run-*/`
 > if `XDG_STATE_HOME` is set). An `output_dir` sent by the client is ignored.
-> Deploy comes back with US-174d's deploy gate, after the F-348 fix. Steps
-> 22-24 below describe that later behaviour.
+> Deploy comes back only with US-174d's deploy gate; the F-348 fix (#99)
+> does not re-enable it. Steps 22-24 below describe that later behaviour.
 
 ### 4a. Position the Microphone
 
@@ -214,17 +231,17 @@ room, computes correction filters, and deploys them -- all from the web UI.
 
 ### 4f. Deploy
 
-Currently skipped (F-348; see the interim note at the start of Phase 4).
-The wizard shows "Measure only: install disabled until F-348 fix and
-US-174d" and installs nothing.
+Currently skipped until US-174d (see the interim note at the start of Phase 4).
+The wizard shows "Measure only for now: installing filters from a measurement
+comes with a later update (US-174d)." and installs nothing.
 
 22. When filter generation completes, the wizard enters the deploy phase.
-    It closes the audio gate, validates the run, and publishes the WAV
+    It mutes the outputs, validates the run, and publishes the WAV
     files as a new generation under `/var/lib/mugge/coeffs/` (F-581). It
     does not write any PipeWire configuration. The new filters take effect
     only after **Apply**: the web UI asks "Amps off?", and on your
-    confirmation it closes the gate and restarts PipeWire; the gate stays
-    closed. Until then the web UI shows "Filters changed, restart needed".
+    confirmation it mutes all outputs and restarts PipeWire; the outputs
+    stay muted. Until then the web UI shows "Filters changed, restart needed".
 
     The deploy does NOT restart PipeWire. It updates the convolver
     coefficients in place. There is no USBStreamer transient risk during
@@ -232,7 +249,7 @@ US-174d" and installs nothing.
 
 ### 4g. Verification
 
-Currently skipped (F-348): there is no verification sweep. The wizard
+Currently skipped until US-174d: there is no verification sweep. The wizard
 reports only the static filter-generation checks from 4e.
 
 23. The wizard runs an automatic verification sweep. It plays a new sweep
@@ -255,7 +272,7 @@ reports only the static filter-generation checks from 4e.
 
 24. When all channels pass verification, the wizard shows **COMPLETE**. The
     room correction filters are active and deployed. While deploy is
-    skipped (F-348), **COMPLETE** means only that filters were generated:
+    skipped (until US-174d), **COMPLETE** means only that filters were generated:
     no correction is active.
 
 25. Remove the UMIK-1 from the measurement position. Stow it safely.
@@ -303,23 +320,69 @@ reports only the static filter-generation checks from 4e.
     throughout the performance -- level meters with peak hold, spectrum
     analysis, system health (CPU, temperature, xrun count).
 
-33. The **MUTE** button in the status bar is always available for emergencies.
-    One click closes the audio gate and sets every output to zero, without
-    dropping the PipeWire stream (no USBStreamer transient). When every output
-    is confirmed at zero, the button reads **MUTED**. There is no UNMUTE. To
-    play again, click MUTED (or go to the Config tab), then use **OPEN GATE**
-    in the Audio Gate section and confirm. This is not a one-click unmute: plan
-    a few seconds for the confirmation. When the gate opens, the outputs step
-    straight back to the venue gain, with no fade-in (F-315).
+    **Limiter chips.** Four small chips in the status bar, next to the clip
+    counter, on every tab: L (Left), R (Right), S1 (Sub 1), S2 (Sub 2). Each
+    chip shows its speaker's most serious current state. Hover (or tap) a
+    chip for its text. Headphones and IEM have no limiter, so they have no
+    chip. The states, most serious first:
+
+    | Chip | Colour | Meaning | Text |
+    |------|--------|---------|------|
+    | L PEAK 2 | red | a peak got past the limiter; the backstop clip caught it (count shown). The speaker got at most about 0.5 dB over its rating. It stays until you click the chip | "A peak got past the Left limiter. The backstop caught it (2 times). Click to clear." |
+    | L ✕ | red | the limiter is missing: that speaker has no protection, so the venue levels are not applied | "Not applied: the Left limiter is missing, so Left is not protected." (mains: "Not applied: the mains limiter (Left and Right) is missing, so Left and Right are not protected.") |
+    | L ≠ | red | the limiter setting doesn't match the speaker profile or the loaded filters; the venue levels are not applied until the setup is regenerated | "Not applied: the Left limiter setting doesn't match the speaker profile." (or "... the loaded filters.") |
+    | L off | amber | no power data for that speaker and no limiter value set: the output stays silent (D-124) | "No power data for <speaker>: silent until you set its limiter or enter its power data." |
+    | L ✎ | amber | the limiter value was set by you, not from speaker data; never shown as ready or safe | "Limiter set by you: <value> dBFS. Your value, not checked against this speaker." |
+    | L | grey | normal | "Limiter ready." |
+    | L ? | grey | the limiter state can't be read (never shown as ready) | "Limiter state can't be read." |
+
+    - Red only means that protection has failed or is missing. Amber means
+      the limit does not come from speaker data: silent until set (L off), or
+      set by you (L ✎). Nothing blinks.
+    - A slot with no speaker in the profile (sub 2 today) stays silent;
+      GraphManager warns "No speaker on <node>: this output stays silent."
+    - Only a PEAK chip is clickable, and a click only acknowledges it.
+    - When applying the venue levels is refused for another reason (a mute
+      running, not confirmed, or the watchdog), the chips don't change; the
+      reason shows in the "Apply venue levels?" dialog, in place of the Apply
+      button.
+    - Not shown (owner, D-121, "Hide until PW upgrade"): there is no
+      "limiter acting" state (amber "L -3") and there are no gain-reduction
+      bars on the Dashboard. PipeWire 1.6.2 doesn't report how much the
+      limiters are turning down. This is revisited after the PipeWire
+      upgrade. A grey "L" therefore means "ready", not "not limiting right
+      now".
+
+33. The **MUTE** button in the status bar (top right, on every tab) is the
+    one output control (F-609); it is always available for emergencies. One
+    click mutes at once: it sets every output to zero, without dropping the
+    PipeWire stream (no USBStreamer transient). When every output is confirmed
+    at zero, the button reads **MUTED · Apply venue levels…** and the banner
+    reads 'MUTED — no audio output'. There is no UNMUTE. To play again, press
+    **MUTED · Apply venue levels…**: the "Apply venue levels?" dialog names the
+    venue and lists its levels ("Outputs step straight to the venue gains, no
+    fade-in:"; "This raises the levels. Hand-made gain changes are not
+    restored."), and **Apply levels** applies them. This is a press plus a
+    confirm, not a one-click unmute: plan a few seconds. The outputs step
+    straight to the venue gain, with no fade-in (F-315). If applying is
+    refused, the dialog shows the reason in place of the Apply button, for
+    example "No venue loaded: load a venue first." The Config tab has no
+    output buttons; its read-only Output line shows the state, for example
+    "MUTED (<reason>) · venue <name> · use the button at the top to apply the
+    venue levels", or "UNKNOWN · outputs may be live · press MUTE at the top".
+    If GraphManager finds a gain above 0 while muted, it sets it back to 0 and
+    a notice reads "A gain was found above 0 while muted and was set back to
+    0 (<channels>). Click to dismiss."
 
     If the mute fails, the button stays on MUTE and a red 'MUTE FAILED'
     banner appears. Press MUTE again. If it fails again, turn the amps and
     IEM/headphone feeds off. Do not rely on the screen until a mute
-    succeeds. While a mute is still running, the banner reads MUTING and Open
-    Gate is refused. If you still hear the PA, monitors or in-ears, turn the
-    amps and IEM/headphone feeds down or off at once; do not wait for the
-    screen. After a failed mute, Open Gate stays refused until a mute
-    succeeds.
+    succeeds. While a mute is still running, the button reads MUTING… and
+    applying the venue levels is refused ("Not applied: a mute is still
+    running. Wait until it finishes, then try again."). If you still hear the
+    PA, monitors or in-ears, turn the amps and IEM/headphone feeds down or off
+    at once; do not wait for the screen. After a failed mute, applying the
+    venue levels stays refused until a mute succeeds.
 
 ---
 
@@ -334,7 +397,7 @@ reports only the static filter-generation checks from 4e.
 | Gain calibration | 1 min | A few seconds per channel |
 | Sweep measurements (3 positions) | 5-10 min | Includes repositioning the mic |
 | Filter generation | 30 sec | Pipeline runs on Pi |
-| Deploy + verification | 1 min | Automated (currently skipped, F-348) |
+| Deploy + verification | 1 min | Automated (currently skipped until US-174d) |
 | Sound check | 5-10 min | Walk the room, listen |
 | **Total** | **~30-60 min** | From power-on to ready |
 

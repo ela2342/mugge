@@ -20,7 +20,7 @@ from starlette.testclient import TestClient
 from app.main import app
 
 from app.speaker_routes import (
-    _speakers_dir, _PW_CONF_FILENAME,
+    _speakers_dir,
 )
 
 
@@ -100,11 +100,16 @@ def e2e_env(tmp_path, monkeypatch):
 
     import app.speaker_routes as mod
     monkeypatch.setattr(mod, "_speakers_dir", lambda: speakers)
-    monkeypatch.setattr(mod, "_PW_CONF_DIR", pw_conf)
-    monkeypatch.setattr(mod, "_ACTIVE_PROFILE_DIR", state)
+    # F-348: activation publishes a generation (faked here; the real one is
+    # in test_activate_integration.py) and writes no PipeWire config.
+    monkeypatch.setenv("PI4AUDIO_PW_CONF_DIR", str(pw_conf))
+    published = []
+    monkeypatch.setattr(mod, "_publish_profile", lambda name: published.append(name) or {
+        "deployed": True, "generation": "g2", "reload_warning": "Amps off?"})
     monkeypatch.setenv("PI_AUDIO_MOCK", "1")
 
     return {
+        "published": published,
         "speakers": speakers,
         "identities": identities,
         "profiles": profiles,
@@ -258,17 +263,12 @@ class TestFullLifecycle:
         act = resp.json()
         assert act["activated"] is True
         assert act["profile"] == "e2e-2way"
-        assert "target_gains" in act
-
-        # Verify PW config file written
-        conf_file = e2e_env["pw_conf"] / _PW_CONF_FILENAME
-        assert conf_file.exists()
-
-        # Verify active marker written
-        marker = e2e_env["state"] / "active-profile.yml"
-        assert marker.exists()
-        marker_data = yaml.safe_load(marker.read_text())
-        assert marker_data["profile"] == "e2e-2way"
+        assert act["generation"] == "g2"
+        assert "target_gains" not in act
+        # F-348: published as a generation; no PipeWire config, no marker.
+        assert e2e_env["published"] == ["e2e-2way"]
+        assert not any(e2e_env["pw_conf"].iterdir())
+        assert not any(e2e_env["state"].iterdir())
 
 
 class TestValidationBlocksActivation:
@@ -482,17 +482,17 @@ class TestActivateArtifacts:
         with _pw_gen_mock():
             resp = client.post("/api/v1/speakers/profiles/profile-a/activate")
         assert resp.status_code == 200
-        marker = e2e_env["state"] / "active-profile.yml"
-        assert yaml.safe_load(marker.read_text())["profile"] == "profile-a"
+        # F-348: the marker is the published generation's meta.json profile.
+        assert e2e_env["published"] == ["profile-a"]
 
-        # Activate profile B — marker should update
+        # Activate profile B: a second publish
         with _pw_gen_mock():
             resp = client.post("/api/v1/speakers/profiles/profile-b/activate")
         assert resp.status_code == 200
-        assert yaml.safe_load(marker.read_text())["profile"] == "profile-b"
+        assert e2e_env["published"] == ["profile-a", "profile-b"]
 
-    def test_activate_returns_target_gains(self, client, e2e_env):
-        """Activation response includes target gain values per channel."""
+    def test_activate_returns_no_target_gains(self, client, e2e_env):
+        """F-348: no target gains (the venue gains come only via Open Gate)."""
         client.post("/api/v1/speakers/identities",
                      json={**_IDENTITY_SAT, "slug": "e2e-satellite"})
         client.post("/api/v1/speakers/identities",
@@ -504,7 +504,5 @@ class TestActivateArtifacts:
             resp = client.post("/api/v1/speakers/profiles/e2e-2way/activate")
         data = resp.json()
         assert data["activated"] is True
-        gains = data["target_gains"]
-        assert isinstance(gains, dict)
-        # Should have one gain entry per speaker channel
-        assert len(gains) >= 4
+        assert "target_gains" not in data
+        assert data["restart_required"] is True

@@ -24,9 +24,11 @@ pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 WS_DATA_TIMEOUT_MS = 15_000
 
-PANIC_TITLE_MUTE = "Mute all outputs now (closes the audio gate)"
-PANIC_TITLE_MUTED = ("All outputs muted: the audio gate is closed. To play "
-                     "again, use OPEN GATE in the Audio Gate section.")
+# F-609 (UX r1 0fa7ae34): the one output control.
+LABEL_MUTED = "MUTED · Apply venue levels…"
+PANIC_TITLE_MUTE = "Mute all outputs now"
+PANIC_TITLE_MUTED = ("All outputs are muted. Press to apply the venue levels "
+                     "(asks first).")
 
 
 # ---------------------------------------------------------------------------
@@ -46,10 +48,10 @@ def _probe_server(url: str) -> bool:
 
 
 @pytest.fixture(scope="module")
-def local_demo_url():
+def local_demo_url(require_stack):
     url = os.environ.get("LOCAL_DEMO_URL", "http://localhost:8080")
     if not _probe_server(url):
-        pytest.skip(
+        require_stack(
             f"Local-demo server not reachable at {url}. "
             f"Start it with: nix run .#local-demo")
     return url
@@ -167,18 +169,39 @@ class TestPanicButton:
         expect(btn).to_be_visible()
 
     def test_panic_button_has_text(self, demo_page):
-        """Panic button shows 'MUTED': GM starts with the gate closed (F-439)."""
+        """The button reads MUTED · Apply venue levels…: GM starts with the
+        gate closed (F-439, F-609)."""
         _wait_for_ws_data(demo_page)
         btn = demo_page.locator('[data-testid="panic-button"]')
-        expect(btn).to_have_text("MUTED")
+        expect(btn).to_have_text(LABEL_MUTED)
         expect(btn).to_have_attribute("title", PANIC_TITLE_MUTED)
 
     def test_panic_button_gate_open_reads_mute(self, virtual_gate_open, demo_page):
-        """Gate open (virtual stack): the button reads 'MUTE' with its tooltip."""
+        """Gate open (virtual stack): the button reads 'MUTE' with its tooltip.
+
+        F-609: the "Mute all outputs now" title needs a CONFIRMED open from
+        the server; while the web UI's GM reading is older than 2 s
+        (GATE_STATE_MAX_AGE_S) it truthfully reads "not confirmed" (still
+        MUTE, still mutes). Under CI load that can last a few seconds after
+        the open, so wait for the confirmed reading (CI 46397002930).
+        """
         _wait_for_ws_data(demo_page)
         btn = demo_page.locator('[data-testid="panic-button"]')
         expect(btn).to_have_text("MUTE")
-        expect(btn).to_have_attribute("title", PANIC_TITLE_MUTE)
+        try:
+            expect(btn).to_have_attribute("title", PANIC_TITLE_MUTE,
+                                          timeout=WS_DATA_TIMEOUT_MS)
+        except AssertionError:
+            # F-609 diagnostics: what the page's output control last saw on
+            # /ws/system, and what the server says now.
+            seen = demo_page.evaluate("() => PiAudio.OutputControl.debugState()")
+            base = demo_page.url.split("/#")[0].rstrip("/")
+            status = demo_page.evaluate(
+                "(u) => fetch(u + '/api/v1/audio/mute-status').then(r => r.json())", base)
+            current = demo_page.evaluate(
+                "(u) => fetch(u + '/api/v1/venue/current').then(r => r.json())", base)
+            pytest.fail(f"title not confirmed open; output control saw {seen}; "
+                        f"mute-status {status}; venue/current {current}", pytrace=False)
 
 
 # ===========================================================================
