@@ -469,6 +469,11 @@ class MeasurementSession:
         self._speaker_caps: Dict[str, Any] = {}
         # Which FIR ran per speaker during the measurement (AE C4).
         self._fir_record: Dict[str, Any] = {}
+        # F-636 (c) (AE r2 ac9284e3, Arch N1/N5, AE 2026-12-03): t = 0 of
+        # each stored IR sits at sample M; one M per channel role ("main" /
+        # "sub"), fixed at the role's first IR and kept for the session.
+        self._ir_origin_role: Dict[str, int] = {}
+        self._ir_origin: Dict[str, int] = {}
 
         self._broadcast_queue: asyncio.Queue = asyncio.Queue(maxsize=256)
         self._watchdog = MeasurementWatchdog(
@@ -1117,6 +1122,11 @@ class MeasurementSession:
                     with open(os.path.join(ir_dir, f"ir_{key}.diag.json"), "w") as _f:
                         json.dump({
                             "ir_peak_ms": _pk / _sr * 1000,
+                            # AE r2 W6 / Arch N5: t = 0 is sample
+                            # origin_samples (0 without the FIR division);
+                            # window_ms = the extract window, ir_ms = this IR.
+                            "origin_samples": self._ir_origin.get(key, 0),
+                            "ir_ms": len(_ir) / _sr * 1000,
                             "window_ms": len(_ir) / _sr * 1000,
                             "onset_ms": (_on / _sr * 1000) if _on >= 0 else None,
                             "recording_samples": len(_rec),
@@ -1893,15 +1903,29 @@ class MeasurementSession:
         slot = self._running_slot(ch.index)
         sr = self._config.sample_rate
         band = oc.valid_band(ref, sr=sr)
+        role = "sub" if (slot["slot"] or "").endswith("_lp.wav") else "main"
+        if role not in self._ir_origin_role:
+            self._ir_origin_role[role] = oc.origin_samples(band, sr=sr)
+            log.info("F-636 IR origin for %s IRs: %d samples (%.0f ms)", role,
+                     self._ir_origin_role[role], self._ir_origin_role[role] / sr * 1e3)
+        origin = self._ir_origin_role[role]
+        if band != (0.0, 0.0) and oc.origin_samples(band, sr=sr) > origin:
+            log.warning("F-636 %s pos %d: its pre-ringing needs %d samples, the %s "
+                        "origin is fixed at %d for this session", ch.name, pos,
+                        oc.origin_samples(band, sr=sr), role, origin)
         if slot["fir"] is not None and band != (0.0, 0.0):
-            ir = oc.divide_out_fir(ir, slot["fir"], band, sr=sr)
+            ir = oc.divide_out_fir(ir, slot["fir"], band, sr=sr, origin=origin)
             divided = True
         else:
+            # Arch N1: the same length and origin as a divided IR.
+            ir = oc.place_origin(ir, origin)
             divided = False
+        self._ir_origin[f"ch{ch.index}_pos{pos}"] = origin
         self._fir_record[ch.name] = {
             "generation": slot["generation"], "slot": slot["slot"],
             "fir_sha256": slot["fir_sha256"], "divided_out": divided,
             "valid_band_hz": [float(band[0]), float(band[1])],
+            "origin_samples": origin,
         }
         if pos == 0:
             judge = oc.judge_speaker(

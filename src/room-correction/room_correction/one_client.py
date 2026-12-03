@@ -13,6 +13,8 @@ the AE's pick). Pure analysis, no I/O:
 - The CORRECTION IR comes from the SENT sweep (Arch C3) and contains the
   FIR that was running; divide_out_fir() removes it, regularised, inside
   the valid band (AE C4 (a)), so a new correction does not double-correct.
+  Its result keeps the IR length with t = 0 at an origin M per channel role
+  (AE r2 ac9284e3, Arch N1-N5 b7ca629e): the pre-ringing sits before t = 0.
 - Per-speaker VALIDITY (AE C2, Q-AE1/2, Arch C1) and the re-measure
   tolerance (AE Q1).
 """
@@ -112,25 +114,92 @@ def remeasure_tolerance_s(is_sub: bool, f_xover_hz: Optional[float],
     return min(SUB_TOL_MAX_S, (SUB_TOL_PHASE_DEG / 360.0) / f_xover_hz)
 
 
+EDGE_OCT = 1.0 / 3.0          # AE r2 W2: the regularisation rises over 1/3 octave OUTSIDE the band
+ORIGIN_MIN_S = 0.010          # AE (2026-12-03): M_role >= 10 ms, rounded up to 10 ms
+ORIGIN_STEP_S = 0.010
+PRE_RINGING_FRACTION = 0.99   # AE r2 W3: the margin holds >= 99 % of the pre-peak energy
+
+
+def band_weight(freqs: np.ndarray, band: Tuple[float, float],
+                edge_oct: float = EDGE_OCT) -> np.ndarray:
+    """1 inside ``band``, a raised-cosine fall to 0 over ``edge_oct`` octaves
+    OUTSIDE each edge (AE r2 W2: never a brick wall, no taper inside)."""
+    lo, hi = band
+    w = np.zeros(len(freqs))
+    w[(freqs >= lo) & (freqs <= hi)] = 1.0
+    if edge_oct > 0:
+        lo0, hi1 = lo / 2 ** edge_oct, hi * 2 ** edge_oct
+        m = (freqs > lo0) & (freqs < lo)
+        w[m] = 0.5 - 0.5 * np.cos(np.pi * np.log2(freqs[m] / lo0) / edge_oct)
+        m = (freqs > hi) & (freqs < hi1)
+        w[m] = 0.5 - 0.5 * np.cos(np.pi * np.log2(hi1 / freqs[m]) / edge_oct)
+    return w
+
+
+def _divide(I: np.ndarray, F: np.ndarray, w: np.ndarray, regularization: float) -> np.ndarray:
+    """Wiener division whose regularisation rises outside the band:
+    eps(f) = eps0 / w(f), so the result fades smoothly to 0 where w -> 0."""
+    p = np.abs(F) ** 2
+    inband = w >= 1.0
+    eps0 = regularization * (p[inband].max() if np.any(inband) else p.max())
+    out = np.zeros_like(I)
+    m = w > 0
+    out[m] = I[m] * np.conj(F[m]) * w[m] / (p[m] * w[m] + eps0)
+    return out
+
+
+def pre_ringing_samples(band: Tuple[float, float], sr: int = SAMPLE_RATE,
+                        n: int = 1 << 17, fraction: float = PRE_RINGING_FRACTION,
+                        regularization: float = 1e-3) -> int:
+    """The length before t = 0 that holds ``fraction`` of the band limit's
+    own negative-time energy (a unit impulse through the smooth-edged
+    division, as divide_out_fir does it)."""
+    freqs = np.fft.rfftfreq(n, 1.0 / sr)
+    one = np.ones(len(freqs), dtype=complex)
+    h = np.fft.irfft(_divide(one, one, band_weight(freqs, band), regularization), n=n)
+    neg = h[n // 2:][::-1] ** 2
+    if not np.any(neg):
+        return 0
+    e = np.cumsum(neg)
+    return int(np.searchsorted(e, fraction * e[-1])) + 1
+
+
+def origin_samples(band: Tuple[float, float], sr: int = SAMPLE_RATE) -> int:
+    """M for one channel role (AE 2026-12-03): max(10 ms, the 99 % pre-ringing
+    length of ``band`` with the smooth edge), rounded up to 10 ms."""
+    step = int(round(ORIGIN_STEP_S * sr))
+    need = pre_ringing_samples(band, sr=sr) if band != (0.0, 0.0) else 0
+    return max(int(round(ORIGIN_MIN_S * sr)), -(-need // step) * step)
+
+
+def place_origin(ir: np.ndarray, origin: int) -> np.ndarray:
+    """An undivided IR in the same convention (Arch N1): len(ir) samples,
+    t = 0 at sample ``origin`` (zeros before it)."""
+    ir = np.asarray(ir, dtype=np.float64)
+    return np.concatenate([np.zeros(origin), ir[:len(ir) - origin]])
+
+
 def divide_out_fir(ir: np.ndarray, running_fir: np.ndarray,
                    band: Tuple[float, float], sr: int = SAMPLE_RATE,
-                   regularization: float = 1e-3) -> np.ndarray:
+                   regularization: float = 1e-3, origin: int = 0) -> np.ndarray:
     """AE C4 (a): remove the FIR that was running during the measurement
     from an IR measured against the SENT sweep. Wiener division by the
-    running FIR inside ``band``; outside it, the IR's spectrum is set to 0
-    (no correction outside the valid band). Same length as ``ir``."""
+    running FIR inside ``band``, its regularisation rising over 1/3 octave
+    outside it (AE r2 W2, no brick wall; no correction outside the band).
+
+    AE r2 ac9284e3 + Arch N2 (b7ca629e): computed in an FFT of
+    N >= len(ir) + len(fir), the result is read CIRCULARLY from ``origin``
+    samples before t = 0, so the division's non-causal part (at the END of
+    the buffer) lands in the first ``origin`` samples, not in the tail.
+    Returns len(ir) samples; sample ``origin`` is t = 0."""
     ir = np.asarray(ir, dtype=np.float64)
     fir = np.asarray(running_fir, dtype=np.float64)
     n = _n_fft(len(ir) + len(fir))
-    I = np.fft.rfft(ir, n=n)
-    F = np.fft.rfft(fir, n=n)
     freqs = np.fft.rfftfreq(n, 1.0 / sr)
-    inband = (freqs >= band[0]) & (freqs <= band[1])
-    p = np.abs(F) ** 2
-    eps = regularization * (p[inband].max() if np.any(inband) else p.max())
-    out = np.zeros_like(I)
-    out[inband] = I[inband] * np.conj(F[inband]) / (p[inband] + eps)
-    return np.fft.irfft(out, n=n)[:len(ir)]
+    out = _divide(np.fft.rfft(ir, n=n), np.fft.rfft(fir, n=n),
+                  band_weight(freqs, band), regularization)
+    full = np.fft.irfft(out, n=n)
+    return np.roll(full, origin)[:len(ir)]
 
 
 @dataclass

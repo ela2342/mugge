@@ -352,7 +352,14 @@ class TestLocalDemoPostHocValidation:
         # F-636 regression (QE dd16f10c): the direct sound is INSIDE the IR
         # window with margin: the session windows from IR_PRE_PEAK_MS before
         # it, so it sits there (or sooner), far from the window's end.
-        margin = int(round(IR_PRE_PEAK_MS * 1e-3 * sr))
+        # F-636 (c) (AE r2 ac9284e3 W6, Arch N5): t = 0 of the stored IR is
+        # its origin_samples (the FIR division's pre-ringing sits before it).
+        diag_path = path[:-len(".wav")] + ".diag.json"
+        assert os.path.isfile(diag_path), f"IR origin fact missing: {diag_path}"
+        with open(diag_path) as f:
+            origin = int(json.load(f)["origin_samples"])
+        assert 0 <= origin < len(data) // 2, (path, origin)
+        margin = origin + int(round(IR_PRE_PEAK_MS * 1e-3 * sr))
         assert peak_idx <= margin, (
             f"IR {path}: direct sound at {peak_idx / sr * 1000:.1f} ms, not at the "
             f"{IR_PRE_PEAK_MS} ms window margin (F-636: the window missed it?)")

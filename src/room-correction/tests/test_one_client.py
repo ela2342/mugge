@@ -176,10 +176,14 @@ def _room_ir():
     return ir
 
 
+def _spec_db(x, n=1 << 16):
+    return 20 * np.log10(np.abs(np.fft.rfft(x, n=n)) + 1e-12), np.fft.rfftfreq(n, 1.0 / SR)
+
+
 def test_divide_out_fir_recovers_the_room_within_half_a_db():
-    """AE C4 (a): an IR measured against the SENT sweep through a known
-    non-flat running FIR; dividing the FIR out recovers the room IR within
-    0.5 dB inside the valid band."""
+    """AE C4 (a), r2 W3: an IR measured against the SENT sweep through a
+    known non-flat running FIR; what filter-gen receives (len(ir) samples,
+    t = 0 at the origin M) is the room within 0.5 dB inside the valid band."""
     room = _room_ir()
     # A non-flat running FIR: an 80 Hz high-pass plus a 0.5 echo, i.e. a
     # comb ripple between -6 and +3.5 dB across the whole band.
@@ -187,25 +191,72 @@ def test_divide_out_fir_recovers_the_room_within_half_a_db():
     running[511 + 50] += 0.5
     measured = np.convolve(room, running)[:len(room) + len(running)]
     band = (100.0, 18000.0)
-    rec = oc.divide_out_fir(measured, running, band, sr=SR)
-    n = 1 << 15
-    f = np.fft.rfftfreq(n, 1.0 / SR)
+    m = oc.origin_samples(band, sr=SR)
+    rec = oc.divide_out_fir(measured, running, band, sr=SR, origin=m)
+    assert len(rec) == len(measured)
+    got, f = _spec_db(rec)
+    want, _ = _spec_db(room)
     inb = (f >= 200.0) & (f <= 16000.0)
-    got = 20 * np.log10(np.abs(np.fft.rfft(rec, n=n))[inb] + 1e-12)
-    want = 20 * np.log10(np.abs(np.fft.rfft(room, n=n))[inb] + 1e-12)
-    assert np.max(np.abs(got - want)) <= 0.5, np.max(np.abs(got - want))
+    assert np.max(np.abs(got[inb] - want[inb])) <= 0.5, np.max(np.abs(got[inb] - want[inb]))
+    # t = 0 at the origin: the room's direct sound (sample 100 + the FIR's
+    # 511-sample delay divided out) sits at 100 + M.
+    assert int(np.argmax(np.abs(rec))) == 100 + m
 
 
 def test_band_limited_ref_gives_no_lf_boost():
-    """AE C3 (b): with an 80 Hz HPF in the path, nothing below the valid band
-    comes out of the correction (0 dB correction there, no LF noise boost)."""
+    """AE C3 (b), r2 W2/W3: with an 80 Hz HPF in the path and a smooth edge
+    (the regularisation rises over 1/3 octave below the valid band), nothing
+    below the band is boosted: at most +0.1 dB over the room there."""
     room = _room_ir()
     running = _fir_highpass(80.0)
     measured = np.convolve(room, running)
     rng = np.random.default_rng(3)
     measured = measured + 1e-5 * rng.standard_normal(len(measured))
-    rec = oc.divide_out_fir(measured, running, (120.0, 20000.0), sr=SR)
-    n = 1 << 15
-    f = np.fft.rfftfreq(n, 1.0 / SR)
-    low = np.abs(np.fft.rfft(rec, n=n))[(f > 1.0) & (f < 100.0)]
-    assert np.max(low) < 1e-3, np.max(low)
+    band = (120.0, 20000.0)
+    rec = oc.divide_out_fir(measured, running, band, sr=SR, origin=oc.origin_samples(band, sr=SR))
+    got, f = _spec_db(rec)
+    want, _ = _spec_db(room)
+    below = (f > 1.0) & (f < band[0])
+    assert np.max(got[below] - want[below]) <= 0.1, np.max(got[below] - want[below])
+
+
+def test_the_origin_holds_the_pre_ringing():
+    """AE r2 W3: the samples before t = 0 hold >= 99 % of the division's
+    non-causal energy (the negative-time half of the full result)."""
+    room = _room_ir()
+    running = _fir_highpass(80.0)
+    measured = np.convolve(room, running)
+    for band in ((120.0, 20000.0), (20.0, 112.6)):
+        m = oc.origin_samples(band, sr=SR)
+        rec = oc.divide_out_fir(measured, running, band, sr=SR, origin=m)
+        half = oc._n_fft(len(measured) + len(running)) // 2
+        assert half <= len(measured)
+        full_neg = oc.divide_out_fir(measured, running, band, sr=SR, origin=half)[:half]
+        e_all, e_m = float(np.sum(full_neg ** 2)), float(np.sum(rec[:m] ** 2))
+        assert e_m >= 0.99 * e_all, (band, m, e_m / e_all)
+
+
+def test_origin_per_role_is_10ms_steps():
+    """AE 2026-12-03: M = max(10 ms, the 99 % pre-ringing), rounded up to
+    10 ms. Expected: mains 10 ms; subs about 120 ms or less."""
+    mains = oc.origin_samples((120.0, 20000.0), sr=SR)
+    sub = oc.origin_samples((20.0, 112.6), sr=SR)
+    assert mains == 480, mains
+    assert sub % 480 == 0 and 480 <= sub <= int(0.12 * SR), sub
+
+
+def test_divided_and_undivided_positions_average_with_one_origin():
+    """Arch N1 / AE W7: one length and one origin per session: a divided
+    and an undivided position average without error, peaks within 1 sample."""
+    from room_correction.spatial_average import spatial_average
+    room = _room_ir()
+    running = _fir_highpass(80.0)
+    measured = np.convolve(room, running)
+    band = (120.0, 20000.0)
+    m = oc.origin_samples(band, sr=SR)
+    a = oc.divide_out_fir(measured, running, band, sr=SR, origin=m)
+    b = oc.place_origin(np.concatenate([room, np.zeros(len(measured) - len(room))]), m)
+    assert len(a) == len(b)
+    assert abs(int(np.argmax(np.abs(a))) - int(np.argmax(np.abs(b)))) <= 1
+    avg = spatial_average([a, b])
+    assert len(avg) > 0 and np.all(np.isfinite(avg))
