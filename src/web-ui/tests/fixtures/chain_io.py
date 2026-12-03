@@ -188,11 +188,13 @@ class Capture:
 class Source:
     """pw-play of an 8-channel f32 signal into the convolver's 8 inputs."""
 
-    def __init__(self, name: str, value: float, seconds: float):
+    def __init__(self, name: str, value: float, seconds: float, data=None):
+        """value on every sample for `seconds`, or `data` (frames x 8) as is."""
         self.name = name
         self.path = Path(tempfile.mkdtemp(prefix=f"{name}-")) / "src.wav"
-        sf.write(str(self.path), np.full((int(RATE * seconds), CH), value, dtype=np.float32),
-                 RATE, subtype="FLOAT")
+        if data is None:
+            data = np.full((int(RATE * seconds), CH), value, dtype=np.float32)
+        sf.write(str(self.path), np.asarray(data, dtype=np.float32), RATE, subtype="FLOAT")
         self.proc = None
 
     def __enter__(self):
