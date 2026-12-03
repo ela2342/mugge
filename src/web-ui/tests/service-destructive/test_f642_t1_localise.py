@@ -18,9 +18,11 @@ F32 at the variant's output (no int conversion, no scrub after it):
   (iv)  conv -> delay -> gain -> scrub -> limiter      (full minus backstop)
   (v)   conv -> delay -> gain -> scrub -> limiter -> clamp   (the full chain)
   (vi)  scrub_in -> (v)                                 (as shipped, with the input scrub)
-  (ctl) (vi) with NO hit                                (is the offset there without a NaN?)
+  (ctl) (v) with NO hit                                 (is the offset there without a NaN?)
 
-Per variant: the pre-hit level (100 ms RMS, 10 ms hop), the largest
+Per variant: the pre-hit SUB-BAND level (20-200 Hz, 100 ms = 6 whole 60 Hz
+periods RMS, 10 ms hop), the longest run of exact digital zeros after the
+hit, the largest
 deviation later than 1 s after the hit, NaN/Inf counts. The first variant
 off by > 0.5 dB beyond 1 s is the HOLDER. T2: each variant's delay
 Feedback/Feedforward are read back from pw-dump while it runs. Also logged:
@@ -57,7 +59,12 @@ SECONDS = 10.0
 HIT_S = 2.5
 SETTLE_S = 1.0          # the Arch/AE recovery window after the hit
 TOL_DB = 0.5
-WIN, HOP = RATE // 10, RATE // 100
+# AE (via CM): level windows of a WHOLE number of 60 Hz periods (100 ms =
+# 6 periods, a 10 ms = 0.6-period hop is fine for the window itself), on
+# the SUB BAND only (20-200 Hz), so neither period cut-off nor 1 kHz
+# leakage can fake an offset (the D3 "7.27" was a window-end artefact).
+WIN, HOP = 6 * RATE // 60, RATE // 100
+SUB_BAND_HZ = (20.0, 200.0)
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -236,6 +243,21 @@ def _link(out_node: str, in_node: str, proc=None) -> None:
     assert r.returncode == 0, f"pw-link {out_node}:{outs[0]} -> {in_node}:{ins[0]}: {r.stderr}"
 
 
+def _sub_band(x: np.ndarray) -> np.ndarray:
+    n = 1 << int(np.ceil(np.log2(len(x))))
+    X = np.fft.rfft(x, n=n)
+    f = np.fft.rfftfreq(n, 1.0 / RATE)
+    X[(f < SUB_BAND_HZ[0]) | (f > SUB_BAND_HZ[1])] = 0.0
+    return np.fft.irfft(X, n=n)[:len(x)]
+
+
+def _longest_zero_run(x: np.ndarray) -> int:
+    z = np.concatenate([[0], (x == 0.0).astype(np.int8), [0]])
+    d = np.diff(z)
+    starts, ends = np.flatnonzero(d == 1), np.flatnonzero(d == -1)
+    return int((ends - starts).max()) if len(starts) else 0
+
+
 def _envelope_db(x: np.ndarray) -> np.ndarray:
     n = max(0, (len(x) - WIN) // HOP + 1)
     return np.array([20 * np.log10(max(float(np.sqrt(np.mean(x[i * HOP:i * HOP + WIN] ** 2))), 1e-12))
@@ -292,7 +314,9 @@ def _run_variant(tag: str, stages: tuple, blocks: dict, hit) -> dict:
     late = slice(on + int((HIT_S + SETTLE_S) * RATE), None)
     nan, inf = int(np.isnan(x[late]).sum()), int(np.isinf(x[late]).sum())
     nan_all, inf_all = int(np.isnan(x).sum()), int(np.isinf(x).sum())
-    e = _envelope_db(xf[on:])
+    # Exact digital zeros after the hit (11e7bf60 / d847ebef: the subs at 0 for > 7 s).
+    zero_run = _longest_zero_run(x[on + int(HIT_S * RATE):]) / RATE
+    e = _envelope_db(_sub_band(xf[on:]))
     hit_i = int(HIT_S * RATE) // HOP
     pre = float(np.median(e[RATE // HOP: hit_i - (RATE // 5) // HOP]))
     after = e[hit_i + int(SETTLE_S * RATE) // HOP: len(e) - 2]
@@ -301,6 +325,7 @@ def _run_variant(tag: str, stages: tuple, blocks: dict, hit) -> dict:
     return {"pre_db": round(pre, 2), "max_dev_after_1s_db": round(dev, 2),
             "at_s_after_hit": None if worst_t is None else round(worst_t, 2),
             "min_after_db": round(float(np.min(after)), 2) if len(after) else None,
+            "longest_exact_zero_run_after_hit_s": round(zero_run, 3),
             "nan_after_1s": nan, "inf_after_1s": inf, "nan_total": nan_all, "inf_total": inf_all,
             "frames": len(x), "onset": on, "t2_props": t2}
 
@@ -323,11 +348,14 @@ def test_f642_which_stage_holds_the_sub_offset(local_demo_url, ensure_dj_mode):
     print(f"F-642 T1 live sub 1 controls (gate open): {sub1}")
     blocks = _stage_blocks(conf, live)
     results, holder = {}, None
-    plan = list(VARIANTS.items()) + [("ctl_no_hit", VARIANTS["vi_shipped"])]
+    # CM: the case to explain is WITHOUT the input scrub; (vi) stays as the
+    # shipped reference, and the no-hit control is the full chain without it.
+    plan = list(VARIANTS.items()) + [("ctl_no_hit", VARIANTS["v_full"])]
     for tag, stages in plan:
         r = _run_variant(tag, stages, blocks, None if tag == "ctl_no_hit" else np.nan)
         results[tag] = r
-        held = not (r["max_dev_after_1s_db"] <= TOL_DB) or r["nan_after_1s"] or r["inf_after_1s"]
+        held = (not (r["max_dev_after_1s_db"] <= TOL_DB) or r["nan_after_1s"] or r["inf_after_1s"]
+                or r["longest_exact_zero_run_after_hit_s"] > SETTLE_S)
         print(f"F-642 T1 {tag} {' -> '.join(stages)}: {'HOLDS' if held else 'recovers'} {r}")
         if held and holder is None and tag != "ctl_no_hit":
             holder = tag
