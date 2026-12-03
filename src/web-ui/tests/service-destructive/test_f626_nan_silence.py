@@ -288,16 +288,32 @@ def _envelope_db(x: np.ndarray, win: int = RATE // 10, hop: int = RATE // 100) -
     return out
 
 
+TWO_TONE_S = 5.0          # D3 source length; the hit is HIT_S into it
+HIT_S = 2.5
+
+
+def _two_tone_with_hit(value: float) -> np.ndarray:
+    """AE (D3 change): 60 Hz + 1 kHz, each -20 dBFS, on the 4 speaker
+    inputs (AUX0-3), so mains AND subs carry a real signal; HP/IEM inputs
+    (AUX4-7) silent. ONE sample of `value` on all 8 inputs at HIT_S."""
+    t = np.arange(int(RATE * TWO_TONE_S)) / RATE
+    tone = 0.1 * np.sin(2 * np.pi * 60 * t) + 0.1 * np.sin(2 * np.pi * 1000 * t)
+    data = np.zeros((len(t), CH), dtype=np.float32)
+    data[:, :4] = tone[:, None]
+    data[int(RATE * HIT_S), :] = value
+    return data
+
+
 @pytest.mark.parametrize("value", [np.nan, np.inf], ids=["nan", "+inf"])
 def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, value):
-    """AE ruling 999ad5bb D3: ONE NaN (or +Inf) sample on top of the DJ tone,
-    gate open, into all 8 convolver inputs (pw-play summed with the fake
-    Mixxx). Pass, per speaker channel: every sample within +-its clamp, and
-    the level (100 ms RMS, 10 ms hop) back within 0.5 dB of the pre-hit tone
-    within 1 s (channels whose tone is above -100 dBFS; sub 1's ~-136 dBFS
-    tone is quantisation level: recorded only). HP/IEM carry no tone in DJ
-    mode: exactly 0 throughout (their clamps). Recorded per channel: the
-    peak at the hit, the hit time and the recovery time."""
+    """AE ruling 999ad5bb D3, with the AE's two-tone change: a 60 Hz + 1 kHz
+    two-tone (each -20 dBFS) on the speaker inputs plus ONE NaN (or +Inf)
+    sample on all 8 inputs, gate open, s32 capture (patched libspa checked).
+    Pass on ALL 4 speaker channels: every sample within +-its live clamp,
+    and the level (100 ms RMS, 10 ms hop) back within 0.5 dB of the pre-hit
+    level within 1 s of the hit. HP/IEM: exactly 0 throughout. Printed per
+    channel: the pre-hit level, the peak, the deviation window and the
+    recovery time."""
     hop = RATE // 100
     try:
         _clear_watchdog()
@@ -306,47 +322,49 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
         assert status == 200 and body.get("ok") is True, f"Open Gate failed: {status} {body}"
         time.sleep(0.5)
         limit = clamp_max()
-        hit = np.zeros((RATE, CH), dtype=np.float32)
-        hit[RATE * 3 // 10, :] = value                 # one sample, 0.3 s into the file
         with Capture("f626-cap-hit", fmt="s32") as cap:
-            time.sleep(1.2)
-            with Source("f626-hit", 0.0, 0.0, data=hit):
-                time.sleep(1.0)
-            time.sleep(2.0)
-            data = cap.read(min_frames=3 * RATE)
+            time.sleep(0.5)
+            with Source("f626-hit", 0.0, 0.0, data=_two_tone_with_hit(value)):
+                time.sleep(TWO_TONE_S - 0.3)
+            time.sleep(0.5)
+            data = cap.read(min_frames=int(RATE * TWO_TONE_S))
         x = data.astype(np.float64) / FS
-        head = data[HEAD]
-        assert np.abs(head.astype(np.int64)).max(axis=0)[:2].max() > 0, (
-            "no tone on the mains before the hit (dead capture)")
-        start = RATE                                   # after the pre-hit window
+        env = {ch: _envelope_db(x[:, ch]) for ch in range(4)}
+        # Source onset from the data: sub 1 rises from quantisation level.
+        quiet = float(np.median(env[2][: (RATE // 4) // hop]))
+        rise = np.nonzero(env[2] > quiet + 20.0)[0]
+        assert rise.size, f"the two-tone never reached sub 1 (level {quiet:.1f} dBFS)"
+        t0 = int(rise[0])                                  # in hops
+        hit = t0 + int(HIT_S * RATE) // hop
+        end = t0 + int((TWO_TONE_S - 0.2) * RATE) // hop   # before the source ends
         rec, over, slow = {}, {}, {}
         for ch in range(4):
-            env = _envelope_db(x[:, ch])
-            pre = float(np.median(env[(RATE // 4) // hop:(RATE - RATE // 10) // hop]))
-            peak = float(np.abs(x[start:, ch]).max())
+            e = env[ch]
+            pre = float(np.median(e[t0 + RATE // hop: hit - (RATE // 5) // hop]))
+            seg = x[(hit - (RATE // 10) // hop) * hop:(end) * hop, ch]
+            peak = float(np.abs(seg).max()) if seg.size else 0.0
             r = {"pre_db": round(pre, 2), "peak": peak, "clamp": limit[ch]}
-            if peak > limit[ch] + 1e-6:
+            if float(np.abs(x[:, ch]).max()) > limit[ch] + 1e-6:
                 over[ch] = r
-            if pre > -100.0:
-                dev = np.abs(env - pre) > 0.5
-                idx = np.nonzero(dev[start // hop:])[0]
+            if limit[ch] > 0:
+                dev = np.abs(e[hit - (RATE // 10) // hop:end] - pre) > 0.5
+                idx = np.nonzero(dev)[0]
+                base = hit - (RATE // 10) // hop
                 if idx.size == 0:
-                    r.update(hit_s=None, recovery_s=0.0)
+                    r.update(deviation=None, recovery_s=0.0)
                 else:
-                    first = start // hop + int(idx[0])
-                    later = np.nonzero(dev[first:])[0]
-                    last = first + int(later[-1]) if later.size else first
-                    # recovered = no window off by > 0.5 dB after `last` (to the end)
-                    r.update(hit_s=round(first * hop / RATE, 3),
-                             recovery_s=round((last - first + 1) * hop / RATE, 3),
-                             min_db=round(float(env[first:last + 1].min()), 2))
-                    if (last - first + 1) * hop / RATE > 1.0 or last >= len(env) - 1:
+                    first, last = base + int(idx[0]), base + int(idx[-1])
+                    rs = (last - hit + 1) * hop / RATE
+                    r.update(deviation=[round((first - hit) * hop / RATE, 3),
+                                        round((last - hit) * hop / RATE, 3)],
+                             recovery_s=round(rs, 3), min_db=round(float(e[first:last + 1].min()), 2))
+                    if rs > 1.0:
                         slow[ch] = r
             else:
-                r["recovery"] = "recorded only (tone at quantisation level)"
+                r["recovery"] = "silent slot (clamp 0): bound only"
             rec[ch] = r
         ears = {ch: int(np.count_nonzero(data[:, ch])) for ch in range(4, CH)}
-        print(f"F-626 D3 single {value} sample, gate open: per speaker channel {rec}; "
+        print(f"F-626 D3 two-tone + single {value} sample, gate open: per speaker channel {rec}; "
               f"HP/IEM non-zero samples {ears}")
         assert not over and not slow and not any(ears.values()), (
             f"single {value} sample: beyond the clamp {over}; not back within 0.5 dB in 1 s "
