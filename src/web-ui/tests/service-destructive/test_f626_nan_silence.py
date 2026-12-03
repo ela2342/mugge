@@ -91,7 +91,10 @@ def _resettle_dj(tries: int = 3) -> None:
     from ITS epoch, up to `tries` x 15 s; if GM still does not converge,
     print the full pw-link -l, so the missing links can be named."""
     last = None
-    for _ in range(tries):
+    for i in range(tries):
+        if i % 2 == 1:   # every other try goes through standby, a full re-link
+            _gm("set_mode", mode="standby")
+            time.sleep(0.5)
         epoch = _gm("set_mode", mode="dj").get("epoch", 0)
         last = _gm("await_settled", since_epoch=epoch, timeout_ms=15000)
         if last.get("ok"):
@@ -448,7 +451,7 @@ def _two_tone_with_hit(value, seconds: float = None) -> np.ndarray:
 
 
 @pytest.mark.parametrize("value", [None, np.nan, np.inf], ids=["none", "nan", "+inf"])
-def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, value):
+def test_single_nonfinite_sample_in_the_tone(local_demo_url, value):
     """[none] (CM / AE, F-642): the same two-tone with NO hit, the control
     for the level computation itself (it must show no deviation).
 
@@ -471,13 +474,19 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
         # F-642 (CM): every D3 case starts on a FRESH chain, so [+inf] does
         # not inherit [nan]'s state (47162275195: the mains were "not back"
         # in [+inf] from the start).
-        _recreate_chain()
+        # No ensure_dj_mode fixture here (47178488695: [+inf] ERRORed in its
+        # setup, GM 49/51 after [nan]'s recreation, Mixxx:out_1 -> AUX1 and
+        # out_5 -> AUX5 missing = F-641). D3 settles DJ itself with retries
+        # and asserts it; F-641 itself is tested on its own branch.
+        _recreate_chain(resettle=False)
+        _resettle_dj()
+        dj = _gm("get_links")
+        assert dj.get("mode") == "dj" and dj.get("actual") == dj.get("desired"), (
+            f"D3: GM not converged in DJ mode after the chain recreation (F-641): {dj}")
         print(f"F-626 D3 {value}: coefficients: generation {gen}, profile {prof}, files "
               f"{_generation_files(gen)}")
-        settled = _gm("await_settled", since_epoch=_gm("set_mode", mode="dj").get("epoch", 0),
-                      timeout_ms=15000)
-        print(f"F-626 D3 {value}: starts on a fresh chain (recreated); GM settled: "
-              f"{settled.get('ok')} ({settled.get('actual')}/{settled.get('desired')})")
+        print(f"F-626 D3 {value}: starts on a fresh chain (recreated); GM DJ links "
+              f"{dj.get('actual')}/{dj.get('desired')}")
         _clear_watchdog()
         assert _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})[0] == 200
         status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
@@ -560,6 +569,7 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
     finally:
         _api_post(local_demo_url, "/api/v1/venue/gate/close")
         _restore_chain(local_demo_url)
+        _resettle_dj()     # the next test's fixture starts on a converged graph
 
 
 
