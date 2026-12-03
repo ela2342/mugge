@@ -516,7 +516,16 @@ let
             && !(hasLink "gain_${ch}:Out" (builtins.head limChains.${ch}))
             && countIn ''name = scrub_${ch} label = clamp control = { "Min" = -1000.0 "Max" = 1000.0 }'' convCode == 1)
           (builtins.attrNames limChains)
-        && countIn "name = scrub_" convCode == 4; }
+        && countIn "name = scrub_" convCode == 12; }
+    { name = "an input scrub (patched builtin clamp, wide +-1000) in front of each of the 8 convolvers; the chain inputs are exactly the 8 input scrubs (F-642, AE 46edc602)"; ok =
+        let chs = [ "left_hp" "right_hp" "sub1_lp" "sub2_lp" "hp_l" "hp_r" "iem_l" "iem_r" ]; in
+        lib.all (ch: hasLink "scrub_in_${ch}:Out" "conv_${ch}:In"
+            && countIn ''input = "conv_${ch}:In"'' convCode == 1
+            && countIn ''output = "scrub_in_${ch}:Out"'' convCode == 1
+            && countIn ''name = scrub_in_${ch} label = clamp control = { "Min" = -1000.0 "Max" = 1000.0 }'' convCode == 1)
+          chs
+        && countIn "name = scrub_in_" convCode == 8
+        && lib.hasInfix ("inputs = [ " + lib.concatMapStringsSep " " (ch: ''"scrub_in_${ch}:In"'') chs + " ]") convCode; }
     { name = "a backstop clamp is the LAST stage on ALL 8 channels; HP/IEM clamps at +-1.0 (F-632, AE 6cebac8e)"; ok =
         lib.all (ch: countIn ''output = "clamp_${ch}:Out"'' convCode == 0
             && countIn ''"clamp_${ch}:Out"'' convCode == 1

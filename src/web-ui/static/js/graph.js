@@ -499,6 +499,11 @@
         var entryPorts = {};
         for (var ei = 0; ei < internal.inputs.length; ei++) {
             var inp = internal.inputs[ei];
+            // F-642: the inputs are the (folded) input scrubs; enter at the
+            // convolver each one feeds.
+            if (folded(inp.node) && viaDelay[inp.node]) {
+                inp = { node: viaDelay[inp.node].input_node, port: viaDelay[inp.node].input_port };
+            }
             var entryBuilt = findBuiltNode(builtConvs, allBuilt, inp.node);
             if (entryBuilt) {
                 var ep = findPort(entryBuilt.node.inputPorts, inp.port);

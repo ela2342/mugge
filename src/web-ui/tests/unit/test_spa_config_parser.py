@@ -85,8 +85,9 @@ class TestExtractTopology:
         # D-063: 8 convolver + 8 gain; limiter r4: + 3 limiters (mains stereo,
         # sub1, sub2) + 4 backstop clamps; F-348 C5: + 4 speaker delays;
         # F-632 (AE 6cebac8e): + 4 HP/IEM backstop clamps; F-632 (AE r2
-        # 89904a37): + 4 speaker NaN scrubs = 35
-        assert len(topology["nodes"]) == 35
+        # 89904a37): + 4 speaker NaN scrubs; F-642 (AE 46edc602): + 8 input
+        # scrubs = 43
+        assert len(topology["nodes"]) == 43
 
     def test_clamp_nodes(self, topology):
         """Limiter r2/r4: the speaker clamps are backstops AFTER the limiters,
@@ -97,7 +98,9 @@ class TestExtractTopology:
         assert {n["name"] for n in clamps} == {
             "clamp_left_hp", "clamp_right_hp", "clamp_sub1_lp", "clamp_sub2_lp",
             "clamp_hp_l", "clamp_hp_r", "clamp_iem_l", "clamp_iem_r",
-            "scrub_left_hp", "scrub_right_hp", "scrub_sub1_lp", "scrub_sub2_lp"}
+            "scrub_left_hp", "scrub_right_hp", "scrub_sub1_lp", "scrub_sub2_lp"} | {
+            f"scrub_in_{c}" for c in ("left_hp", "right_hp", "sub1_lp", "sub2_lp",
+                                      "hp_l", "hp_r", "iem_l", "iem_r")}
         for n in clamps:
             if n["name"] in ("clamp_hp_l", "clamp_hp_r", "clamp_iem_l", "clamp_iem_r"):
                 assert n["control"]["Min"] == -1.0 and n["control"]["Max"] == 1.0
@@ -161,8 +164,8 @@ class TestExtractTopology:
         # 4 speaker channels conv -> delay -> gain -> limiter -> clamp (4
         # links each, F-348 C5) + 4 HP/IEM conv -> gain -> clamp (2 links
         # each, F-632) + 4 speaker gain -> scrub -> limiter (one more link each,
-        # F-632 AE r2) = 28
-        assert len(topology["links"]) == 28
+        # F-632 AE r2) + 8 input scrub -> conv (F-642) = 36
+        assert len(topology["links"]) == 36
 
     def test_link_pairing(self, topology):
         pairs = {(l["output_node"], l["input_node"]) for l in topology["links"]}
@@ -190,9 +193,12 @@ class TestExtractTopology:
         assert len(topology["inputs"]) == 8
 
     def test_inputs_are_convolver_inputs(self, topology):
+        """F-642: every input is an input scrub that feeds its convolver."""
+        pairs = {(l["output_node"], l["input_node"]) for l in topology["links"]}
         for inp in topology["inputs"]:
-            assert inp["node"].startswith("conv_")
+            assert inp["node"].startswith("scrub_in_")
             assert inp["port"] == "In"
+            assert (inp["node"], "conv_" + inp["node"][len("scrub_in_"):]) in pairs
 
     def test_output_count(self, topology):
         # D-063: 8 gain outputs
