@@ -236,13 +236,14 @@ def test_the_origin_holds_the_pre_ringing():
         assert e_m >= 0.99 * e_all, (band, m, e_m / e_all)
 
 
-def test_origin_per_role_is_10ms_steps():
-    """AE 2026-12-03: M = max(10 ms, the 99 % pre-ringing), rounded up to
-    10 ms. Expected: mains 10 ms; subs about 120 ms or less."""
-    mains = oc.origin_samples((120.0, 20000.0), sr=SR)
-    sub = oc.origin_samples((20.0, 112.6), sr=SR)
-    assert mains == 480, mains
-    assert sub % 480 == 0 and 480 <= sub <= int(0.12 * SR), sub
+def test_one_session_origin_set_by_the_subs():
+    """AE 2026-12-03 (final): ONE M for every IR of a session, max(10 ms, the
+    subs' 99 % pre-ringing with the smooth edge), rounded up to 10 ms:
+    about 110-120 ms, and enough for every band (mains need less)."""
+    m = oc.session_origin_samples(sr=SR)
+    assert m % 480 == 0 and 480 <= m <= int(0.12 * SR), m
+    for band in ((120.0, 20000.0), (60.0, 20000.0), (20.0, 112.6), (20.0, 260.0)):
+        assert oc.origin_samples(band, sr=SR) <= m, (band, oc.origin_samples(band, sr=SR), m)
 
 
 def test_divided_and_undivided_positions_average_with_one_origin():

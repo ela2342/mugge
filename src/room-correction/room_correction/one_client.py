@@ -13,7 +13,7 @@ the AE's pick). Pure analysis, no I/O:
 - The CORRECTION IR comes from the SENT sweep (Arch C3) and contains the
   FIR that was running; divide_out_fir() removes it, regularised, inside
   the valid band (AE C4 (a)), so a new correction does not double-correct.
-  Its result keeps the IR length with t = 0 at an origin M per channel role
+  Its result keeps the IR length with t = 0 at one origin M per session
   (AE r2 ac9284e3, Arch N1-N5 b7ca629e): the pre-ringing sits before t = 0.
 - Per-speaker VALIDITY (AE C2, Q-AE1/2, Arch C1) and the re-measure
   tolerance (AE Q1).
@@ -115,7 +115,7 @@ def remeasure_tolerance_s(is_sub: bool, f_xover_hz: Optional[float],
 
 
 EDGE_OCT = 1.0 / 3.0          # AE r2 W2: the regularisation rises over 1/3 octave OUTSIDE the band
-ORIGIN_MIN_S = 0.010          # AE (2026-12-03): M_role >= 10 ms, rounded up to 10 ms
+ORIGIN_MIN_S = 0.010          # AE (2026-12-03): M >= 10 ms, rounded up to 10 ms
 ORIGIN_STEP_S = 0.010
 PRE_RINGING_FRACTION = 0.99   # AE r2 W3: the margin holds >= 99 % of the pre-peak energy
 
@@ -165,11 +165,23 @@ def pre_ringing_samples(band: Tuple[float, float], sr: int = SAMPLE_RATE,
 
 
 def origin_samples(band: Tuple[float, float], sr: int = SAMPLE_RATE) -> int:
-    """M for one channel role (AE 2026-12-03): max(10 ms, the 99 % pre-ringing
-    length of ``band`` with the smooth edge), rounded up to 10 ms."""
+    """max(10 ms, the 99 % pre-ringing length of ``band`` with the smooth
+    edge), rounded up to 10 ms (AE 2026-12-03)."""
     step = int(round(ORIGIN_STEP_S * sr))
     need = pre_ringing_samples(band, sr=sr) if band != (0.0, 0.0) else 0
     return max(int(round(ORIGIN_MIN_S * sr)), -(-need // step) * step)
+
+
+# AE (2026-12-03, final): ONE origin per session for EVERY IR, set by the
+# subs: a sub's valid band starts at the mic's 20 Hz floor, and that edge's
+# pre-ringing is the longest any channel needs.
+SESSION_ORIGIN_BAND = (MIC_RANGE_HZ[0], 120.0)
+
+
+def session_origin_samples(sr: int = SAMPLE_RATE) -> int:
+    """M for every IR of a session: max(10 ms, the subs' 99 % pre-ringing
+    with the smooth edge), rounded up to 10 ms (about 110-120 ms)."""
+    return origin_samples(SESSION_ORIGIN_BAND, sr=sr)
 
 
 def place_origin(ir: np.ndarray, origin: int) -> np.ndarray:

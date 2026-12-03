@@ -469,10 +469,10 @@ class MeasurementSession:
         self._speaker_caps: Dict[str, Any] = {}
         # Which FIR ran per speaker during the measurement (AE C4).
         self._fir_record: Dict[str, Any] = {}
-        # F-636 (c) (AE r2 ac9284e3, Arch N1/N5, AE 2026-12-03): t = 0 of
-        # each stored IR sits at sample M; one M per channel role ("main" /
-        # "sub"), fixed at the role's first IR and kept for the session.
-        self._ir_origin_role: Dict[str, int] = {}
+        # F-636 (c) (AE r2 ac9284e3, Arch N1/N5, AE 2026-12-03 final): t = 0
+        # of every stored IR sits at sample M, ONE M for the whole session
+        # (set by the subs' pre-ringing), fixed at the first IR.
+        self._ir_origin_session: Optional[int] = None
         self._ir_origin: Dict[str, int] = {}
 
         self._broadcast_queue: asyncio.Queue = asyncio.Queue(maxsize=256)
@@ -1903,16 +1903,15 @@ class MeasurementSession:
         slot = self._running_slot(ch.index)
         sr = self._config.sample_rate
         band = oc.valid_band(ref, sr=sr)
-        role = "sub" if (slot["slot"] or "").endswith("_lp.wav") else "main"
-        if role not in self._ir_origin_role:
-            self._ir_origin_role[role] = oc.origin_samples(band, sr=sr)
-            log.info("F-636 IR origin for %s IRs: %d samples (%.0f ms)", role,
-                     self._ir_origin_role[role], self._ir_origin_role[role] / sr * 1e3)
-        origin = self._ir_origin_role[role]
+        if self._ir_origin_session is None:
+            self._ir_origin_session = oc.session_origin_samples(sr=sr)
+            log.info("F-636 IR origin for this session: %d samples (%.0f ms)",
+                     self._ir_origin_session, self._ir_origin_session / sr * 1e3)
+        origin = self._ir_origin_session
         if band != (0.0, 0.0) and oc.origin_samples(band, sr=sr) > origin:
-            log.warning("F-636 %s pos %d: its pre-ringing needs %d samples, the %s "
-                        "origin is fixed at %d for this session", ch.name, pos,
-                        oc.origin_samples(band, sr=sr), role, origin)
+            log.warning("F-636 %s pos %d: its pre-ringing needs %d samples, the "
+                        "session origin is %d", ch.name, pos,
+                        oc.origin_samples(band, sr=sr), origin)
         if slot["fir"] is not None and band != (0.0, 0.0):
             ir = oc.divide_out_fir(ir, slot["fir"], band, sr=sr, origin=origin)
             divided = True
