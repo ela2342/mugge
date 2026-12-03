@@ -14,6 +14,8 @@ with exactly the settings of limiter-record.json:
 3. (F-627) out_latency is the same on all 4 instances (96 samples = the
    2 ms lookahead at 48 kHz) and a small impulse lands on the same output
    sample on all 4: the left and right mains (and the subs) stay aligned.
+4. NaN, +Inf and -Inf samples in -> exactly 0 out and no gain reduction
+   after them (Arch 7d6aaf8d: the lsp 1.2.25 LV2 port sanitizing).
 
 One mono instance per speaker channel (limiter_<node>), mono files.
 
@@ -133,6 +135,29 @@ def main(record_path, venue_path, work):
     print(f"{'PASS' if ok else 'FAIL'} out_latency {LATENCY} and impulse at {IMPULSE_AT + LATENCY} on all 4")
     if not ok:
         failures.append("latency differs")
+    # 4. NaN / +-Inf (Arch 7d6aaf8d point 3): lsp-plugins 1.2.25's LV2 wrapper
+    # sanitizes every audio port (non-finite -> +-0), so a non-finite sample
+    # leaves each limiter as exactly 0 and latches no gain reduction: the
+    # output equals, bit for bit, the run where those samples are 0. A future
+    # lsp bump that changes this (upstream master maps NaN -> -1e6) fails here.
+    t = np.arange(RATE // 10) / RATE
+    for inst in SIGNALS:
+        r = dict(rec["instances"][inst])
+        plugin = r.pop("plugin")
+        base = 0.5 * r["th"] * np.sin(2 * np.pi * 1000.0 * t)
+        bad, zero = base.copy(), base.copy()
+        idx = (1000, 1001, 1002, 2500)
+        for i, v in zip(idx, (np.nan, np.inf, -np.inf, np.nan)):
+            bad[i], zero[i] = v, 0.0
+        out_bad, _ = host(inst, r, plugin, bad, work, "nonfinite")
+        out_zero, _ = host(inst, r, plugin, zero, work, "nonfinite-ref")
+        hits = [float(out_bad[i + LATENCY]) for i in idx]
+        ok = (np.all(np.isfinite(out_bad)) and all(h == 0.0 for h in hits)
+              and np.array_equal(out_bad, out_zero))
+        print(f"{'PASS' if ok else 'FAIL'} {inst} NaN/+Inf/-Inf in -> exactly 0 out "
+              f"(at +{LATENCY}: {hits}), no gain reduction after (= the zeroed run)")
+        if not ok:
+            failures.append(f"{inst} non-finite")
     # Negative (AE + QE): a misspelled pinned setting must make the host fail,
     # never run on the plugin's default.
     r = dict(rec["instances"]["limiter_sub1_lp"])
