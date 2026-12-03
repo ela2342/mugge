@@ -80,14 +80,51 @@ def _recreate_chain():
                  NODES_TIMEOUT_S), "chain not recreated after the NaN test"
     if _wait(lambda: (_gm("watchdog_status").get("watchdog") or {}).get("latched"), 3.0):
         assert _gm("watchdog_unlatch").get("ok"), "watchdog_unlatch failed"
-    # GM re-links the new chain; the next case's ensure_dj_mode waits only
-    # 10 s (CI 47070719724: 49/51 links, Mixxx:out_1 -> AUX1 and out_5 -> AUX5
-    # missing). Wait up to 30 s here and name what is missing.
-    settled = _gm("await_settled", since_epoch=0, timeout_ms=30000)
-    if not settled.get("ok"):
-        links = _gm("get_links")
-        print(f"F-626 after the chain recreation GM did not converge: {settled}; "
-              f"get_links: {links}")
+    _resettle_dj()
+
+
+def _resettle_dj(tries: int = 3) -> None:
+    """GM re-links a recreated chain only partly within one await (CI
+    47070719724 49/51, 47076545532 48/51). Re-issue set_mode dj and wait
+    from ITS epoch, up to `tries` x 15 s; if GM still does not converge,
+    print the full pw-link -l, so the missing links can be named."""
+    last = None
+    for _ in range(tries):
+        epoch = _gm("set_mode", mode="dj").get("epoch", 0)
+        last = _gm("await_settled", since_epoch=epoch, timeout_ms=15000)
+        if last.get("ok"):
+            return
+    links = subprocess.run(["pw-link", "-l"], capture_output=True, text=True, timeout=10).stdout
+    print(f"F-626 GM did not converge after a chain recreation: {last}\npw-link -l:\n{links}")
+
+
+def _restore_chain(local_demo_url) -> None:
+    """After a NaN/Inf case: recreate the chain only if it did not recover.
+    Recovery (gate open, DJ tone): the mains read non-zero and not S32_MIN
+    in a fresh 1 s capture. Recreation is what GM re-links only partly, so
+    the cases avoid it when they can; the fact is printed for the AE."""
+    recovered = False
+    try:
+        _clear_watchdog()
+        _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})
+        status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
+        if status == 200 and body.get("ok") is True:
+            time.sleep(0.5)
+            with Capture("f626-cap-recover", fmt="s32") as cap:
+                time.sleep(1.0)
+                d = cap.read(min_frames=RATE // 4)
+            mains = d[-RATE // 2:, :2]
+            recovered = bool(np.any(mains)) and not bool(np.all(mains == S32_MIN))
+            print(f"F-626 after the case: chain recovered without recreation: {recovered} "
+                  f"(mains min {int(mains.min())}, max {int(mains.max())})")
+        else:
+            print(f"F-626 after the case: Open Gate refused ({status} {body}); recreating")
+    except Exception as exc:     # the recovery check must not mask the case's verdict
+        print(f"F-626 after the case: recovery check failed ({exc!r}); recreating")
+    finally:
+        _api_post(local_demo_url, "/api/v1/venue/gate/close")
+    if not recovered:
+        _recreate_chain()
 
 
 def _clear_watchdog():
@@ -175,7 +212,7 @@ def test_nan_reaches_the_sink_as_exactly_zero(local_demo_url, ensure_dj_mode, ga
             f"limit; {S32_MIN} = the unpatched f32 -> s32 conversion)")
     finally:
         _api_post(local_demo_url, "/api/v1/venue/gate/close")
-        _recreate_chain()
+        _restore_chain(local_demo_url)
 
 
 FS = 2.0 ** 31
@@ -243,4 +280,4 @@ def test_inf_reaches_the_outputs_as_exactly_zero(local_demo_url, ensure_dj_mode,
             f"the Inf plays (s32, signed raw): {bad}")
     finally:
         _api_post(local_demo_url, "/api/v1/venue/gate/close")
-        _recreate_chain()
+        _restore_chain(local_demo_url)
