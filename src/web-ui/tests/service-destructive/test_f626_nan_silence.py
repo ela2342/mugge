@@ -111,13 +111,18 @@ def _restore_chain(local_demo_url) -> None:
         status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
         if status == 200 and body.get("ok") is True:
             time.sleep(0.5)
+            live = [ch for ch, m in clamp_max().items() if m > 0]
+            # A two-tone on the speaker inputs (AE r2: the check includes the
+            # subs; the DJ tone is ~-136 dBFS on them).
             with Capture("f626-cap-recover", fmt="s32") as cap:
-                time.sleep(1.0)
-                d = cap.read(min_frames=RATE // 4)
-            mains = d[-RATE // 2:, :2]
-            recovered = bool(np.any(mains)) and not bool(np.all(mains == S32_MIN))
+                with Source("f626-recover", 0.0, 0.0, data=_two_tone_with_hit(None, 2.0)):
+                    time.sleep(1.8)
+                d = cap.read(min_frames=RATE // 2)
+            tail = d[-RATE // 2:]
+            per = {ch: (int(tail[:, ch].min()), int(tail[:, ch].max())) for ch in live}
+            recovered = all(np.any(tail[:, ch]) and not np.all(tail[:, ch] == S32_MIN) for ch in live)
             print(f"F-626 after the case: chain recovered without recreation: {recovered} "
-                  f"(mains min {int(mains.min())}, max {int(mains.max())})")
+                  f"(speakers with a live clamp {live}: min/max {per})")
         else:
             print(f"F-626 after the case: Open Gate refused ({status} {body}); recreating")
     except Exception as exc:     # the recovery check must not mask the case's verdict
@@ -294,19 +299,20 @@ def _envelope_db(x: np.ndarray, win: int = RATE // 10, hop: int = RATE // 100) -
     return out
 
 
-TWO_TONE_S = 5.0          # D3 source length; the hit is HIT_S into it
+TWO_TONE_S = 10.0         # D3 source length (AE r2 89904a37); the hit is HIT_S into it
 HIT_S = 2.5
 
 
-def _two_tone_with_hit(value: float) -> np.ndarray:
+def _two_tone_with_hit(value, seconds: float = None) -> np.ndarray:
     """AE (D3 change): 60 Hz + 1 kHz, each -20 dBFS, on the 4 speaker
     inputs (AUX0-3), so mains AND subs carry a real signal; HP/IEM inputs
     (AUX4-7) silent. ONE sample of `value` on all 8 inputs at HIT_S."""
-    t = np.arange(int(RATE * TWO_TONE_S)) / RATE
+    t = np.arange(int(RATE * (seconds or TWO_TONE_S))) / RATE
     tone = 0.1 * np.sin(2 * np.pi * 60 * t) + 0.1 * np.sin(2 * np.pi * 1000 * t)
     data = np.zeros((len(t), CH), dtype=np.float32)
     data[:, :4] = tone[:, None]
-    data[int(RATE * HIT_S), :] = value
+    if value is not None:
+        data[int(RATE * HIT_S), :] = value
     return data
 
 
@@ -317,7 +323,9 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
     sample on all 8 inputs, gate open, s32 capture (patched libspa checked).
     Pass on ALL 4 speaker channels: every sample within +-its live clamp,
     and the level (100 ms RMS, 10 ms hop) back within 0.5 dB of the pre-hit
-    level within 1 s of the hit. HP/IEM: exactly 0 throughout. Printed per
+    level within 1 s of the hit. AE r2 89904a37: 10 s source, the hit at
+    2.5 s, each speaker's return time reported ("NOT back within N s" when
+    it is still off at the window end). HP/IEM: exactly 0 throughout. Printed per
     channel: the pre-hit level, the peak, the deviation window and the
     recovery time."""
     hop = RATE // 100
@@ -357,14 +365,19 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
                 idx = np.nonzero(dev)[0]
                 base = hit - (RATE // 10) // hop
                 if idx.size == 0:
-                    r.update(deviation=None, recovery_s=0.0)
+                    r.update(deviation=None, return_s=0.0)
                 else:
                     first, last = base + int(idx[0]), base + int(idx[-1])
                     rs = (last - hit + 1) * hop / RATE
+                    window_s = (end - hit) * hop / RATE
                     r.update(deviation=[round((first - hit) * hop / RATE, 3),
                                         round((last - hit) * hop / RATE, 3)],
-                             recovery_s=round(rs, 3), min_db=round(float(e[first:last + 1].min()), 2))
-                    if rs > 1.0:
+                             min_db=round(float(e[first:last + 1].min()), 2))
+                    if last >= end - 2:   # still off at the end of the window
+                        r["return_s"] = f"NOT back within {window_s:.1f} s (the window end)"
+                    else:
+                        r["return_s"] = round(rs, 3)
+                    if last >= end - 2 or rs > 1.0:
                         slow[ch] = r
             else:
                 r["recovery"] = "silent slot (clamp 0): bound only"
