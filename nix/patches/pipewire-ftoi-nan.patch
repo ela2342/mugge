@@ -4,17 +4,17 @@
  
  #define ITOF(type,v,scale,offs) \
  	(((type)(v)) * (1.0f / (scale)) - (offs))
-+/* mugge F-626: a NaN sample becomes 0 (silence), not the clamp's lower
-+ * bound: SPA_CLAMPF is fminf(fmaxf(v, min), max) and fmaxf(NaN, min)
-+ * returns min, i.e. negative FULL SCALE at the output. +-Inf still clamp. */
-+static inline float f32_nan_to_zero(float v)
++/* mugge F-626/F-632 (AE r2): a NON-FINITE sample (NaN, +-Inf) becomes 0
++ * (silence): it is corrupted data, never a signal. SPA_CLAMPF is
++ * fminf(fmaxf(v, min), max): NaN gave the lower bound, Inf a bound: FULL SCALE. */
++static inline float f32_nonfinite_to_zero(float v)
 +{
-+	return isnan(v) ? 0.0f : v;
++	return isfinite(v) ? v : 0.0f;
 +}
 +
  #define FTOI(type,v,scale,offs,noise,min,max) \
 -	(type)f32_round(SPA_CLAMPF((v) * (scale) + (offs) + (noise), min, max))
-+	(type)f32_round(SPA_CLAMPF(f32_nan_to_zero(v) * (scale) + (offs) + (noise), min, max))
++	(type)f32_round(SPA_CLAMPF(f32_nonfinite_to_zero(v) * (scale) + (offs) + (noise), min, max))
  
  #define FMT_OPS_MAX_ALIGN	32u
  
@@ -24,13 +24,13 @@
  
  	if (in != NULL && out != NULL) {
  		unsigned long n;
-+		/* mugge F-632: a NaN sample becomes 0 (silence), not the clamp's
-+		 * lower limit: SPA_CLAMPF is fminf(fmaxf(v, min), max) and
-+		 * fmaxf(NaN, min) returns min, i.e. a sustained DC offset at
-+		 * -(limit). +-Inf still clamp; other values are unchanged. */
++		/* mugge F-632 (AE r2): a NON-FINITE sample (NaN, +-Inf) becomes 0
++		 * (silence), not a limit: SPA_CLAMPF is fminf(fmaxf(v, min), max),
++		 * so NaN gave the lower limit (a DC offset) and Inf a limit. It is
++		 * corrupted data, never a signal; finite values are unchanged. */
  		for (n = 0; n < SampleCount; n++)
 -			out[n] = SPA_CLAMPF(in[n], min, max);
-+			out[n] = isnan(in[n]) ? 0.0f : SPA_CLAMPF(in[n], min, max);
++			out[n] = isfinite(in[n]) ? SPA_CLAMPF(in[n], min, max) : 0.0f;
  	}
  	if (ctrl != NULL && notify != NULL)
  		notify[0] = SPA_CLAMPF(ctrl[0], min, max);

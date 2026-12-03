@@ -495,12 +495,14 @@ let
     { name = "PipeWire carries the F-626 NaN -> 0 output-conversion patch (a version bump must not drop it)"; ok =
         builtins.any (p: lib.hasSuffix "pipewire-ftoi-nan.patch" (toString p))
           (c.services.pipewire.package.patches or [ ]); }
-    { name = "the PipeWire patch in use carries the F-632 clamp NaN -> 0 line (clamp_run)"; ok = let
+    { name = "the PipeWire patch in use carries the F-632 clamp and FTOI non-finite -> 0 lines (clamp_run, fmt-ops.h; AE r2)"; ok = let
         nan = builtins.filter (p: lib.hasSuffix "pipewire-ftoi-nan.patch" (toString p))
           (c.services.pipewire.package.patches or [ ]); in
         builtins.length nan == 1
-        && lib.hasInfix "+\t\t\tout[n] = isnan(in[n]) ? 0.0f : SPA_CLAMPF(in[n], min, max);"
-             (builtins.readFile (builtins.head nan)); }
+        && lib.hasInfix "+\t\t\tout[n] = isfinite(in[n]) ? SPA_CLAMPF(in[n], min, max) : 0.0f;"
+             (builtins.readFile (builtins.head nan))
+        && lib.hasInfix "+\treturn isfinite(v) ? v : 0.0f;" (builtins.readFile (builtins.head nan))
+        && lib.hasInfix "f32_nonfinite_to_zero(v) * (scale)" (builtins.readFile (builtins.head nan)); }
     { name = "the backstop clamp is the LAST stage on every speaker channel: nothing linked after it, it is the conf output (F-632, AE)"; ok =
         lib.all (ch: countIn ''output = "clamp_${ch}:Out"'' convCode == 0
             && countIn ''"clamp_${ch}:Out"'' convCode == 1)
