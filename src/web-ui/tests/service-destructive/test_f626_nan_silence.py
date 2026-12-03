@@ -80,6 +80,14 @@ def _recreate_chain():
                  NODES_TIMEOUT_S), "chain not recreated after the NaN test"
     if _wait(lambda: (_gm("watchdog_status").get("watchdog") or {}).get("latched"), 3.0):
         assert _gm("watchdog_unlatch").get("ok"), "watchdog_unlatch failed"
+    # GM re-links the new chain; the next case's ensure_dj_mode waits only
+    # 10 s (CI 47070719724: 49/51 links, Mixxx:out_1 -> AUX1 and out_5 -> AUX5
+    # missing). Wait up to 30 s here and name what is missing.
+    settled = _gm("await_settled", since_epoch=0, timeout_ms=30000)
+    if not settled.get("ok"):
+        links = _gm("get_links")
+        print(f"F-626 after the chain recreation GM did not converge: {settled}; "
+              f"get_links: {links}")
 
 
 def _clear_watchdog():
@@ -130,9 +138,19 @@ def test_nan_reaches_the_sink_as_exactly_zero(local_demo_url, ensure_dj_mode, ga
             if gate == "closed":
                 _api_post(local_demo_url, "/api/v1/venue/gate/close")
                 time.sleep(0.5)
-            with Source("f626-nan", np.nan, 3.0):
-                time.sleep(1.5)
+            # A second, F32 capture of the same ports (diagnostic, not
+            # asserted): what the chain itself outputs, before any int
+            # conversion (NaN shows as NaN).
+            with Capture("f626-cap-nan-f32", fmt="f32") as raw:
+                with Source("f626-nan", np.nan, 3.0):
+                    time.sleep(1.5)
+                rawdata = raw.read(min_frames=RATE // 2)
             data = cap.read(min_frames=RATE)
+        rt = rawdata[-RATE // 2:]
+        print(f"F-626 gate {gate}: F32 chain output during NaN per channel: " + str({
+            ch: {"nan": int(np.isnan(rt[:, ch]).sum()), "inf": int(np.isinf(rt[:, ch]).sum()),
+                 "finite_nonzero": int(np.count_nonzero(np.isfinite(rt[:, ch]) & (rt[:, ch] != 0)))}
+            for ch in range(CH)}))
         head = data[HEAD]
         head_peak = np.abs(head.astype(np.int64)).max(axis=0)
         print(f"F-626 gate {gate}: same-capture tone peaks before the NaN: {head_peak.tolist()}")
@@ -141,8 +159,8 @@ def test_nan_reaches_the_sink_as_exactly_zero(local_demo_url, ensure_dj_mode, ga
             f"(a dead capture would read 0 and pass)")
         tail = data[-RATE // 2:]                # while the NaN plays
         bad = {ch: int(np.count_nonzero(tail[:, ch])) for ch in range(CH)}
-        lo = {ch: _dbfs(int(tail[:, ch].min())) for ch in range(CH)}
-        hi = {ch: _dbfs(int(tail[:, ch].max())) for ch in range(CH)}
+        lo = {ch: f"{int(tail[:, ch].min())} ({_dbfs(int(tail[:, ch].min()))})" for ch in range(CH)}
+        hi = {ch: f"{int(tail[:, ch].max())} ({_dbfs(int(tail[:, ch].max()))})" for ch in range(CH)}
         print(f"F-626 gate {gate}: non-zero samples per channel during NaN: {bad}, "
               f"min {lo}, max {hi}")
         assert all(n == 0 for n in bad.values()), (
