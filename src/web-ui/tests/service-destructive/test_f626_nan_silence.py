@@ -330,6 +330,14 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
     recovery time."""
     hop = RATE // 100
     try:
+        # F-642 (CM): every D3 case starts on a FRESH chain, so [+inf] does
+        # not inherit [nan]'s state (47162275195: the mains were "not back"
+        # in [+inf] from the start).
+        _recreate_chain()
+        settled = _gm("await_settled", since_epoch=_gm("set_mode", mode="dj").get("epoch", 0),
+                      timeout_ms=15000)
+        print(f"F-626 D3 {value}: starts on a fresh chain (recreated); GM settled: "
+              f"{settled.get('ok')} ({settled.get('actual')}/{settled.get('desired')})")
         _clear_watchdog()
         assert _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})[0] == 200
         status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
