@@ -15,7 +15,10 @@ import socket
 import pytest
 from playwright.sync_api import expect
 
-from fixtures.backend import tone_on_sw_tap  # noqa: F401  (fixture)
+from fixtures.backend import (  # noqa: F401  (fixtures)
+    tone_on_sw_tap,
+    virtual_gate_open,
+)
 from fixtures.ws_frames import install, wait_increasing
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
@@ -160,12 +163,15 @@ class TestDashboardVUMeters:
         wait_increasing(dashboard_page, dashboard_page.ws_frames, "/ws/monitoring")
         _any_meter_canvas_has_pixels(dashboard_page, "meters-dspout")
 
-    def test_spl_value_updates(self, dashboard_page):
+    def test_spl_value_updates(self, virtual_gate_open, dashboard_page):
         """The SPL hero value reads a NUMBER from live mic PCM.
 
         F-634: "attached and visible" passed with no data at all. local-demo
         has the UMIK-1 room sim, so /ws/pcm/monitor must deliver frames and
-        the hero must leave '--' for a numeric value.
+        the hero must leave '--' for a numeric value. The room sim's input is
+        the gated speaker outputs: with the gate closed the mic is digital
+        zero and the hero stays '--' by design (spl-global.js skips rms 0;
+        CI 46419378103), so the tone plays through the opened virtual gate.
         """
         _wait_for_ws_data(dashboard_page)
         wait_increasing(dashboard_page, dashboard_page.ws_frames, "/ws/pcm/monitor",
