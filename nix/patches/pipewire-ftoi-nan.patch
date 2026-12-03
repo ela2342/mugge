@@ -18,3 +18,19 @@
  
  #define FMT_OPS_MAX_ALIGN	32u
  
+--- a/spa/plugins/filter-graph/plugin_builtin.c
++++ b/spa/plugins/filter-graph/plugin_builtin.c
+@@ -1541,8 +1541,12 @@
+ 
+ 	if (in != NULL && out != NULL) {
+ 		unsigned long n;
++		/* mugge F-632: a NaN sample becomes 0 (silence), not the clamp's
++		 * lower limit: SPA_CLAMPF is fminf(fmaxf(v, min), max) and
++		 * fmaxf(NaN, min) returns min, i.e. a sustained DC offset at
++		 * -(limit). +-Inf still clamp; other values are unchanged. */
+ 		for (n = 0; n < SampleCount; n++)
+-			out[n] = SPA_CLAMPF(in[n], min, max);
++			out[n] = isnan(in[n]) ? 0.0f : SPA_CLAMPF(in[n], min, max);
+ 	}
+ 	if (ctrl != NULL && notify != NULL)
+ 		notify[0] = SPA_CLAMPF(ctrl[0], min, max);
