@@ -370,6 +370,32 @@ def _d3_dump(label: str) -> dict:
     return d
 
 
+D3_PROFILE = "bose-home-chn50p"
+
+
+def _activate_d3_profile(local_demo_url) -> tuple:
+    """Activate D3_PROFILE (publishes its 16k-tap crossover FIRs as a new
+    generation), set the loaded marker to it (as the unit's restart does,
+    test_f348), and read back the generation + its meta.json profile."""
+    store = Path(os.environ["MUGGE_COEFFS_DIR"])
+    marker = Path(os.environ["MUGGE_COEFFS_LOADED"])
+    status, body = _api_post(local_demo_url, f"/api/v1/speakers/profiles/{D3_PROFILE}/activate")
+    assert status == 200 and body.get("activated") is True, (status, body)
+    gen = os.readlink(store / "current")
+    assert gen == body.get("generation"), (gen, body.get("generation"))
+    marker.write_text(gen + "\n")
+    meta = json.loads((store / gen / "meta.json").read_text())
+    assert meta.get("profile") == D3_PROFILE, meta
+    return gen, meta.get("profile")
+
+
+def _generation_files(gen: str) -> dict:
+    """The generation's WAVs and their length in taps (frames)."""
+    import soundfile as sf
+    store = Path(os.environ["MUGGE_COEFFS_DIR"]) / gen
+    return {p.name: sf.info(str(p)).frames for p in sorted(store.glob("*.wav"))}
+
+
 TWO_TONE_S = 10.0         # D3 source length (AE r2 89904a37); the hit is HIT_S into it
 HIT_S = 2.5
 
@@ -404,10 +430,16 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
     recovery time."""
     hop = RATE // 100
     try:
+        # F-642 (AE): the coefficients D3 MEANS to test, not whatever an earlier
+        # test left active: bose-home-chn50p (the real 16k-tap sub FIR),
+        # activated here; the loaded marker = current, then a fresh chain.
+        gen, prof = _activate_d3_profile(local_demo_url)
         # F-642 (CM): every D3 case starts on a FRESH chain, so [+inf] does
         # not inherit [nan]'s state (47162275195: the mains were "not back"
         # in [+inf] from the start).
         _recreate_chain()
+        print(f"F-626 D3 {value}: coefficients: generation {gen}, profile {prof}, files "
+              f"{_generation_files(gen)}")
         settled = _gm("await_settled", since_epoch=_gm("set_mode", mode="dj").get("epoch", 0),
                       timeout_ms=15000)
         print(f"F-626 D3 {value}: starts on a fresh chain (recreated); GM settled: "
@@ -421,7 +453,7 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
         dumps = []
         with Capture("f626-cap-hit", fmt="s32") as cap:
             time.sleep(0.5)
-            with Source("f626-hit", 0.0, 0.0, data=_two_tone_with_hit(value)):
+            with Source("f626-hit", 0.0, 0.0, data=_two_tone_with_hit(value)) as src:
                 ts = time.monotonic()      # the hit is ~HIT_S after this (+ the link latency)
                 plan = [("before the hit", HIT_S - 0.4), ("right after", HIT_S + 0.2),
                         ("+1 s", HIT_S + 1.0), ("+5 s", HIT_S + 5.0)]
@@ -431,11 +463,17 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
                     if log_from is None:
                         log_from = _stack_offset()
                     dumps.append(_d3_dump(label))
+                # F-642 (AE): the playback must still run at the window end
+                # (0.5 s before the file end), so an early stop cannot recur
+                # silently.
+                time.sleep(max(0.0, ts + TWO_TONE_S - 0.5 - time.monotonic()))
+                playing_at_window_end = src.proc.poll() is None
                 # Play to the END of the file (F-642: stopping pw-play 0.3 s early
                 # put the stop inside the evaluation window, 47169775093).
                 time.sleep(max(0.0, ts + TWO_TONE_S + 0.3 - time.monotonic()))
             time.sleep(0.5)
             data = cap.read(min_frames=int(RATE * TWO_TONE_S))
+        assert playing_at_window_end, "D3: pw-play had stopped before the evaluation window ended"
         print(f"F-626 D3 {value} dump: " + json.dumps(dumps, default=str))
         print(f"F-626 D3 {value} stack log (GM / web UI) from before the hit to +5 s:\n"
               + "\n".join(_stack_lines(log_from)))
