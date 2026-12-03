@@ -256,7 +256,7 @@ SD_EXIT=0
 PI4AUDIO_PW_CONF_DIR="$XDG_CONFIG_HOME/pipewire/pipewire.conf.d" \
 MUGGE_COEFFS_DIR="$DEMO_BASE_DIR/coeffs-store" \
 MUGGE_COEFFS_LOADED="$DEMO_BASE_DIR/coeffs-loaded" \
-    "$E2E_PYTHON" -m pytest tests/service-destructive/ -v -rs --tb=short --destructive \
+    "$E2E_PYTHON" -m pytest tests/service-destructive/ -v -rs -rP --tb=short --destructive \
         --junitxml="$JUNIT_DIR/service-destructive.xml" "$@" || SD_EXIT=$?
 check_skip_budget service-destructive "$JUNIT_DIR/service-destructive.xml" "$SKIP_BUDGET_SD"
 
