@@ -387,9 +387,12 @@ def _two_tone_with_hit(value, seconds: float = None) -> np.ndarray:
     return data
 
 
-@pytest.mark.parametrize("value", [np.nan, np.inf], ids=["nan", "+inf"])
+@pytest.mark.parametrize("value", [None, np.nan, np.inf], ids=["none", "nan", "+inf"])
 def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, value):
-    """AE ruling 999ad5bb D3, with the AE's two-tone change: a 60 Hz + 1 kHz
+    """[none] (CM / AE, F-642): the same two-tone with NO hit, the control
+    for the level computation itself (it must show no deviation).
+
+    AE ruling 999ad5bb D3, with the AE's two-tone change: a 60 Hz + 1 kHz
     two-tone (each -20 dBFS) on the speaker inputs plus ONE NaN (or +Inf)
     sample on all 8 inputs, gate open, s32 capture (patched libspa checked).
     Pass on ALL 4 speaker channels: every sample within +-its live clamp,
@@ -428,7 +431,9 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
                     if log_from is None:
                         log_from = _stack_offset()
                     dumps.append(_d3_dump(label))
-                time.sleep(max(0.0, ts + TWO_TONE_S - 0.3 - time.monotonic()))
+                # Play to the END of the file (F-642: stopping pw-play 0.3 s early
+                # put the stop inside the evaluation window, 47169775093).
+                time.sleep(max(0.0, ts + TWO_TONE_S + 0.3 - time.monotonic()))
             time.sleep(0.5)
             data = cap.read(min_frames=int(RATE * TWO_TONE_S))
         print(f"F-626 D3 {value} dump: " + json.dumps(dumps, default=str))
@@ -442,7 +447,7 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
         assert rise.size, f"the two-tone never reached sub 1 (level {quiet:.1f} dBFS)"
         t0 = int(rise[0])                                  # in hops
         hit = t0 + int(HIT_S * RATE) // hop
-        end = t0 + int((TWO_TONE_S - 0.2) * RATE) // hop   # before the source ends
+        end = t0 + int((TWO_TONE_S - 0.5) * RATE) // hop   # 0.5 s before the source ends
         rec, over, slow = {}, {}, {}
         for ch in range(4):
             e = env[ch]
@@ -484,3 +489,69 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
         _api_post(local_demo_url, "/api/v1/venue/gate/close")
         _restore_chain(local_demo_url)
 
+
+
+def _live_settled() -> dict:
+    epoch = _gm("set_mode", mode="live").get("epoch", 0)
+    return _gm("await_settled", since_epoch=epoch, timeout_ms=15000)
+
+
+def _one_run_f32(local_demo_url, data: np.ndarray, name: str) -> np.ndarray:
+    """A fresh chain, GM in live mode (no app links into the convolver in
+    local-demo: our stream is its only input), gate open; F32 capture of
+    the 8 outputs while `data` plays."""
+    _recreate_chain(resettle=False)
+    settled = _live_settled()
+    print(f"F-642 NaN~0 {name}: fresh chain, GM live settled {settled.get('ok')} "
+          f"({settled.get('actual')}/{settled.get('desired')})")
+    _clear_watchdog()
+    assert _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})[0] == 200
+    status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
+    assert status == 200 and body.get("ok") is True, f"Open Gate failed in live mode: {status} {body}"
+    time.sleep(0.5)
+    try:
+        with Capture(f"f642-cap-{name}", fmt="f32") as cap:
+            time.sleep(0.3)
+            with Source(f"f642-src-{name}", 0.0, 0.0, data=data):
+                time.sleep(len(data) / RATE + 0.5)
+            return cap.read(min_frames=len(data))
+    finally:
+        _api_post(local_demo_url, "/api/v1/venue/gate/close")
+
+
+def test_nan_behaves_exactly_like_a_zero_sample(local_demo_url):
+    """AE (F-642, input scrubs): "a NaN behaves exactly like a zero
+    sample". The SAME input twice, on a fresh chain each time, with our
+    stream as the convolver's only input (GM live mode: in local-demo no app
+    is linked, so no other signal is summed at the input port, where a NaN
+    would zero it too): a 60 Hz + 1 kHz two-tone on the speaker inputs with
+    a 100 ms burst on all 8 inputs, NaN in run A, 0.0 in run B. Aligned at
+    the first non-zero output sample (exact on a silent background), every
+    output must match within 1e-7 FS; HP/IEM exactly 0 in both."""
+    n = int(RATE * 4.0)
+    t = np.arange(n) / RATE
+    base = np.zeros((n, CH), dtype=np.float32)
+    base[:, :4] = (0.1 * np.sin(2 * np.pi * 60 * t) + 0.1 * np.sin(2 * np.pi * 1000 * t))[:, None]
+    burst = slice(int(RATE * 1.5), int(RATE * 1.6))
+    a = base.copy(); a[burst, :] = np.nan
+    b = base.copy(); b[burst, :] = 0.0
+    try:
+        ra = _one_run_f32(local_demo_url, a, "nan")
+        rb = _one_run_f32(local_demo_url, b, "zero")
+    finally:
+        _resettle_dj()
+    def onset(x):
+        nz = np.nonzero(np.any(x[:, :4] != 0, axis=1))[0]
+        return int(nz[0]) if nz.size else None
+    oa, ob = onset(ra), onset(rb)
+    assert oa is not None and ob is not None, f"no signal in a capture (onsets {oa}, {ob})"
+    m = min(len(ra) - oa, len(rb) - ob, n)
+    xa, xb = ra[oa:oa + m].astype(np.float64), rb[ob:ob + m].astype(np.float64)
+    diff = {ch: float(np.nanmax(np.abs(xa[:, ch] - xb[:, ch]))) if not np.isnan(xa[:, ch]).any() else "NaN in run A"
+            for ch in range(CH)}
+    ears = {ch: (int(np.count_nonzero(ra[:, ch])), int(np.count_nonzero(rb[:, ch]))) for ch in range(4, CH)}
+    print(f"F-642 NaN~0: onsets A {oa} B {ob}, compared {m} frames; max |A-B| per channel {diff}; "
+          f"HP/IEM non-zero (A, B) {ears}")
+    bad = {ch: d for ch, d in diff.items() if not isinstance(d, float) or d > 1e-7}
+    assert not bad and not any(x or y for x, y in ears.values()), (
+        f"a NaN does not behave like a zero sample: max |A-B| {bad}; HP/IEM non-zero {ears}")
