@@ -83,16 +83,23 @@ class TestParseSpaConfig:
 class TestExtractTopology:
     def test_node_count(self, topology):
         # D-063: 8 convolver + 8 gain; limiter r4: + 3 limiters (mains stereo,
-        # sub1, sub2) + 4 backstop clamps; F-348 C5: + 4 speaker delays = 27
-        assert len(topology["nodes"]) == 27
+        # sub1, sub2) + 4 backstop clamps; F-348 C5: + 4 speaker delays;
+        # F-632 (AE 6cebac8e): + 4 HP/IEM backstop clamps = 31
+        assert len(topology["nodes"]) == 31
 
     def test_clamp_nodes(self, topology):
-        """Limiter r2/r4: the clamps are backstops AFTER the limiters, at the
-        channel ceiling + 0.5 dB (never the old +-1.0)."""
+        """Limiter r2/r4: the speaker clamps are backstops AFTER the limiters,
+        at the channel ceiling + 0.5 dB (never the old +-1.0). F-632 (AE
+        6cebac8e): the HP/IEM clamps after the gains are +-1.0 (NaN -> 0, not
+        a level limit)."""
         clamps = [n for n in topology["nodes"] if n["label"] == "clamp"]
         assert {n["name"] for n in clamps} == {
-            "clamp_left_hp", "clamp_right_hp", "clamp_sub1_lp", "clamp_sub2_lp"}
+            "clamp_left_hp", "clamp_right_hp", "clamp_sub1_lp", "clamp_sub2_lp",
+            "clamp_hp_l", "clamp_hp_r", "clamp_iem_l", "clamp_iem_r"}
         for n in clamps:
+            if n["name"] in ("clamp_hp_l", "clamp_hp_r", "clamp_iem_l", "clamp_iem_r"):
+                assert n["control"]["Min"] == -1.0 and n["control"]["Max"] == 1.0
+                continue
             # Owner rule #99: sub 2 has no speaker in the boot profile: silent (0).
             if n["name"] == "clamp_sub2_lp":
                 assert n["control"]["Max"] == 0.0
@@ -147,8 +154,9 @@ class TestExtractTopology:
 
     def test_link_count(self, topology):
         # 4 speaker channels conv -> delay -> gain -> limiter -> clamp (4
-        # links each, F-348 C5) + 4 HP/IEM conv -> gain = 20
-        assert len(topology["links"]) == 20
+        # links each, F-348 C5) + 4 HP/IEM conv -> gain -> clamp (2 links
+        # each, F-632) = 24
+        assert len(topology["links"]) == 24
 
     def test_link_pairing(self, topology):
         pairs = {(l["output_node"], l["input_node"]) for l in topology["links"]}
@@ -182,11 +190,10 @@ class TestExtractTopology:
         assert len(topology["outputs"]) == 8
 
     def test_outputs(self, topology):
-        """Speaker channels leave through their backstop clamp, HP/IEM
-        through their gain."""
+        """Every channel leaves through its backstop clamp (F-632: HP/IEM too)."""
         names = [o["node"] for o in topology["outputs"]]
         assert names[:4] == ["clamp_left_hp", "clamp_right_hp", "clamp_sub1_lp", "clamp_sub2_lp"]
-        assert names[4:] == ["gain_hp_l", "gain_hp_r", "gain_iem_l", "gain_iem_r"]
+        assert names[4:] == ["clamp_hp_l", "clamp_hp_r", "clamp_iem_l", "clamp_iem_r"]
         assert all(o["port"] == "Out" for o in topology["outputs"])
 
 

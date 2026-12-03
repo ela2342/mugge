@@ -87,12 +87,20 @@ class TestChips:
             "limiter or enter its power data.")
 
     def test_user_set(self):
-        """D-123 (UX r4 §1): amber "L ✎", never "ready"."""
+        """D-123 (UX r4 §1): amber "L ✎", never "ready". The tooltip states
+        facts only (team-lead): without power data, with it, or (record
+        unreadable) just the value."""
         ch = {**CHANNELS, "sub1_lp": {**CHANNELS["sub1_lp"], "limit": "user-set", "dbfs": -20.0}}
         out = li.chips(gm(channels=ch), None)
         assert states(out)["S1"] == "user_set"
+        assert out["chips"]["S1"]["words"] == "Limiter set by you: -20.00 dBFS."
+        out = li.chips(gm(channels=ch), None, None, {"S1": None})
         assert out["chips"]["S1"]["words"] == (
-            "Limiter set by you: -20.00 dBFS. Your value, not checked against this speaker.")
+            "Limiter set by you: -20.00 dBFS. Not checked against this speaker "
+            "(no power data).")
+        out = li.chips(gm(channels=ch), None, None, {"S1": -14.87})
+        assert out["chips"]["S1"]["words"] == (
+            "Limiter set by you: -20.00 dBFS (from speaker data: -14.87 dBFS).")
 
     def test_faults_beat_off(self):
         ch = {**CHANNELS, "sub1_lp": {**CHANNELS["sub1_lp"], "limit": "no-data"}}

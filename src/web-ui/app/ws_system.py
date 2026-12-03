@@ -112,7 +112,8 @@ def _limiter_section(app, cdsp_col) -> dict:
         notices = []
     speakers = {c: n["speaker"] for n in notices for c in n.get("chips", [])}
     out = limiter_indicators.chips(
-        gm_limiter, getattr(app.state, "backstop_detector", None), speakers)
+        gm_limiter, getattr(app.state, "backstop_detector", None), speakers,
+        limiter_notices.loaded_data_dbfs() if gm_limiter else None)
     out["notices"] = notices
     return out
 

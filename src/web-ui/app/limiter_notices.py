@@ -35,12 +35,12 @@ KIND_USER_SET = "user_set"
 # UX addendum ade8f7c7 §1, verbatim (box, Activate result line).
 NODATA_TEXT = ("No power data for {speaker}: this speaker stays silent until you "
                "set its limiter or enter its power data.")
-# UX r4 §2 ("set by you" line); with power data, team-lead: the owner's
-# value wins and the line shows both values.
-USER_SET_TEXT = ("Limiter for {speaker} set by you: {value} dBFS. Your value, not "
-                 "checked against this speaker.")
-USER_SET_WITH_DATA_TEXT = ("Limiter for {speaker} set by you (you: {value} dBFS; from "
-                           "data: {data} dBFS). Your value, not checked against this speaker.")
+# The "set by you" line (UX, facts only, = the L ✎ tooltips); with power
+# data the owner's value wins and the line shows both values (team-lead).
+USER_SET_TEXT = ("Limiter for {speaker} set by you: {value} dBFS. Not checked "
+                 "against this speaker (no power data).")
+USER_SET_WITH_DATA_TEXT = ("Limiter for {speaker} set by you: {value} dBFS (from "
+                           "speaker data: {data} dBFS).")
 # UX r4 §2: never capped silently.
 CAPPED_TEXT = " Set to the amp limit, {cap} dBFS."
 # The field's note (owner via team-lead, verbatim; the only text under it).
@@ -145,6 +145,34 @@ def attach_speakers(slots: dict, profile: dict | None) -> dict:
 
 
 # -- Status bar (/ws/system) ---------------------------------------------------
+
+_RECORD_CACHE: dict[str, dict] = {}
+
+
+def loaded_data_dbfs(store=None) -> dict:
+    """chip -> data_dbfs of each USER-SET slot in the loaded generation's
+    limiter.json (None = no power data), the record GM applies. A generation
+    never changes, so it is cached by name. {} if it can't be read."""
+    import json
+    try:
+        if store is None:
+            from room_correction import coeffs_store as store
+        gen = store.loaded_generation()
+        if not gen:
+            return {}
+        if gen not in _RECORD_CACHE:
+            rec = json.loads((store.root() / gen / "limiter.json").read_text())
+            _RECORD_CACHE[gen] = rec.get("slots") or {}
+        slots = _RECORD_CACHE[gen]
+    except Exception:
+        return {}
+    out = {}
+    for slot, (chip, _) in SLOT_CHIPS.items():
+        e = slots.get(slot) or {}
+        if e.get("limit") == LIMIT_USER_SET and "data_dbfs" in e:
+            out[chip] = e["data_dbfs"]
+    return out
+
 
 _PROFILE_CACHE: dict[str, tuple[float, dict, dict]] = {}
 _CACHE_S = 10.0

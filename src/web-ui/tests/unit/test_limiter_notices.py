@@ -49,8 +49,8 @@ def test_user_set_with_data_shows_both_and_the_cap():
     n = [x for x in ln.notices(SLOTS, PROFILE, IDENTITIES) if x["kind"] == "user_set"]
     assert len(n) == 1 and n[0]["chips"] == ["S1"] and n[0]["clamped"] is True
     assert n[0]["text"] == (
-        "Limiter for S218 (Sub 1) set by you (you: -2.90 dBFS; from data: -14.87 dBFS). "
-        "Your value, not checked against this speaker. Set to the amp limit, -2.90 dBFS.")
+        "Limiter for S218 (Sub 1) set by you: -2.90 dBFS (from speaker data: -14.87 dBFS). "
+        "Set to the amp limit, -2.90 dBFS.")
     assert n[0]["field_note"] is None    # it has data: the no-data sentence is not true
 
 
@@ -60,7 +60,7 @@ def test_user_set_without_data():
                                       "amp_clip_cap_dbfs": -4.2}}
     n = ln.notices(slots, PROFILE, IDENTITIES)
     assert n[0]["text"] == ("Limiter for Wideband Self-Built v1 (Left) set by you: -25.00 dBFS. "
-                            "Your value, not checked against this speaker.")
+                            "Not checked against this speaker (no power data).")
     assert n[0]["field_note"].startswith("No power data for this speaker")
 
 
@@ -157,3 +157,26 @@ def test_active_profile_endpoint(client, tmp_path, monkeypatch):
     (tmp_path / "current").symlink_to("g3")
     assert client.get("/api/v1/speakers/active-profile").json() == {
         "profile": "pa-2way-80hz-s218", "generation": "g3"}
+
+
+def test_loaded_data_dbfs_from_the_loaded_record(tmp_path):
+    """The chips' Y comes from the loaded generation's limiter.json (what GM
+    applies): user-set slots only; None = no power data; cached by name."""
+    import json
+    import types
+    gen = tmp_path / "g4"
+    gen.mkdir()
+    (gen / "limiter.json").write_text(json.dumps({"slots": {
+        "combined_left_hp.wav": {"limit": "user-set", "data_dbfs": None},
+        "combined_right_hp.wav": {"limit": "user-set", "data_dbfs": -33.85},
+        "combined_sub1_lp.wav": {"limit": "amp", "data_dbfs": -14.87},
+        "combined_sub2_lp.wav": {"limit": "no-speaker"}}}))
+    store = types.SimpleNamespace(loaded_generation=lambda: "g4", root=lambda: tmp_path)
+    ln._RECORD_CACHE.clear()
+    assert ln.loaded_data_dbfs(store) == {"L": None, "R": -33.85}
+    (gen / "limiter.json").write_text("garbage")      # immutable: the cache holds
+    assert ln.loaded_data_dbfs(store) == {"L": None, "R": -33.85}
+    ln._RECORD_CACHE.clear()
+    assert ln.loaded_data_dbfs(store) == {}            # unreadable: unknown
+    none = types.SimpleNamespace(loaded_generation=lambda: None, root=lambda: tmp_path)
+    assert ln.loaded_data_dbfs(none) == {}

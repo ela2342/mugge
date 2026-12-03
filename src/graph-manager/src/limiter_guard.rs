@@ -10,8 +10,9 @@
 //!   (ovs, lk, at, rt, mode, knee, boost, alr, g_in, g_out, dith, and since
 //!   F-607 enabled, extsc, scp, and slink on the stereo mains) differs:
 //!   "limiter mismatch" (S3).
-//! Since F-348 the open_gate order lives in open_guard.rs: the limiters boot
-//! at the lowest shipped ceiling and GM writes the loaded generation's th,
+//! Since F-348 the open_gate order lives in open_guard.rs: every limiter
+//! boots at its own speaker + amp value (a slot without that data silent,
+//! D-124) and GM writes the loaded generation's th,
 //! clamps and delays (replacing r4's "GM never writes th"); this module keeps
 //! the record parser, `status_json` and the r4 checks below. The check runs once per open_gate request,
 //! on the convolver node's Props params (the same `pw-dump` source as the
@@ -43,7 +44,8 @@ pub struct LimiterRecord {
     /// the slot carried an all-zero FIR (nothing passes).
     pub f_max_hz: BTreeMap<String, Option<f64>>,
     /// Speaker slot file -> its node, ceiling and limit source (UX r2
-    /// b8717e63 indicators: per-channel ceilings, "fail-safe" = 5b).
+    /// b8717e63 indicators: per-channel ceilings; the old 5b "fail-safe"
+    /// state is gone, owner rule #99 / D-124).
     pub slots: BTreeMap<String, SlotInfo>,
     /// `clamp_<node>` -> its level (linear).
     pub backstop: BTreeMap<String, f64>,

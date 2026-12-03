@@ -529,9 +529,17 @@
           test-signal-gen = signal-gen;
           # AE limiter r4 Q2: the LSP limiters offline with the record's settings.
           limiter-offline = import ./nix/checks/limiter-offline.nix { inherit pkgs; };
-          # F-626: NaN -> 0 at the f32 -> int conversion (patched vs unpatched).
+          # F-626/F-632 (AE r2, Arch 011d20a6): NaN/+-Inf -> 0 in the BUILT
+          # audioconvert (-Ofast) and clamp plugins, stock PipeWire as the
+          # negative control, plus the source tests at -O2 and -Ofast.
           pipewire-ftoi-nan = import ./nix/checks/pipewire-ftoi-nan.nix {
-            inherit pkgs; pwSrc = pwUnstable.src; };
+            # B (F-554): pwUnstable is mkPipewire = 1.6.12, so pwSrc is the 1.6.12
+            # source; stock = nixos-26.11's unpatched pkgs.pipewire.
+            inherit pkgs; pwSrc = pwUnstable.src; stock = pkgs.pipewire;
+            patched = { local-demo = pipewire-patched; }
+              // pkgs.lib.optionalAttrs (system == "aarch64-linux") {
+                pi5 = self.nixosConfigurations.mugge-pi5-deploy.config.services.pipewire.package; };
+          };
           # F-574: the USBStreamer clock selector -> Internal before PipeWire.
           f574-usbstreamer-clock = import ./nix/checks/f574-usbstreamer-clock.nix {
             inherit pkgs; inherit (self) nixosConfigurations; };

@@ -5,9 +5,12 @@ in its f32 -> s32 conversion (audioconvert fmt-ops.h FTOI: fmaxf(NaN, min)
 = min). Our patch (nix/patches/pipewire-ftoi-nan.patch) maps NaN to 0.
 
 The test, on the local-demo stack (a new destructive file, outside F-614):
-1. an 8-channel S32 test sink is linked to the convolver's 8 outputs; the
-   capture asks for s32, so every sample goes through the patched f32 ->
-   s32 conversion;
+1. a pw-record stream is linked to the convolver's 8 outputs and asks for
+   s32, so every sample goes through the patched f32 -> s32 conversion
+   (libpipewire's audioconvert). Both ends are hand-linked streams
+   (fixtures/chain_io.py): WirePlumber links no playback stream (F-318) and
+   GM keeps only stream links on its nodes (F-164); the earlier null-sink
+   capture got 0 frames (CI 46376312734);
 2. positive control: with the gate open and the stack's tone playing, the
    speaker channels carry a non-zero signal (the path is live);
 3. NaN is injected into all 8 convolver inputs (an f32 stream of NaN);
@@ -18,7 +21,6 @@ recreated afterwards (a separate filter-chain client, as the other tests in
 this directory do) and the watchdog latch that causes is cleared.
 """
 
-import json
 import os
 import shutil
 import subprocess
@@ -28,7 +30,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import soundfile as sf
 
 from fixtures.backend import (  # noqa: F401
     BACKEND_TYPE,
@@ -39,42 +40,20 @@ from fixtures.backend import (  # noqa: F401
     _rpc_call,
     virtual_stack_refusal,
 )
+from fixtures.chain_io import (
+    CH, CONVOLVER, CONVOLVER_OUT, RATE, TIMEOUT_S, Capture, Source, clamp_max, node_ids, wait,
+)
 
 pytestmark = [pytest.mark.service_integration, pytest.mark.destructive,
               pytest.mark.needs_pw]
 
-CONVOLVER = "pi4audio-convolver"
-CONVOLVER_OUT = "pi4audio-convolver-out"
-SINK = "f626-s32-sink"
-CH = 8
-RATE = 48000
-NODES_TIMEOUT_S = 10.0
+NODES_TIMEOUT_S = TIMEOUT_S
 S32_MIN = -2147483648
+_node_ids, _wait = node_ids, wait
 
 
 def _gm(cmd: str, **fields) -> dict:
     return _rpc_call("127.0.0.1", GM_PORT, {"cmd": cmd, **fields})
-
-
-def _wait(predicate, timeout: float):
-    deadline = time.monotonic() + timeout
-    while True:
-        value = predicate()
-        if value or time.monotonic() >= deadline:
-            return value
-        time.sleep(0.1)
-
-
-def _node_ids(name: str) -> list[int]:
-    return [o["id"] for o in _pw_dump()
-            if o.get("type") == "PipeWire:Interface:Node"
-            and ((o.get("info") or {}).get("props") or {}).get("node.name") == name]
-
-
-def _run(*args, timeout=10):
-    out = subprocess.run(list(args), capture_output=True, text=True, timeout=timeout)
-    assert out.returncode == 0, f"{args}: {out.stderr}"
-    return out.stdout
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -84,54 +63,7 @@ def _virtual_stack_only():
         pytest.fail(f"Refusing to inject NaN: {refusal}", pytrace=False)
 
 
-@pytest.fixture()
-def s32_sink():
-    """An 8-channel S32 null sink fed by the convolver's 8 outputs."""
-    positions = ",".join(f"AUX{i}" for i in range(CH))
-    _run("pw-cli", "create-node", "adapter",
-         "{ factory.name = support.null-audio-sink node.name = " + SINK
-         + " media.class = Audio/Sink audio.format = S32LE audio.rate = 48000"
-         + f" audio.channels = {CH} audio.position = [ {positions} ] object.linger = true"
-         + " monitor.passthrough = true }")
-    assert _wait(lambda: _node_ids(SINK), NODES_TIMEOUT_S), "test sink not created"
-    for i in range(CH):
-        _run("pw-link", f"{CONVOLVER_OUT}:output_AUX{i}", f"{SINK}:playback_AUX{i}")
-    yield
-    for node in _node_ids(SINK):
-        subprocess.run(["pw-cli", "destroy", str(node)], capture_output=True, timeout=5)
-
-
-def _capture(seconds: float, during=None) -> np.ndarray:
-    """Record the sink as s32 (the patched f32 -> s32 conversion)."""
-    out = Path(tempfile.mkdtemp(prefix="f626-")) / "cap.wav"
-    rec = subprocess.Popen(["pw-record", "--target", SINK, "-P", "{ stream.capture.sink = true }",
-                            "--format", "s32", "--rate", str(RATE), "--channels", str(CH), str(out)],
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    time.sleep(0.5)
-    if during:
-        during()
-    time.sleep(seconds)
-    rec.terminate()
-    _, err = rec.communicate(timeout=5)
-    diag = (f"pw-record rc={rec.returncode}, stderr: "
-            f"{err.decode(errors='replace')[-1500:]!r}; "
-            f"file {out.stat().st_size if out.exists() else 'missing'} bytes")
-    assert out.exists(), f"no capture file: {diag}"
-    data, sr = sf.read(str(out), dtype="int32", always_2d=True)
-    assert sr == RATE and data.shape[1] == CH, (sr, data.shape, diag)
-    assert len(data) > RATE // 4, f"capture too short: {len(data)} frames; {diag}"
-    return data
-
-
-def _play_nan(seconds: float) -> subprocess.Popen:
-    src = Path(tempfile.mkdtemp(prefix="f626-nan-")) / "nan.wav"
-    sf.write(str(src), np.full((int(RATE * seconds), CH), np.nan, dtype=np.float32),
-             RATE, subtype="FLOAT")
-    return subprocess.Popen(["pw-play", "--target", CONVOLVER, str(src)],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
-
-def _recreate_chain():
+def _recreate_chain(resettle: bool = True):
     """The NaN poisons the convolver state: a fresh chain (separate client)."""
     conf = Path(os.environ["PI4AUDIO_PW_CONF_DIR"]) / "30-convolver.conf"
     for name in (CONVOLVER_OUT, CONVOLVER):
@@ -148,31 +80,303 @@ def _recreate_chain():
                  NODES_TIMEOUT_S), "chain not recreated after the NaN test"
     if _wait(lambda: (_gm("watchdog_status").get("watchdog") or {}).get("latched"), 3.0):
         assert _gm("watchdog_unlatch").get("ok"), "watchdog_unlatch failed"
+    if resettle:
+        _resettle_dj()
 
 
-def test_nan_reaches_the_sink_as_exactly_zero(s32_sink, local_demo_url):
+def _resettle_dj(tries: int = 3) -> None:
+    """GM re-links a recreated chain only partly within one await (CI
+    47070719724 49/51, 47076545532 48/51). Re-issue set_mode dj and wait
+    from ITS epoch, up to `tries` x 15 s; if GM still does not converge,
+    print the full pw-link -l, so the missing links can be named."""
+    last = None
+    for _ in range(tries):
+        epoch = _gm("set_mode", mode="dj").get("epoch", 0)
+        last = _gm("await_settled", since_epoch=epoch, timeout_ms=15000)
+        if last.get("ok"):
+            return
+    links = subprocess.run(["pw-link", "-l"], capture_output=True, text=True, timeout=10).stdout
+    print(f"F-626 GM did not converge after a chain recreation: {last}\npw-link -l:\n{links}")
+
+
+def _restore_chain(local_demo_url) -> None:
+    """After a NaN/Inf case: recreate the chain only if it did not recover.
+    Recovery (gate open, DJ tone): the mains read non-zero and not S32_MIN
+    in a fresh 1 s capture. Recreation is what GM re-links only partly, so
+    the cases avoid it when they can; the fact is printed for the AE."""
+    recovered = False
+    try:
+        _clear_watchdog()
+        _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})
+        status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
+        if status == 200 and body.get("ok") is True:
+            time.sleep(0.5)
+            with Capture("f626-cap-recover", fmt="s32") as cap:
+                time.sleep(1.0)
+                d = cap.read(min_frames=RATE // 4)
+            mains = d[-RATE // 2:, :2]
+            recovered = bool(np.any(mains)) and not bool(np.all(mains == S32_MIN))
+            print(f"F-626 after the case: chain recovered without recreation: {recovered} "
+                  f"(mains min {int(mains.min())}, max {int(mains.max())})")
+        else:
+            print(f"F-626 after the case: Open Gate refused ({status} {body}); recreating")
+    except Exception as exc:     # the recovery check must not mask the case's verdict
+        print(f"F-626 after the case: recovery check failed ({exc!r}); recreating")
+    finally:
+        _api_post(local_demo_url, "/api/v1/venue/gate/close")
+    if not recovered:
+        _recreate_chain()
+
+
+def _clear_watchdog():
+    """A latch left by an earlier case (or test) refuses Open Gate (400)."""
+    if (_gm("watchdog_status").get("watchdog") or {}).get("latched"):
+        assert _gm("watchdog_unlatch").get("ok"), "watchdog_unlatch failed"
+
+
+# The capture records from its links on: ~0.3 s (Capture.__enter__) + 1.0 s
+# of the tone with the gate open before anything changes. This window of it
+# is the same-capture positive control (QE 5a385b5b (1)).
+HEAD = slice(RATE // 4, RATE)
+
+
+def _dbfs(v: int) -> str:
+    return "0" if v == 0 else f"{20 * np.log10(abs(v) / 2**31):.1f} dBFS"
+
+
+@pytest.mark.parametrize("gate", ["open", "closed"])
+def test_nan_reaches_the_sink_as_exactly_zero(local_demo_url, ensure_dj_mode, gate):
+    """DJ mode (ensure_dj_mode): only then is the stack's tone (the fake
+    Mixxx) linked into the convolver; after test_f320e's GM restart GM is in
+    standby, and every capture read 0 (CI 46420366823, control peaks all 0).
+
+    H1 (AD; Arch 2d6cbf4f, AE): NaN into all 8 inputs -> exactly 0 on all 8
+    outputs. Gate OPEN: the builtin clamp turned a NaN into its lower limit
+    (sustained DC at -(th + 0.5 dB)) before the clamp fix, so this case is
+    the negative control on an unpatched build. Gate CLOSED: linear Mult 0
+    clears the buffer."""
     try:
         # Positive control: the gate open, the stack's tone -> non-zero.
+        _clear_watchdog()
         assert _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})[0] == 200
         status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
         assert status == 200 and body.get("ok") is True, f"Open Gate failed: {status} {body}"
-        live = _capture(1.0)
+        with Capture("f626-cap-live", fmt="s32") as cap:
+            time.sleep(1.0)
+            live = cap.read(min_frames=RATE // 4)
         peak = np.abs(live.astype(np.int64)).max(axis=0)
         print(f"F-626 control peaks per channel: {peak.tolist()}")
         assert peak[:2].max() > 0, f"no signal on the mains with the gate open: {peak}"
 
-        # NaN into all 8 inputs: exactly 0 on all 8 outputs.
-        player = []
-        data = _capture(1.5, during=lambda: (player.append(_play_nan(3.0)), time.sleep(0.5)))
-        tail = data[len(data) // 2:]            # while the NaN plays
+        # ONE capture (QE 5a385b5b (1)): first the tone with the gate open on
+        # this very recorder, so a dead or empty capture cannot pass; then
+        # (closed case) the gate closes; then NaN into all 8 inputs.
+        with Capture("f626-cap-nan", fmt="s32") as cap:
+            time.sleep(1.0)
+            if gate == "closed":
+                _api_post(local_demo_url, "/api/v1/venue/gate/close")
+                time.sleep(0.5)
+            # A second, F32 capture of the same ports (diagnostic, not
+            # asserted): what the chain itself outputs, before any int
+            # conversion (NaN shows as NaN).
+            with Capture("f626-cap-nan-f32", fmt="f32") as raw:
+                with Source("f626-nan", np.nan, 3.0):
+                    time.sleep(1.5)
+                rawdata = raw.read(min_frames=RATE // 2)
+            data = cap.read(min_frames=RATE)
+        rt = rawdata[-RATE // 2:]
+        raw_stats = {
+            ch: {"nan": int(np.isnan(rt[:, ch]).sum()), "inf": int(np.isinf(rt[:, ch]).sum()),
+                 "finite_nonzero": int(np.count_nonzero(np.isfinite(rt[:, ch]) & (rt[:, ch] != 0)))}
+            for ch in range(CH)}
+        print(f"F-626 gate {gate}: F32 chain output during NaN per channel: {raw_stats}")
+        # F-632 (AE 6cebac8e): with a backstop clamp last on all 8 channels,
+        # the chain output itself is exactly 0.0 in F32 (any consumer), not
+        # only after the f32 -> s32 conversion.
+        raw_bad = {ch: v for ch, v in raw_stats.items() if v["nan"] or v["inf"] or v["finite_nonzero"]}
+        assert not raw_bad, f"gate {gate}: the F32 chain output is not exactly 0 during NaN: {raw_bad}"
+        head = data[HEAD]
+        head_peak = np.abs(head.astype(np.int64)).max(axis=0)
+        print(f"F-626 gate {gate}: same-capture tone peaks before the NaN: {head_peak.tolist()}")
+        assert head_peak[:2].max() > 0, (
+            f"the NaN capture shows no tone on the mains before the NaN: {head_peak} "
+            f"(a dead capture would read 0 and pass)")
+        tail = data[-RATE // 2:]                # while the NaN plays
         bad = {ch: int(np.count_nonzero(tail[:, ch])) for ch in range(CH)}
-        mins = {ch: int(tail[:, ch].min()) for ch in range(CH)}
-        print(f"F-626 non-zero samples per channel during NaN: {bad}, minimum {mins}")
+        lo = {ch: f"{int(tail[:, ch].min())} ({_dbfs(int(tail[:, ch].min()))})" for ch in range(CH)}
+        hi = {ch: f"{int(tail[:, ch].max())} ({_dbfs(int(tail[:, ch].max()))})" for ch in range(CH)}
+        print(f"F-626 gate {gate}: non-zero samples per channel during NaN: {bad}, "
+              f"min {lo}, max {hi}")
         assert all(n == 0 for n in bad.values()), (
-            f"NaN did not reach the sink as 0 (unpatched it is {S32_MIN}): "
-            f"non-zero {bad}, minimum {mins}")
-        for p in player:
-            p.terminate()
+            f"gate {gate}: NaN did not reach the outputs as exactly 0: non-zero {bad}, "
+            f"min {lo}, max {hi} (a negative DC on the speakers = the clamp's lower "
+            f"limit; {S32_MIN} = the unpatched f32 -> s32 conversion)")
     finally:
         _api_post(local_demo_url, "/api/v1/venue/gate/close")
-        _recreate_chain()
+        _restore_chain(local_demo_url)
+
+
+FS = 2.0 ** 31
+RECOVER_S = 0.1          # AE: back to normal within 100 ms after the Inf stops
+
+
+@pytest.mark.parametrize("gate", ["open", "closed"])
+@pytest.mark.parametrize("sign", [1, -1], ids=["+inf", "-inf"])
+def test_inf_reaches_the_outputs_as_exactly_zero(local_demo_url, ensure_dj_mode, gate, sign):
+    """AE r2 (cdbe66bb) (d), superseding the Inf acceptance of 38655680:
+    +-Inf into all 8 inputs -> EXACTLY 0 on ALL 8 outputs in s32 while it
+    plays, gate open and closed (the clamp and FTOI fixes map every
+    non-finite value to 0). Recorded, not asserted: the clamp limits and,
+    after the Inf stops, whether the tone comes back or the chain stays
+    silent."""
+    try:
+        _clear_watchdog()
+        assert _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})[0] == 200
+        status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
+        assert status == 200 and body.get("ok") is True, f"Open Gate failed: {status} {body}"
+        time.sleep(0.5)
+        limit = clamp_max()
+        with Capture("f626-cap-inf", fmt="s32") as cap:
+            time.sleep(1.0)
+            if gate == "closed":
+                _api_post(local_demo_url, "/api/v1/venue/gate/close")
+                time.sleep(0.5)
+            with Source("f626-inf", sign * np.inf, 2.0):
+                time.sleep(1.0)
+            stop_t = time.monotonic()
+            time.sleep(1.0)
+            end_t = time.monotonic()
+            data = cap.read(min_frames=2 * RATE)
+        head = data[HEAD]
+        assert np.abs(head.astype(np.int64)).max(axis=0)[:2].max() > 0, (
+            "the Inf capture shows no tone on the mains before the Inf (dead capture)")
+        x = data.astype(np.float64) / FS
+        # The capture ends ~1 s after the Inf stopped (the stop is right after end_t).
+        tail_from = len(x) - int((end_t - stop_t) * RATE)
+        during = x[max(0, tail_from - RATE // 2):tail_from]
+        after = x[tail_from + int(RECOVER_S * RATE):]
+        pre = x[HEAD]                           # the tone before the Inf
+        rec = {}
+        for ch in range(CH):
+            rms_pre = float(np.sqrt(np.mean(pre[:, ch] ** 2)))
+            rms_after = float(np.sqrt(np.mean(after[:, ch] ** 2)))
+            if not np.any(after[:, ch]):
+                state = "exactly 0 (chain poisoned, silent)"
+            elif rms_pre > 0 and abs(20 * np.log10(max(rms_after, 1e-30) / rms_pre)) <= 1.0:
+                state = "tone again (RMS within 1 dB)"
+            else:
+                state = "other"
+            rec[ch] = {"during_peak": float(np.abs(during[:, ch]).max()),
+                       "after_peak": float(np.abs(after[:, ch]).max()),
+                       "after_dc": float(after[:, ch].mean()),
+                       "rms_pre": rms_pre, "rms_after": rms_after,
+                       "after_state": state}      # AE: recorded, not asserted
+        print(f"F-626 Inf sign={sign} gate={gate} clamp={limit} per channel: {rec}")
+        raw_during = data[max(0, tail_from - RATE // 2):tail_from]
+        bad = {ch: {"nonzero": int(np.count_nonzero(raw_during[:, ch])),
+                    "min": int(raw_during[:, ch].min()), "max": int(raw_during[:, ch].max())}
+               for ch in range(CH) if np.any(raw_during[:, ch])}
+        assert not bad, (
+            f"{'+' if sign > 0 else '-'}Inf, gate {gate}: not exactly 0 on all 8 outputs while "
+            f"the Inf plays (s32, signed raw): {bad}")
+    finally:
+        _api_post(local_demo_url, "/api/v1/venue/gate/close")
+        _restore_chain(local_demo_url)
+
+
+def _envelope_db(x: np.ndarray, win: int = RATE // 10, hop: int = RATE // 100) -> np.ndarray:
+    """RMS level (dBFS) of x in `win`-sample windows every `hop` samples."""
+    n = max(0, (len(x) - win) // hop + 1)
+    out = np.empty(n)
+    for i in range(n):
+        seg = x[i * hop:i * hop + win]
+        out[i] = 20 * np.log10(max(float(np.sqrt(np.mean(seg ** 2))), 1e-12))
+    return out
+
+
+TWO_TONE_S = 5.0          # D3 source length; the hit is HIT_S into it
+HIT_S = 2.5
+
+
+def _two_tone_with_hit(value: float) -> np.ndarray:
+    """AE (D3 change): 60 Hz + 1 kHz, each -20 dBFS, on the 4 speaker
+    inputs (AUX0-3), so mains AND subs carry a real signal; HP/IEM inputs
+    (AUX4-7) silent. ONE sample of `value` on all 8 inputs at HIT_S."""
+    t = np.arange(int(RATE * TWO_TONE_S)) / RATE
+    tone = 0.1 * np.sin(2 * np.pi * 60 * t) + 0.1 * np.sin(2 * np.pi * 1000 * t)
+    data = np.zeros((len(t), CH), dtype=np.float32)
+    data[:, :4] = tone[:, None]
+    data[int(RATE * HIT_S), :] = value
+    return data
+
+
+@pytest.mark.xfail(strict=True, reason="F-642: sub return after a single non-finite sample; open P1")
+@pytest.mark.parametrize("value", [np.nan, np.inf], ids=["nan", "+inf"])
+def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, value):
+    """AE ruling 999ad5bb D3, with the AE's two-tone change: a 60 Hz + 1 kHz
+    two-tone (each -20 dBFS) on the speaker inputs plus ONE NaN (or +Inf)
+    sample on all 8 inputs, gate open, s32 capture (patched libspa checked).
+    Pass on ALL 4 speaker channels: every sample within +-its live clamp,
+    and the level (100 ms RMS, 10 ms hop) back within 0.5 dB of the pre-hit
+    level within 1 s of the hit. HP/IEM: exactly 0 throughout. Printed per
+    channel: the pre-hit level, the peak, the deviation window and the
+    recovery time."""
+    hop = RATE // 100
+    try:
+        _clear_watchdog()
+        assert _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})[0] == 200
+        status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
+        assert status == 200 and body.get("ok") is True, f"Open Gate failed: {status} {body}"
+        time.sleep(0.5)
+        limit = clamp_max()
+        with Capture("f626-cap-hit", fmt="s32") as cap:
+            time.sleep(0.5)
+            with Source("f626-hit", 0.0, 0.0, data=_two_tone_with_hit(value)):
+                time.sleep(TWO_TONE_S - 0.3)
+            time.sleep(0.5)
+            data = cap.read(min_frames=int(RATE * TWO_TONE_S))
+        x = data.astype(np.float64) / FS
+        env = {ch: _envelope_db(x[:, ch]) for ch in range(4)}
+        # Source onset from the data: sub 1 rises from quantisation level.
+        quiet = float(np.median(env[2][: (RATE // 4) // hop]))
+        rise = np.nonzero(env[2] > quiet + 20.0)[0]
+        assert rise.size, f"the two-tone never reached sub 1 (level {quiet:.1f} dBFS)"
+        t0 = int(rise[0])                                  # in hops
+        hit = t0 + int(HIT_S * RATE) // hop
+        end = t0 + int((TWO_TONE_S - 0.2) * RATE) // hop   # before the source ends
+        rec, over, slow = {}, {}, {}
+        for ch in range(4):
+            e = env[ch]
+            pre = float(np.median(e[t0 + RATE // hop: hit - (RATE // 5) // hop]))
+            seg = x[(hit - (RATE // 10) // hop) * hop:(end) * hop, ch]
+            peak = float(np.abs(seg).max()) if seg.size else 0.0
+            r = {"pre_db": round(pre, 2), "peak": peak, "clamp": limit[ch]}
+            if float(np.abs(x[:, ch]).max()) > limit[ch] + 1e-6:
+                over[ch] = r
+            if limit[ch] > 0:
+                dev = np.abs(e[hit - (RATE // 10) // hop:end] - pre) > 0.5
+                idx = np.nonzero(dev)[0]
+                base = hit - (RATE // 10) // hop
+                if idx.size == 0:
+                    r.update(deviation=None, recovery_s=0.0)
+                else:
+                    first, last = base + int(idx[0]), base + int(idx[-1])
+                    rs = (last - hit + 1) * hop / RATE
+                    r.update(deviation=[round((first - hit) * hop / RATE, 3),
+                                        round((last - hit) * hop / RATE, 3)],
+                             recovery_s=round(rs, 3), min_db=round(float(e[first:last + 1].min()), 2))
+                    if rs > 1.0:
+                        slow[ch] = r
+            else:
+                r["recovery"] = "silent slot (clamp 0): bound only"
+            rec[ch] = r
+        ears = {ch: int(np.count_nonzero(data[:, ch])) for ch in range(4, CH)}
+        print(f"F-626 D3 two-tone + single {value} sample, gate open: per speaker channel {rec}; "
+              f"HP/IEM non-zero samples {ears}")
+        assert not over and not slow and not any(ears.values()), (
+            f"single {value} sample: beyond the clamp {over}; not back within 0.5 dB in 1 s "
+            f"{slow}; HP/IEM non-zero {ears}")
+    finally:
+        _api_post(local_demo_url, "/api/v1/venue/gate/close")
+        _restore_chain(local_demo_url)
+
