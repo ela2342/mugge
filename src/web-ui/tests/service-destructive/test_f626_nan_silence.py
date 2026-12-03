@@ -184,12 +184,13 @@ RECOVER_S = 0.1          # AE: back to normal within 100 ms after the Inf stops
 
 @pytest.mark.parametrize("gate", ["open", "closed"])
 @pytest.mark.parametrize("sign", [1, -1], ids=["+inf", "-inf"])
-def test_inf_is_bounded_by_the_clamp_and_recovers(local_demo_url, ensure_dj_mode, gate, sign):
-    """AE (Inf ruling): +-Inf is an overload, not required to be 0. PASS =
-    every speaker sample within +-clamp while it plays, and within 100 ms
-    after it stops no NaN/Inf, no sustained DC, still within +-clamp. Gate
-    CLOSED: exactly 0 throughout. What the chain does is printed (HP/IEM
-    have no limiter or clamp: recorded, not asserted)."""
+def test_inf_reaches_the_outputs_as_exactly_zero(local_demo_url, ensure_dj_mode, gate, sign):
+    """AE r2 (cdbe66bb) (d), superseding the Inf acceptance of 38655680:
+    +-Inf into all 8 inputs -> EXACTLY 0 on ALL 8 outputs in s32 while it
+    plays, gate open and closed (the clamp and FTOI fixes map every
+    non-finite value to 0). Recorded, not asserted: the clamp limits and,
+    after the Inf stops, whether the tone comes back or the chain stays
+    silent."""
     try:
         _clear_watchdog()
         assert _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})[0] == 200
@@ -233,17 +234,13 @@ def test_inf_is_bounded_by_the_clamp_and_recovers(local_demo_url, ensure_dj_mode
                        "rms_pre": rms_pre, "rms_after": rms_after,
                        "after_state": state}      # AE: recorded, not asserted
         print(f"F-626 Inf sign={sign} gate={gate} clamp={limit} per channel: {rec}")
-        if gate == "closed":
-            bad = {ch: rec[ch] for ch in range(CH) if rec[ch]["during_peak"] or rec[ch]["after_peak"]}
-            assert not bad, f"gate closed: Inf did not stay exactly 0: {bad}"
-            return
-        tol = 1e-6
-        over = {ch: rec[ch] for ch in range(4)
-                if max(rec[ch]["during_peak"], rec[ch]["after_peak"]) > limit[ch] + tol}
-        dc = {ch: rec[ch] for ch in range(4) if abs(rec[ch]["after_dc"]) > 1e-3}
-        assert not over and not dc, (
-            f"{'+' if sign > 0 else '-'}Inf, gate open: speakers beyond the clamp {over}; "
-            f"sustained DC 100 ms after the Inf stopped {dc} (clamp {limit})")
+        raw_during = data[max(0, tail_from - RATE // 2):tail_from]
+        bad = {ch: {"nonzero": int(np.count_nonzero(raw_during[:, ch])),
+                    "min": int(raw_during[:, ch].min()), "max": int(raw_during[:, ch].max())}
+               for ch in range(CH) if np.any(raw_during[:, ch])}
+        assert not bad, (
+            f"{'+' if sign > 0 else '-'}Inf, gate {gate}: not exactly 0 on all 8 outputs while "
+            f"the Inf plays (s32, signed raw): {bad}")
     finally:
         _api_post(local_demo_url, "/api/v1/venue/gate/close")
         _recreate_chain()
