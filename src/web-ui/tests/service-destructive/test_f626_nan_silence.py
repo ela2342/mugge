@@ -278,6 +278,84 @@ def test_inf_reaches_the_outputs_as_exactly_zero(local_demo_url, ensure_dj_mode,
         _restore_chain(local_demo_url)
 
 
+def _envelope_db(x: np.ndarray, win: int = RATE // 10, hop: int = RATE // 100) -> np.ndarray:
+    """RMS level (dBFS) of x in `win`-sample windows every `hop` samples."""
+    n = max(0, (len(x) - win) // hop + 1)
+    out = np.empty(n)
+    for i in range(n):
+        seg = x[i * hop:i * hop + win]
+        out[i] = 20 * np.log10(max(float(np.sqrt(np.mean(seg ** 2))), 1e-12))
+    return out
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf], ids=["nan", "+inf"])
+def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, value):
+    """AE ruling 999ad5bb D3: ONE NaN (or +Inf) sample on top of the DJ tone,
+    gate open, into all 8 convolver inputs (pw-play summed with the fake
+    Mixxx). Pass, per speaker channel: every sample within +-its clamp, and
+    the level (100 ms RMS, 10 ms hop) back within 0.5 dB of the pre-hit tone
+    within 1 s (channels whose tone is above -100 dBFS; sub 1's ~-136 dBFS
+    tone is quantisation level: recorded only). HP/IEM carry no tone in DJ
+    mode: exactly 0 throughout (their clamps). Recorded per channel: the
+    peak at the hit, the hit time and the recovery time."""
+    hop = RATE // 100
+    try:
+        _clear_watchdog()
+        assert _api_post(local_demo_url, "/api/v1/venue/select", {"venue": VENUE})[0] == 200
+        status, body = _api_post(local_demo_url, "/api/v1/venue/gate/open")
+        assert status == 200 and body.get("ok") is True, f"Open Gate failed: {status} {body}"
+        time.sleep(0.5)
+        limit = clamp_max()
+        hit = np.zeros((RATE, CH), dtype=np.float32)
+        hit[RATE * 3 // 10, :] = value                 # one sample, 0.3 s into the file
+        with Capture("f626-cap-hit", fmt="s32") as cap:
+            time.sleep(1.2)
+            with Source("f626-hit", 0.0, 0.0, data=hit):
+                time.sleep(1.0)
+            time.sleep(2.0)
+            data = cap.read(min_frames=3 * RATE)
+        x = data.astype(np.float64) / FS
+        head = data[HEAD]
+        assert np.abs(head.astype(np.int64)).max(axis=0)[:2].max() > 0, (
+            "no tone on the mains before the hit (dead capture)")
+        start = RATE                                   # after the pre-hit window
+        rec, over, slow = {}, {}, {}
+        for ch in range(4):
+            env = _envelope_db(x[:, ch])
+            pre = float(np.median(env[(RATE // 4) // hop:(RATE - RATE // 10) // hop]))
+            peak = float(np.abs(x[start:, ch]).max())
+            r = {"pre_db": round(pre, 2), "peak": peak, "clamp": limit[ch]}
+            if peak > limit[ch] + 1e-6:
+                over[ch] = r
+            if pre > -100.0:
+                dev = np.abs(env - pre) > 0.5
+                idx = np.nonzero(dev[start // hop:])[0]
+                if idx.size == 0:
+                    r.update(hit_s=None, recovery_s=0.0)
+                else:
+                    first = start // hop + int(idx[0])
+                    later = np.nonzero(dev[first:])[0]
+                    last = first + int(later[-1]) if later.size else first
+                    # recovered = no window off by > 0.5 dB after `last` (to the end)
+                    r.update(hit_s=round(first * hop / RATE, 3),
+                             recovery_s=round((last - first + 1) * hop / RATE, 3),
+                             min_db=round(float(env[first:last + 1].min()), 2))
+                    if (last - first + 1) * hop / RATE > 1.0 or last >= len(env) - 1:
+                        slow[ch] = r
+            else:
+                r["recovery"] = "recorded only (tone at quantisation level)"
+            rec[ch] = r
+        ears = {ch: int(np.count_nonzero(data[:, ch])) for ch in range(4, CH)}
+        print(f"F-626 D3 single {value} sample, gate open: per speaker channel {rec}; "
+              f"HP/IEM non-zero samples {ears}")
+        assert not over and not slow and not any(ears.values()), (
+            f"single {value} sample: beyond the clamp {over}; not back within 0.5 dB in 1 s "
+            f"{slow}; HP/IEM non-zero {ears}")
+    finally:
+        _api_post(local_demo_url, "/api/v1/venue/gate/close")
+        _restore_chain(local_demo_url)
+
+
 @pytest.mark.xfail(strict=True, reason="F-641: GM re-links a recreated convolver only partly "
                    "(CI 47070719724 49/51, 47076545532 48/51)")
 def test_f641_gm_restores_all_dj_links_after_a_convolver_recreation(ensure_dj_mode):
