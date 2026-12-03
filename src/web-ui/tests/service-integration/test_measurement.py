@@ -26,9 +26,6 @@ import pytest
 # the level check; a real capture must stand out from its own late tail.
 IR_PEAK_FLOOR_DBFS = -120.0
 IR_SNR_MIN_DB = 40.0        # AE: peak >= 40 dB above the tail RMS
-# QE ruling 52a0924a (until F-636 lands): the F-636 signature is a peak in
-# the last 5 % of the IR window.
-F636_WINDOW_END_FRACTION = 0.05
 IR_TAIL_FRACTION = 0.25     # AE: the tail = the last 25 % of the IR
 # An empty filter: its PASSBAND gain (max |H(f)|) below this. Not the peak
 # sample: an 80 Hz low-pass FIR at unity gain peaks at about 2*fc/fs
@@ -146,9 +143,25 @@ def _poll_session_done(base_url, timeout_s=120):
         f"Last: {last_state}")
 
 
+def _f636_onset(diag_path):
+    """QE ruling r2 (232848ef): the session's own onset fact for one IR,
+    (onset_ms, window_ms), from the ir_<key>.diag.json the session writes.
+    A missing or unparseable fact FAILS; it never defaults to xfail."""
+    assert os.path.isfile(diag_path), f"IR onset fact missing: {diag_path}"
+    try:
+        with open(diag_path) as f:
+            d = json.load(f)
+        onset, window = float(d["onset_ms"]), float(d["window_ms"])
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        pytest.fail(f"IR onset fact unparseable: {diag_path}: {e!r}")
+    assert window > 0, f"IR onset fact {diag_path}: window_ms {window}"
+    return onset, window
+
+
 # ===========================================================================
 # Phase 1: Verify local-demo server health
 # ===========================================================================
+
 
 class TestLocalDemoHealth:
     """Verify the local-demo stack is running and healthy."""
@@ -348,14 +361,17 @@ class TestLocalDemoPostHocValidation:
             f"IR {path}: peak {peak_dbfs:.1f} dBFS at {peak_idx / sr * 1000:.1f} ms "
             f"is only {snr_db:.1f} dB above the RMS of its last "
             f"{IR_TAIL_FRACTION:.0%} (need >= {IR_SNR_MIN_DB} dB): no real capture")
-        if snr_db < IR_SNR_MIN_DB and peak_idx >= int(len(data) * (1.0 - F636_WINDOW_END_FRACTION)):
-            # QE ruling 52a0924a: ONLY the F-636 signature (SNR fails AND the
-            # peak sits in the last 5 % of the IR window) xfails, imperatively
-            # (no marker, so no XPASS). The hard asserts above never xfail;
-            # any other SNR failure FAILS. The F-636 branch removes this
-            # branch in the same commit that adds the window-margin check
-            # (QE addendum dd16f10c).
-            pytest.xfail(f"F-636: direct sound past the 1 s IR window ({snr_msg})")
+        if snr_db < IR_SNR_MIN_DB:
+            # QE ruling r2 (232848ef, replaces 52a0924a): ONLY the F-636
+            # signature xfails: the SNR fails AND this session's onset fact
+            # puts the sweep onset after the IR window. Imperative (no
+            # marker, no XPASS); the hard asserts above never xfail; an SNR
+            # failure with the onset inside the window FAILS. The F-636
+            # branch removes this branch (and the d009 one) in one commit.
+            onset, window = _f636_onset(path[:-len(".wav")] + ".diag.json")
+            if onset > window:
+                pytest.xfail(f"F-636: onset {onset:.1f} ms after the "
+                             f"{window:.1f} ms IR window ({snr_msg})")
         assert snr_db >= IR_SNR_MIN_DB, snr_msg
 
     def test_correction_filters_generated(self, meas_lookup):
@@ -404,8 +420,24 @@ class TestLocalDemoPostHocValidation:
             peak_db = 20.0 * np.log10(max(peak_abs, 1e-10))
             assert peak_db <= 0.0, (
                 f"D-009 violation in {fname}: peak {peak_db:.2f} dB > 0 dB")
+            assert peak_abs > 0.0, f"{fname} is all zeros: an empty filter"
             passband_db = 20.0 * np.log10(
                 max(float(np.max(np.abs(np.fft.rfft(data)))), 1e-10))
+            if passband_db <= FILTER_PASSBAND_FLOOR_DB:
+                # QE ruling r2 (232848ef) point 3: the D-009 asserts above
+                # stay hard; ONLY this passband floor xfails, and only if
+                # THIS session's onset facts (read here, independent of the
+                # IR test) put an onset after the IR window. Removed with F-636.
+                ir_dir = os.path.join(meas_dir, "impulse_responses")
+                diags = sorted(f for f in os.listdir(ir_dir) if f.endswith(".diag.json")) \
+                    if os.path.isdir(ir_dir) else []
+                assert diags, f"IR onset facts missing in {ir_dir}"
+                late = [(f, *_f636_onset(os.path.join(ir_dir, f))) for f in diags]
+                late = [x for x in late if x[1] > x[2]]
+                if late:
+                    f, onset, window = late[0]
+                    pytest.xfail(f"F-636: onset {onset:.1f} ms after the {window:.1f} ms "
+                                 f"IR window ({f}; {fname} passband {passband_db:.2f} dB)")
             assert passband_db > FILTER_PASSBAND_FLOOR_DB, (
                 f"{fname} passband gain {passband_db:.2f} dB <= "
                 f"{FILTER_PASSBAND_FLOOR_DB} dB: an empty filter")

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import enum
+import json
 import logging
 import os
 import stat
@@ -965,6 +966,17 @@ class MeasurementSession:
                         20 * np.log10(max(float(np.max(np.abs(_rec))) if len(_rec) else 0.0, 1e-30)),
                         _on / _sr * 1000,
                         20 * np.log10(max(float(np.max(np.abs(sweep))), 1e-30)))
+                    # QE ruling r2 (232848ef): the same facts as structured
+                    # data next to the IR, so the post-hoc tests read the
+                    # session's own onset vs the IR window (no log parsing).
+                    # onset_ms is null when the recording has no onset.
+                    with open(os.path.join(ir_dir, f"ir_{key}.diag.json"), "w") as _f:
+                        json.dump({
+                            "ir_peak_ms": _pk / _sr * 1000,
+                            "window_ms": len(_ir) / _sr * 1000,
+                            "onset_ms": (_on / _sr * 1000) if _on >= 0 else None,
+                            "recording_samples": len(_rec),
+                        }, _f)
                 except Exception as exc:  # diagnostics never break a session
                     log.warning("IR diag %s failed: %s", key, exc)
 
