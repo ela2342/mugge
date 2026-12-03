@@ -381,9 +381,12 @@ def _two_tone_with_hit(value, seconds: float = None) -> np.ndarray:
     return data
 
 
-@pytest.mark.parametrize("value", [np.nan, np.inf], ids=["nan", "+inf"])
+@pytest.mark.parametrize("value", [None, np.nan, np.inf], ids=["none", "nan", "+inf"])
 def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, value):
-    """AE ruling 999ad5bb D3, with the AE's two-tone change: a 60 Hz + 1 kHz
+    """[none] (CM / AE, F-642): the same two-tone with NO hit, the control
+    for the level computation itself (it must show no deviation).
+
+    AE ruling 999ad5bb D3, with the AE's two-tone change: a 60 Hz + 1 kHz
     two-tone (each -20 dBFS) on the speaker inputs plus ONE NaN (or +Inf)
     sample on all 8 inputs, gate open, s32 capture (patched libspa checked).
     Pass on ALL 4 speaker channels: every sample within +-its live clamp,
@@ -422,7 +425,9 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
                     if log_from is None:
                         log_from = _stack_offset()
                     dumps.append(_d3_dump(label))
-                time.sleep(max(0.0, ts + TWO_TONE_S - 0.3 - time.monotonic()))
+                # Play to the END of the file (F-642: stopping pw-play 0.3 s early
+                # put the stop inside the evaluation window, 47169775093).
+                time.sleep(max(0.0, ts + TWO_TONE_S + 0.3 - time.monotonic()))
             time.sleep(0.5)
             data = cap.read(min_frames=int(RATE * TWO_TONE_S))
         print(f"F-626 D3 {value} dump: " + json.dumps(dumps, default=str))
@@ -436,7 +441,7 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
         assert rise.size, f"the two-tone never reached sub 1 (level {quiet:.1f} dBFS)"
         t0 = int(rise[0])                                  # in hops
         hit = t0 + int(HIT_S * RATE) // hop
-        end = t0 + int((TWO_TONE_S - 0.2) * RATE) // hop   # before the source ends
+        end = t0 + int((TWO_TONE_S - 0.5) * RATE) // hop   # 0.5 s before the source ends
         rec, over, slow = {}, {}, {}
         for ch in range(4):
             e = env[ch]
