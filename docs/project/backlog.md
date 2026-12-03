@@ -42,6 +42,14 @@ priority!"
   USBStreamer action and NO gate or gain change WITHOUT team-lead
   first asking the owner to switch the amps OFF. The pre-amps-on gate
   group and the amps-on list apply in full.
+- STATE (v411): Sprint A -> B MERGED (chore/F-554-ws-b-port b5699137;
+  CI 47186261650 running). F-626 + F-632 CLOSED on the merged Sprint A
+  head 39b59370 (CI 47177111325; the AE sign-off); this holds for a Pi
+  boot only once it runs a build with 39b59370's line, not today's
+  default 35719367. GIG-BLOCKING still open: F-642 (P1) and F-641 (now
+  P1 GIG-BLOCKING, the AE: a SILENT RIGHT MAIN after a chain
+  recreation, with no sign; fix code-complete on Sprint C). F-580
+  FIXED (Sprint C).
 - GIG-BLOCKING (v410; F-642, the AE): after ONE NaN / Inf sample with
   the gate OPEN, the SUB limiters go to FULL GAIN REDUCTION (the subs
   stay silent); nothing gets louder. Fix: a NaN scrub before each
@@ -5433,6 +5441,71 @@ priority!"
     after the merge CI; both sprints' Pi tests (the Pi hold is in
     force); F-634, F-627. The amps-on state (header) applies. Others
     as in v408b.
+  - v411 (the MILESTONE build: Sprint A -> B MERGED, the CM
+    2026-12-03: chore/F-554-ws-b-port = b5699137 = 60a17a24 + A
+    39b59370 via 6b28d7c8, + docs/sprint-gaps 5ec6801c; CI 47186261650
+    running). Base = chore/backlog
+    d83580c7f612405a6a127b9f9e8b189dc009f326 (v410, file
+    ffca2ecd963bd9bc2c9e626db685435287d1418ad1b1ad4d4b10f100c3ce6f32,
+    re-checked against origin). Consumes PM addendum 220
+    (/Users/gabriela.bogk/mugge-team-evidence/live/project-manager/held-for-v411-add220-20261203.txt,
+    sha256
+    2f6ec74b0f1be51a7d7136379617d51bb78abf702cdfc1306e9a29c47161d208).
+  - F-626 + F-632 (incl. the HP / IEM clamps) CLOSED. AE SIGN-OFF
+    live/audio-engineer/ae-F626-F632-signoff-r1.txt, sha256
+    50ee4185a213853a0178b8bc10e1e5b092f1c4f5cafbe79d8d8c641d271a0953.
+    EVIDENCE: the merged Sprint A head ws/A-part3 39b59370, PR #95 CI
+    47177111325 SUCCESS on all suites (log
+    live/cm-47177111325-prA-merged.log, sha256
+    1c9cff0143e6bebd28d4f1633d52baecfd9f5c3d6a98925b532ba8b9e50b145c):
+    test_nan_reaches_the_sink_as_exactly_zero [open] + [closed] and
+    test_inf_reaches_the_outputs_as_exactly_zero (4 cases) PASSED;
+    board-guard (the bit-test patch-content rows, exactly one such
+    patch, a clamp LAST on all 8) and pipewire-ftoi-nan (the built
+    library, against -Ofast) SUCCESS;
+    test_single_nonfinite_sample_in_the_tone [nan] + [+inf] strict
+    XFAIL = F-642. Part runs 47087261194, 47085722123, 47080445400.
+    The v410 merge-gate condition is MET (supersedes v410's "PENDING
+    on 47177111325").
+  - F-632 AMPS-ON ROW 25 cites 47177111325 + 47087261194 + 47085722123
+    + 47080445400 (the AE). SCOPE: the closure holds for a Pi boot
+    ONLY once it runs a build containing 39b59370's line; today's
+    default 35719367 does NOT, so the owner line 14979584 + its
+    precision stand for today's build. Any changed row-25 text is
+    mirrored verbatim only when a TW safety.md sha lands.
+  - F-641 RE-RATED P1 GIG-BLOCKING (the AE; supersedes v410's "P1, the
+    Architect: HIGH, FUNCTIONAL"; the Architect's "fix before the
+    first gig session" stands): after a chain recreation (e.g. a PW
+    restart) GM can sit at 49 / 51 links, missing Mixxx out_1 -> AUX1
+    (the RIGHT MAIN) and out_5 -> AUX5 (a headphone channel): a SILENT
+    right main with NO sign. CLOSURE CONDITION (the AE):
+    test_f641_every_dj_link_after_repeated_convolver_recreations
+    PASSES BY NAME on the MERGED Sprint C head's CI.
+  - F-580 FIXED (worker-6; merges with Sprint C, closes at its merge):
+    CAUSE: output-control.js notify() fired only on a label / kind
+    change, so a title-only change (unknown -> open) never reached the
+    status bar. FIX ws/C-F580-output-state 7eee7ae7 (+ the diagnostics
+    b71025c1). PROOF: the repeat loop 5 of 15 failing before
+    (47172676667), 0 of 15 after (47179940439); both flaky tests + the
+    new test_f580_output_title_ui PASS (47179932587); local unit 1435
+    passed, browser 24 passed (live/worker-6/f580c/).
+  - F-637 CODE-COMPLETE (PM branch check): on
+    ws/C-F631-measure-verify-log (961c2023: the ACTIVE profile by
+    default, refuse without one; e2c272bb / 13891973 / 921d80fb /
+    26d3c26a / 19655024 / 1322c735: the wizard + UX wording); merges
+    with Sprint C. F-642: worker-9's input-scrub fix 5095592f looks
+    good, pending one setup ERROR and worker-9's report; the AE's
+    root-cause item T1 at P2. FILED: F-643 (P3).
+  - WORKERS: worker-6 on F-635 (PM pick; files disjoint from every
+    open ws/C-* branch); worker-10 on F-634 -> F-627; worker-9 on
+    F-642. The shared Sprint C reds stay held until the A -> B -> C
+    CI.
+  - OPEN TRACKING (v411; supersedes v410's line): F-642 (5095592f +
+    the 10-s D3 test); F-641 / F-636 / F-640 / F-637 / F-580 (close at
+    the Sprint C merge); B's CI 47186261650; the shared Sprint C reds
+    after the A -> B -> C CI; both sprints' Pi tests (the Pi hold is
+    in force); F-634, F-627, F-635, F-643. The amps-on state (header)
+    applies. Others as in v410.
 
 ## Reserved IDs
 
@@ -5756,6 +5829,8 @@ Next free (v408b; supersedes the line above; F-634 filed in this
 version): F-635, US-185, D-127, T66.
 Next free (v410; supersedes the line above; F-635 to F-642 filed in
 this version): F-643, US-185, D-127, T66.
+Next free (v411; supersedes the line above; F-643 filed in this
+version): F-644, US-185, D-127, T66.
 FINAL (PO, 2026-10-25; supersedes the v87 PROVISIONAL block): the
 owner says GPU acceleration is a prerequisite (Wayland doesn't start
 without it), and ruled, verbatim: "Separate PR is fine. Just make
@@ -7092,6 +7167,16 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   batch.
 
 ## P1
+
+- **F-626 + F-632** CLOSED (v411; the AE sign-off 50ee4185; the merged
+  Sprint A head 39b59370, CI 47177111325; see the v411 changelog): NaN
+  and +-Inf reach all 8 outputs as exactly 0, and a clamp is the last
+  stage on all 8. Holds for a Pi boot only once it runs a build with
+  39b59370's line (not today's default 35719367). F-641 is RE-RATED P1
+  GIG-BLOCKING (the AE; a silent right main after a chain recreation;
+  closes when its test passes by name on the merged Sprint C head).
+  F-580 FIXED on Sprint C (7eee7ae7). The entries below keep their
+  earlier text.
 
 - **F-642** P1, GIG-BLOCKING (the AE ruling
   live/audio-engineer/ae-F626-F632-closure-ruling-r2.txt, sha256
@@ -20747,6 +20832,17 @@ Recorded in B3 v7/v8 (US-172.md, stories index row).
   was NOT-TRYBOOT or FAIL (i); add a sim flow with an empty probe. Run
   5 cover: binding CM run conditions QE C1/C2 (see US-172).
 ## P3
+
+- **F-643** P3 (worker-10, found during the A -> B merge eval): the
+  check f574-usbstreamer-clock EXISTS in flake.nix's checks
+  (nix/checks/f574-usbstreamer-clock.nix) but is NOT in ci.yml's
+  checks-suite list (PM read at b5699137: app-source-paths,
+  jack-self-connect, conf-fragment-names, pi4audio-rpc, mixxx-preseed,
+  limiter-offline, pipewire-ftoi-nan), so CI NEVER RUNS it. Fix: add
+  it to the list, plus a guard that every flake check is either run by
+  CI or listed as excluded. Dup check: no hit for the check name or a
+  check missing from ci.yml; F-574 is the clock fix itself. Related:
+  F-574.
 
 - **F-639** P3, DONE (the CM 2026-12-03; worker-6): the CI step
   "Upload e2e diagnostics" works, but only test_mute_browser_e2e wrote
