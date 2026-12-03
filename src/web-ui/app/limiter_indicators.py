@@ -67,14 +67,18 @@ WORDS = {
     # D-123, UX addendum ade8f7c7 §2 and r4 ad396409 §1, verbatim.
     "off": "No power data for {speaker}: silent until you set its limiter or "
            "enter its power data.",
-    "user_set": "Limiter set by you: {value} dBFS. Your value, not checked "
-                "against this speaker.",
+    # team-lead (facts only): with / without the speaker's power data; the
+    # plain line when the loaded record can't be read.
+    "user_set": "Limiter set by you: {value} dBFS.",
     "normal": "Limiter ready.",  # UX 9d38c226 (a)
     "unknown": "Limiter state can't be read.",
 }
 # UX 9d38c226 (c), verbatim: the stereo mains instance limits both.
 MAINS_MISSING = ("Not applied: the mains limiter (Left and Right) is missing, "
                  "so Left and Right are not protected.")
+USER_SET_NO_DATA = ("Limiter set by you: {value} dBFS. Not checked against "
+                    "this speaker (no power data).")
+USER_SET_WITH_DATA = "Limiter set by you: {value} dBFS (from speaker data: {data} dBFS)."
 # GM's finding for a slot without a speaker (limiter_ceilings, #99).
 NO_SPEAKER = "No speaker on {name}: this output stays silent."
 WHAT_PROFILE = "the speaker profile"
@@ -150,11 +154,14 @@ def _fmt_dbfs(x) -> str:
 
 
 def chips(gm_limiter: dict | None, detector: BackstopDetector | None,
-          speakers: dict[str, str] | None = None) -> dict:
+          speakers: dict[str, str] | None = None,
+          data_dbfs: dict[str, float | None] | None = None) -> dict:
     """The /ws/system ``limiter`` section: one entry per chip.
 
     ``speakers``: chip -> the speaker's name (D-123 tooltips), from the
-    loaded profile; the side name is used without it."""
+    loaded profile; the side name is used without it. ``data_dbfs``: chip
+    -> the value computed from the speaker's power data (None: no data),
+    from the loaded generation's record; a chip missing from it is unknown."""
     lim = gm_limiter or {}
     known = lim.get("record") == "ok" and lim.get("checked") is True
     fault = None
@@ -183,6 +190,11 @@ def chips(gm_limiter: dict | None, detector: BackstopDetector | None,
                                     what=what,
                                     speaker=(speakers or {}).get(chip) or name,
                                     value=_fmt_dbfs((channels.get(node) or {}).get("dbfs")))
+        if state == "user_set" and chip in (data_dbfs or {}):
+            value = _fmt_dbfs((channels.get(node) or {}).get("dbfs"))
+            d = data_dbfs[chip]
+            words = (USER_SET_NO_DATA.format(value=value) if d is None
+                     else USER_SET_WITH_DATA.format(value=value, data=_fmt_dbfs(d)))
         if state == "off" and (channels.get(node) or {}).get("limit") == "no-speaker":
             words = NO_SPEAKER.format(name=name)
         if state == "missing" and fault[1] == {"L", "R"}:
