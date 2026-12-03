@@ -450,6 +450,10 @@ install_configs() {
         for _f in combined_left_hp combined_right_hp combined_sub1_lp combined_sub2_lp dirac; do
             cp "$COEFFS_DIR/$_f.wav" "$COEFFS_STORE/g1/$_f.wav"
         done
+        # F-638 (AE): a slot with no speaker / no power data in the boot
+        # profile is silent; its filter is the shipped all-zero zero.wav,
+        # as on the Pi (never the passthrough Dirac).
+        echo "[local-demo] Silent slots zeroed: $("$PYTHON" "$REPO_DIR/scripts/local-demo-seed-silent.py" "$COEFFS_STORE/g1")"
         (cd "$COEFFS_STORE/g1" && sha256sum combined_left_hp.wav combined_right_hp.wav \
             combined_sub1_lp.wav combined_sub2_lp.wav dirac.wav > SHA256SUMS)
         # Limiter guard G2: the seed's per-channel f_max (the function the
