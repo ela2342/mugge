@@ -538,6 +538,7 @@ constraints discovered during system testing, updated for D-040 architecture
 | 9 | Owner confirmed amp level safe | Verbal/written confirmation | Transient/excursion damage risk |
 | 11 | Routing: the USBStreamer is fed only from the convolver (F-318) | `pw-link -l` (listing only): under every USBStreamer `playback_AUX0..7` port, the only source listed is `pi4audio-convolver-out` | A bypass link sends full-scale audio to the amplifiers or IEM with no crossover, gains or gate. Amps off (or keep off), headphones/IEM off and not worn, report it; do not delete the link by hand. See the F-318 rule (Pi 5 rules). |
 | 12 | USBStreamer clock = 'USBStreamer Internal Clock' (F-574, D-087) | `systemctl status usbstreamer-clock` shows the last run succeeded, and `amixer -c USBStreamer cget name='USBStreamer Clock Selector Clock Source'` (read only) shows `: values=0` with `Item #0 'USBStreamer Internal Clock'` (the other item is #1 'USBStreamer ADAT Clock'; read on kernel 6.12, wsa-1b-recover 03-safe.txt). | If the current item is not 'USBStreamer Internal Clock', or the unit failed after a replug: do not play audio; reboot with the amps off, then read again. Never set it with amixer by hand. |
+| 13 | LSP limiter input protection active (F-626/F-632) | As ela: `journalctl --user -u pipewire -b --no-pager \| grep -iF "sanitize buffer"` shows nothing since the last PipeWire start. | A line 'Failed to allocate sanitize buffer' means a speaker limiter passes its input unchecked on this boot: do not play audio with the amps on; restart PipeWire with the amps off (or reboot) and read again. |
 
 Check 10 (the gains read as in "Gains at boot", F-395) is added by PR #45,
 paused; until then the "Gains at boot" rule in the Pi 5 rules applies.
@@ -561,6 +562,7 @@ native graph handles all audio routing. F-028 cannot recur.
 | 9 | CLAUDE.md "Safety Rules", Section 1 of this document |
 | 11 | F-318; `src/graph-manager/src/link_audit.rs` (only `pi4audio-convolver-out` may feed USBStreamer ports, D-063) |
 | 12 | F-574, D-087; `nix/nixos/audio/usbstreamer-clock.nix`, `nix/pkgs/usbstreamer-clock-pin.nix` (the boot-time clock pin and its replug read-back) |
+| 13 | F-626, F-632; AE ae-sanitize-buffer-check-row-r1 (c50b2931): the LSP limiters load inside the user PipeWire filter-chain, so their sanitize buffer is per PipeWire start |
 
 ---
 
