@@ -104,9 +104,15 @@
 
     function notify() {
         var st = buttonState();
-        if (st.kind !== lastKind || st.label !== (notify.lastLabel || "")) {
+        // F-580: the TITLE is part of the state too. "MUTE" reads the same
+        // with the gate open and unknown; only the title differs, so a
+        // change unknown -> open must notify, or the status bar keeps
+        // "Output state not confirmed" while the gate is open.
+        if (st.kind !== lastKind || st.label !== (notify.lastLabel || "") ||
+                st.title !== (notify.lastTitle || "")) {
             lastKind = st.kind;
             notify.lastLabel = st.label;
+            notify.lastTitle = st.title;
             document.dispatchEvent(new CustomEvent("pi-audio-output-state",
                 { detail: st }));
         }
