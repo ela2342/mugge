@@ -99,8 +99,12 @@ def _dbfs(v: int) -> str:
 
 
 @pytest.mark.parametrize("gate", ["open", "closed"])
-def test_nan_reaches_the_sink_as_exactly_zero(local_demo_url, gate):
-    """H1 (AD; Arch 2d6cbf4f, AE): NaN into all 8 inputs -> exactly 0 on all 8
+def test_nan_reaches_the_sink_as_exactly_zero(local_demo_url, ensure_dj_mode, gate):
+    """DJ mode (ensure_dj_mode): only then is the stack's tone (the fake
+    Mixxx) linked into the convolver; after test_f320e's GM restart GM is in
+    standby, and every capture read 0 (CI 46420366823, control peaks all 0).
+
+    H1 (AD; Arch 2d6cbf4f, AE): NaN into all 8 inputs -> exactly 0 on all 8
     outputs. Gate OPEN: the builtin clamp turned a NaN into its lower limit
     (sustained DC at -(th + 0.5 dB)) before the clamp fix, so this case is
     the negative control on an unpatched build. Gate CLOSED: linear Mult 0
@@ -156,7 +160,7 @@ RECOVER_S = 0.1          # AE: back to normal within 100 ms after the Inf stops
 
 @pytest.mark.parametrize("gate", ["open", "closed"])
 @pytest.mark.parametrize("sign", [1, -1], ids=["+inf", "-inf"])
-def test_inf_is_bounded_by_the_clamp_and_recovers(local_demo_url, gate, sign):
+def test_inf_is_bounded_by_the_clamp_and_recovers(local_demo_url, ensure_dj_mode, gate, sign):
     """AE (Inf ruling): +-Inf is an overload, not required to be 0. PASS =
     every speaker sample within +-clamp while it plays, and within 100 ms
     after it stops no NaN/Inf, no sustained DC, still within +-clamp. Gate
