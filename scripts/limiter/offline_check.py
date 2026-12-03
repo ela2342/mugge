@@ -158,6 +158,18 @@ def main(record_path, venue_path, work):
               f"(at +{LATENCY}: {hits}), no gain reduction after (= the zeroed run)")
         if not ok:
             failures.append(f"{inst} non-finite")
+            # Facts for the AE / Arch (CI 47078878172): what the plugin did.
+            fin = bool(np.all(np.isfinite(out_bad)))
+            d = np.abs(np.nan_to_num(out_bad, nan=9e9, posinf=9e9, neginf=9e9) - out_zero)
+            j = int(np.argmax(d))
+            ducked = int(np.sum((np.abs(out_zero) > 1e-6) & (np.abs(out_bad) < 0.5 * np.abs(out_zero))))
+            print(f"INFO {inst} non-finite: all finite {fin}; max |bad - zeroed| {float(d[j]):.6g} "
+                  f"at sample {j}; samples with the output under half the zeroed run "
+                  f"(gain reduction) {ducked}; th {r['th']:.6g}")
+            for i in idx:
+                k = i + LATENCY
+                print(f"INFO {inst} around {k}: bad {np.round(out_bad[k - 2:k + 3], 6).tolist()} "
+                      f"zeroed {np.round(out_zero[k - 2:k + 3], 6).tolist()}")
     # Negative (AE + QE): a misspelled pinned setting must make the host fail,
     # never run on the plugin's default.
     r = dict(rec["instances"]["limiter_sub1_lp"])
