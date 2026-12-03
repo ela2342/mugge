@@ -68,6 +68,10 @@ def test_a_speaker_without_power_data_is_silenced_too(tmp_path):
     root = tmp_path / "root"
     shutil.copytree(ROOT / "configs" / "speakers", root / "configs" / "speakers")
     shutil.copytree(ROOT / "configs" / "hardware", root / "configs" / "hardware")
+    # In CI the source tree is the read-only Nix store: copytree keeps the
+    # modes, so make the copy writable before editing it.
+    for p in [root, *root.rglob("*")]:
+        p.chmod(p.stat().st_mode | 0o200)
     prof = yaml.safe_load((root / "configs/speakers/profiles" / f"{lc.BOOT_PROFILE}.yml").read_text())
     ident_name = prof["speakers"][next(k for k, s in prof["speakers"].items()
                                        if s.get("channel") == 0)]["identity"]
