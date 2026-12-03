@@ -2,11 +2,12 @@
 # tested on the SAME source the Pi builds, in the build's patch order
 # (pipewire-convolver-reload.patch first):
 #   F-626 (AE (b)): the f32 -> int output conversion (FTOI, fmt-ops.h) maps a
-#     NaN sample to 0, not to negative full scale; scripts/pipewire/test_ftoi_nan.c.
-#   F-632 (Arch H1): the builtin clamp (clamp_run, plugin_builtin.c) maps a NaN
-#     sample to 0, not to its lower limit (a sustained DC offset with the gate
+#     non-finite sample to 0, not to full scale; scripts/pipewire/test_ftoi_nan.c.
+#   F-632 (Arch H1): the builtin clamp (clamp_run, plugin_builtin.c) maps a
+#     non-finite sample to 0, not to a limit (a sustained DC offset with the gate
 #     open); scripts/pipewire/test_clamp_nan.c on clamp_run extracted verbatim.
-# In both: +-Inf still clamp, normal values unchanged. Each test runs against
+# In both (AE r2): NaN AND +-Inf -> exactly 0; finite values unchanged, finite
+# overloads still clamp. Each test runs against
 # the patched source (must pass) AND the source without this patch (must FAIL:
 # the test really catches the bug).
 { pkgs, pwSrc }:
