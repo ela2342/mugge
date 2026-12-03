@@ -217,15 +217,17 @@ def _renderable_external_links(topo: dict) -> int:
 
 def _drawn_internal_nodes(internal: dict) -> list:
     """The internal nodes graph.js draws: all but the speaker delays (F-348
-    C5: conv -> delay_X -> gain is drawn as one conv -> gain hop)."""
-    return [n for n in internal.get("nodes", []) if n.get("label") != "delay"]
+    C5: conv -> delay_X -> gain is drawn as one conv -> gain hop) and the
+    NaN scrubs (F-632: gain -> scrub_X -> limiter, folded the same way)."""
+    return [n for n in internal.get("nodes", []) if n.get("label") != "delay"
+            and not str(n.get("name", "")).startswith("scrub_")]
 
 
 def _drawn_internal_links(internal: dict) -> int:
     """The internal links graph.js draws: a link out of a delay node is
     folded into the link into it (F-348 C5), so it is not drawn."""
     return sum(1 for lk in internal.get("links", [])
-               if not str(lk.get("output_node", "")).startswith("delay_"))
+               if not str(lk.get("output_node", "")).startswith(("delay_", "scrub_")))
 
 
 def _get_svg_node_count(page) -> int:

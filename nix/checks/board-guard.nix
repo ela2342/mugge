@@ -459,12 +459,12 @@ let
             r.ovs == 0 && r.lk == 2.0 && r.at == 2.0 && r.rt == 20.0 && r.mode == 1 && r.boost == 0 && r.alr == 0
             && r.g_in == 1.0 && r.g_out == 1.0 && r.knee == 1.0 && r.dith == 0 && r.th >= 0.003981 && r.th < 1.0)
           (builtins.attrNames limRecord.instances); }
-    { name = "every speaker channel conv -> delay -> gain -> limiter -> backstop clamp -> out (limiter r4, F-348 C5)"; ok =
+    { name = "every speaker channel conv -> delay -> gain -> scrub -> limiter -> backstop clamp -> out (limiter r4, F-348 C5, F-632 AE r2)"; ok =
         lib.all (ch: let p = limChains.${ch}; in
             hasLink "conv_${ch}:Out" "delay_${ch}:In" && hasLink "delay_${ch}:Out" "gain_${ch}:In"
             && !(hasLink "conv_${ch}:Out" "gain_${ch}:In")
             && countIn ''output = "conv_${ch}:Out"'' convCode == 1 && countIn ''input = "gain_${ch}:In"'' convCode == 1
-            && hasLink "gain_${ch}:Out" (builtins.head p)
+            && hasLink "gain_${ch}:Out" "scrub_${ch}:In" && hasLink "scrub_${ch}:Out" (builtins.head p)
             && hasLink (lib.last p) "clamp_${ch}:In" && lib.hasInfix ''"clamp_${ch}:Out"'' convCode
             && countIn ''input = "clamp_${ch}:In"'' convCode == 1 && countIn ''output = "gain_${ch}:Out"'' convCode == 1)
           (builtins.attrNames limChains)
@@ -509,6 +509,14 @@ let
             && countIn ''"clamp_${ch}:Out"'' convCode == 1)
           (builtins.attrNames limChains)
         && lib.hasInfix ''outputs = [ "clamp_left_hp:Out" "clamp_right_hp:Out" "clamp_sub1_lp:Out" "clamp_sub2_lp:Out"'' convCode; }
+    { name = "a NaN scrub (patched builtin clamp, +-1.0) sits between gain and limiter on every speaker channel, and nowhere else (F-632, AE r2 89904a37)"; ok =
+        lib.all (ch: hasLink "gain_${ch}:Out" "scrub_${ch}:In"
+            && countIn ''output = "scrub_${ch}:Out"'' convCode == 1
+            && hasLink "scrub_${ch}:Out" (builtins.head limChains.${ch})
+            && !(hasLink "gain_${ch}:Out" (builtins.head limChains.${ch}))
+            && countIn ''name = scrub_${ch} label = clamp control = { "Min" = -1.0 "Max" = 1.0 }'' convCode == 1)
+          (builtins.attrNames limChains)
+        && countIn "name = scrub_" convCode == 4; }
     { name = "a backstop clamp is the LAST stage on ALL 8 channels; HP/IEM clamps at +-1.0 (F-632, AE 6cebac8e)"; ok =
         lib.all (ch: countIn ''output = "clamp_${ch}:Out"'' convCode == 0
             && countIn ''"clamp_${ch}:Out"'' convCode == 1

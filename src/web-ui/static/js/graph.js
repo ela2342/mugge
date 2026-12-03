@@ -316,6 +316,7 @@
 
         for (var i = 0; i < internal.nodes.length; i++) {
             var n = internal.nodes[i];
+            if (n.name.indexOf("scrub_") === 0) continue;   // F-632 NaN scrubs: folded, see below
             if (n.label === "convolver") {
                 convolvers.push(n);
             } else if (n.label === "linear") {
@@ -456,17 +457,19 @@
 
         // F-348 C5: the speaker delays (conv -> delay_X -> gain) are not
         // drawn; a conv -> delay -> gain path shows as one conv -> gain hop,
-        // as before (the delay value is GM's, written at Open Gate).
+        // as before (the delay value is GM's, written at Open Gate). F-632:
+        // the NaN scrubs (gain -> scrub_X -> limiter) are folded the same way.
+        function folded(name) { return name.indexOf("delay_") === 0 || name.indexOf("scrub_") === 0; }
         var viaDelay = {};
         for (var di = 0; di < internal.links.length; di++) {
             var dl = internal.links[di];
-            if (dl.output_node.indexOf("delay_") === 0) viaDelay[dl.output_node] = dl;
+            if (folded(dl.output_node)) viaDelay[dl.output_node] = dl;
         }
         var links = [];
         for (var dj = 0; dj < internal.links.length; dj++) {
             var l0 = internal.links[dj];
-            if (l0.output_node.indexOf("delay_") === 0) continue;
-            var next = l0.input_node.indexOf("delay_") === 0 ? viaDelay[l0.input_node] : null;
+            if (folded(l0.output_node)) continue;
+            var next = folded(l0.input_node) ? viaDelay[l0.input_node] : null;
             links.push(next ? { output_node: l0.output_node, output_port: l0.output_port,
                                 input_node: next.input_node, input_port: next.input_port } : l0);
         }

@@ -84,8 +84,9 @@ class TestExtractTopology:
     def test_node_count(self, topology):
         # D-063: 8 convolver + 8 gain; limiter r4: + 3 limiters (mains stereo,
         # sub1, sub2) + 4 backstop clamps; F-348 C5: + 4 speaker delays;
-        # F-632 (AE 6cebac8e): + 4 HP/IEM backstop clamps = 31
-        assert len(topology["nodes"]) == 31
+        # F-632 (AE 6cebac8e): + 4 HP/IEM backstop clamps; F-632 (AE r2
+        # 89904a37): + 4 speaker NaN scrubs = 35
+        assert len(topology["nodes"]) == 35
 
     def test_clamp_nodes(self, topology):
         """Limiter r2/r4: the speaker clamps are backstops AFTER the limiters,
@@ -95,9 +96,11 @@ class TestExtractTopology:
         clamps = [n for n in topology["nodes"] if n["label"] == "clamp"]
         assert {n["name"] for n in clamps} == {
             "clamp_left_hp", "clamp_right_hp", "clamp_sub1_lp", "clamp_sub2_lp",
-            "clamp_hp_l", "clamp_hp_r", "clamp_iem_l", "clamp_iem_r"}
+            "clamp_hp_l", "clamp_hp_r", "clamp_iem_l", "clamp_iem_r",
+            "scrub_left_hp", "scrub_right_hp", "scrub_sub1_lp", "scrub_sub2_lp"}
         for n in clamps:
-            if n["name"] in ("clamp_hp_l", "clamp_hp_r", "clamp_iem_l", "clamp_iem_r"):
+            if n["name"] in ("clamp_hp_l", "clamp_hp_r", "clamp_iem_l", "clamp_iem_r") \
+                    or n["name"].startswith("scrub_"):
                 assert n["control"]["Min"] == -1.0 and n["control"]["Max"] == 1.0
                 continue
             # Owner rule #99: sub 2 has no speaker in the boot profile: silent (0).
@@ -155,8 +158,9 @@ class TestExtractTopology:
     def test_link_count(self, topology):
         # 4 speaker channels conv -> delay -> gain -> limiter -> clamp (4
         # links each, F-348 C5) + 4 HP/IEM conv -> gain -> clamp (2 links
-        # each, F-632) = 24
-        assert len(topology["links"]) == 24
+        # each, F-632) + 4 speaker gain -> scrub -> limiter (one more link each,
+        # F-632 AE r2) = 28
+        assert len(topology["links"]) == 28
 
     def test_link_pairing(self, topology):
         pairs = {(l["output_node"], l["input_node"]) for l in topology["links"]}
@@ -166,7 +170,10 @@ class TestExtractTopology:
             assert (f"conv_{ch}", f"delay_{ch}") in pairs
             assert (f"delay_{ch}", f"gain_{ch}") in pairs
             assert (f"conv_{ch}", f"gain_{ch}") not in pairs
-            assert (f"gain_{ch}", l) in pairs
+            # F-632 (AE r2): gain -> scrub -> limiter; the limiter sees no gain directly
+            assert (f"gain_{ch}", f"scrub_{ch}") in pairs
+            assert (f"scrub_{ch}", l) in pairs
+            assert (f"gain_{ch}", l) not in pairs
             assert (l, f"clamp_{ch}") in pairs
         for ch in lim:   # the limiter is the last level-changing stage: nothing bypasses it
             into_clamp = [o for o, i in pairs if i == f"clamp_{ch}"]
