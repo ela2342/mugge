@@ -21,6 +21,7 @@ recreated afterwards (a separate filter-chain client, as the other tests in
 this directory do) and the watchdog latch that causes is cleared.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -293,6 +294,76 @@ def _envelope_db(x: np.ndarray, win: int = RATE // 10, hop: int = RATE // 100) -
     return out
 
 
+# F-642 D3 dump (AE, via CM): what writes the subs to 0, GM / the web UI
+# or audio state? Taken before the hit, right after it, at +1 s and +5 s.
+_STACK_KEYS = ("watchdog", "F-320", "gain_integrity", "gate", "Gate", "gain", "Mute", "mute",
+               "limiter", "drift", "clamp", "zero", "close")
+
+
+def _convolver_props() -> dict:
+    out = {}
+    for o in _pw_dump():
+        info = o.get("info") or {}
+        if (info.get("props") or {}).get("node.name") != CONVOLVER:
+            continue
+        for p in (info.get("params") or {}).get("Props", []):
+            params = (p.get("params") or []) if isinstance(p, dict) else []
+            for i in range(0, len(params) - 1, 2):
+                k = params[i]
+                if isinstance(k, str) and (k.startswith(("gain_", "clamp_", "scrub")) or ":th" in k):
+                    out[k] = params[i + 1]
+    return out
+
+
+def _node_states() -> dict:
+    return {((o.get("info") or {}).get("props") or {}).get("node.name"): (o.get("info") or {}).get("state")
+            for o in _pw_dump() if o.get("type") == "PipeWire:Interface:Node"
+            and ((o.get("info") or {}).get("props") or {}).get("node.name") in (CONVOLVER, CONVOLVER_OUT)}
+
+
+def _pw_top_err() -> list:
+    try:
+        out = subprocess.run(["pw-top", "-b", "-n", "1"], capture_output=True, text=True, timeout=5).stdout
+    except Exception as exc:  # noqa: BLE001
+        return [f"pw-top failed: {exc!r}"]
+    return [l for l in out.splitlines() if "convolver" in l or l.lstrip().startswith("S ")][-6:]
+
+
+def _gm_state() -> dict:
+    st = _gm("get_state")
+    lim = st.get("limiter") or {}
+    return {"gate_open": st.get("gate_open"), "gate_state": st.get("gate_state"),
+            "close_reason": st.get("close_reason"), "mode": st.get("mode"),
+            "limiter": {k: lim.get(k) for k in ("ok", "record", "error") if k in lim},
+            "watchdog": (_gm("watchdog_status").get("watchdog") or {})}
+
+
+def _stack_offset() -> int:
+    path = os.environ.get("E2E_STACK_LOG", "")
+    return os.path.getsize(path) if path and os.path.exists(path) else -1
+
+
+def _stack_lines(since: int) -> list:
+    path = os.environ.get("E2E_STACK_LOG", "")
+    if since < 0 or not path or not os.path.exists(path):
+        return ["(E2E_STACK_LOG not available)"]
+    with open(path, "rb") as f:
+        f.seek(since)
+        text = f.read().decode(errors="replace")
+    return [l for l in text.splitlines() if any(k in l for k in _STACK_KEYS)][-200:]
+
+
+def _d3_dump(label: str) -> dict:
+    d = {"t": label, "utc": time.strftime("%H:%M:%S", time.gmtime())}
+    for name, fn in (("props", _convolver_props), ("gm", _gm_state),
+                     ("nodes", _node_states), ("pw_top", _pw_top_err)):
+        try:
+            d[name] = fn()
+        except Exception as exc:  # noqa: BLE001 (a dump must never fail the case)
+            d[name] = f"failed: {exc!r}"
+    return d
+
+
 TWO_TONE_S = 10.0         # D3 source length (AE r2 89904a37); the hit is HIT_S into it
 HIT_S = 2.5
 
@@ -338,12 +409,25 @@ def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, val
         assert status == 200 and body.get("ok") is True, f"Open Gate failed: {status} {body}"
         time.sleep(0.5)
         limit = clamp_max()
+        dumps = []
         with Capture("f626-cap-hit", fmt="s32") as cap:
             time.sleep(0.5)
             with Source("f626-hit", 0.0, 0.0, data=_two_tone_with_hit(value)):
-                time.sleep(TWO_TONE_S - 0.3)
+                ts = time.monotonic()      # the hit is ~HIT_S after this (+ the link latency)
+                plan = [("before the hit", HIT_S - 0.4), ("right after", HIT_S + 0.2),
+                        ("+1 s", HIT_S + 1.0), ("+5 s", HIT_S + 5.0)]
+                log_from = None
+                for label, at in plan:
+                    time.sleep(max(0.0, ts + at - time.monotonic()))
+                    if log_from is None:
+                        log_from = _stack_offset()
+                    dumps.append(_d3_dump(label))
+                time.sleep(max(0.0, ts + TWO_TONE_S - 0.3 - time.monotonic()))
             time.sleep(0.5)
             data = cap.read(min_frames=int(RATE * TWO_TONE_S))
+        print(f"F-626 D3 {value} dump: " + json.dumps(dumps, default=str))
+        print(f"F-626 D3 {value} stack log (GM / web UI) from before the hit to +5 s:\n"
+              + "\n".join(_stack_lines(log_from)))
         x = data.astype(np.float64) / FS
         env = {ch: _envelope_db(x[:, ch]) for ch in range(4)}
         # Source onset from the data: sub 1 rises from quantisation level.
