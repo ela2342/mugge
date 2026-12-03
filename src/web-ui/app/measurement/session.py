@@ -1932,22 +1932,25 @@ class MeasurementSession:
             if r_.reason:
                 entry["reason"] = r_.reason
             if r_.delay_s is not None:
-                entry["delay_ms"] = round(r_.delay_s * 1e3, 4)
+                entry["delay_ms"] = round(float(r_.delay_s) * 1e3, 4)
             speakers[name] = entry
-        measured = {n: r_.delay_s for n, r_ in out.items() if r_.status == "measured"}
+        measured = {n: float(r_.delay_s) for n, r_ in out.items() if r_.status == "measured"}
         silent = {n for (_c, sl, _j) in self._speaker_caps.values() for n in [_c.name] if sl["silent"]}
         all_ok = bool(measured) and all(
             r_.status == "measured" for n, r_ in out.items() if n not in silent)
         self.delays_status = "measured" if all_ok else DELAYS_NOT_MEASURED
         self._time_alignment_delays = measured if all_ok else {}
         doc = {"status": self.delays_status, "speakers": speakers,
-               "re_measure_tolerance_ms": round(tol * 1e3, 4),
+               "re_measure_tolerance_ms": round(float(tol) * 1e3, 4),
                "fir_in_path": self._fir_record}
         if not all_ok:
             doc["reason"] = "not every speaker was measured (see speakers)"
         delays_path = os.path.join(self.run_dir, "delays.yml")
+        # CI 46421580983: numpy scalars (the xcorr delay, the tolerance) were
+        # dumped as python/object tags that safe_load refuses; native floats
+        # above, and safe_dump so any other non-native value fails HERE.
         with open(delays_path, "w") as f:
-            _yaml.dump(doc, f, default_flow_style=False)
+            _yaml.safe_dump(doc, f, default_flow_style=False)
         log.info("Time alignment: %s; wrote %s", self.delays_status, delays_path)
 
     # -- F-636 B: the exact sweep signal-gen plays ---------------------------
