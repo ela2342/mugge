@@ -387,6 +387,11 @@ pub struct SettlementResult {
     pub desired: usize,
     pub actual: usize,
     pub missing: usize,
+    /// F-641 (the Arch, option (a)): the required link endpoints that are
+    /// absent (e.g. REAPER not running in live mode). Settled still means
+    /// "no action GM can take"; this list lets a test or the UI say why a
+    /// desired link is not there.
+    pub missing_endpoints: Vec<String>,
     /// Set to "timeout" when the wait expires before settlement.
     pub reason: Option<String>,
 }
@@ -1324,6 +1329,7 @@ fn handle_await_settled(
                 "desired": result.desired,
                 "actual": result.actual,
                 "missing": result.missing,
+                "missing_endpoints": result.missing_endpoints,
             });
             if let Some(reason) = &result.reason {
                 json["reason"] = serde_json::Value::String(reason.clone());
@@ -1505,6 +1511,7 @@ pub fn handle_pw_command(cmd: RpcCommand, current_mode: &Mutex<String>, venues_d
                 desired: 0,
                 actual: 0,
                 missing: 0,
+                missing_endpoints: Vec::new(),
                 reason: None,
             });
         }
@@ -2345,6 +2352,34 @@ mod tests {
                 assert!(v["links"].is_array());
             }
             _ => panic!("Expected ResponseJson for get_links"),
+        }
+    }
+
+    // F-641 (the Arch, option (a)): await_settled names the absent required
+    // endpoints, so a test or the UI can say why a desired link is missing.
+    #[test]
+    fn await_settled_reply_carries_missing_endpoints() {
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let stored_mode = Mutex::new("dj".to_string());
+
+        let mode = Arc::new(Mutex::new("dj".to_string()));
+        thread::spawn(move || {
+            while let Ok(cmd) = cmd_rx.recv() {
+                handle_pw_command(cmd, &mode, &test_venues_dir());
+            }
+        });
+
+        let req = parse_line(r#"{"cmd":"await_settled","since_epoch":0,"timeout_ms":100}"#).unwrap();
+        match handle_request(&req, &cmd_tx, &stored_mode) {
+            HandleResult::ResponseJson(json) => {
+                let v: Value = serde_json::from_str(&json).unwrap();
+                assert_eq!(v["cmd"], "await_settled");
+                assert_eq!(v["ok"], true);
+                assert_eq!(v["missing"], 0);
+                assert!(v["missing_endpoints"].is_array());
+                assert_eq!(v["missing_endpoints"].as_array().unwrap().len(), 0);
+            }
+            _ => panic!("Expected ResponseJson for await_settled"),
         }
     }
 

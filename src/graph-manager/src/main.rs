@@ -999,7 +999,7 @@ fn dispatch_rpc_command(
                 let g = graph.borrow();
                 let mode = *current_mode.borrow();
                 let desired = routing_table.links_for(mode);
-                let missing = count_missing_links(&g, routing_table, mode);
+                let (missing, missing_endpoints) = missing_links_and_endpoints(&g, routing_table, mode);
                 let actual = desired.len() - missing;
                 let _ = reply.send(rpc::SettlementResult {
                     ok: true,
@@ -1007,6 +1007,7 @@ fn dispatch_rpc_command(
                     desired: desired.len(),
                     actual,
                     missing,
+                    missing_endpoints,
                     reason: None,
                 });
             } else {
@@ -1040,6 +1041,20 @@ fn count_missing_links(
     result.actions.iter().filter(|a| matches!(a, reconcile::LinkAction::Create { .. })).count()
 }
 
+/// F-641: the desired links GM still has to create (as count_missing_links)
+/// plus the required endpoints that are absent, from ONE reconcile.
+#[cfg(feature = "pipewire-backend")]
+fn missing_links_and_endpoints(
+    graph: &graph::GraphState,
+    routing_table: &routing::RoutingTable,
+    mode: routing::Mode,
+) -> (usize, Vec<String>) {
+    let result = reconcile::reconcile(graph, routing_table, mode);
+    let missing = result.actions.iter()
+        .filter(|a| matches!(a, reconcile::LinkAction::Create { .. })).count();
+    (missing, result.missing_endpoints)
+}
+
 /// US-140: Check pending settlement waiters and send replies for those that
 /// have settled or timed out.
 ///
@@ -1064,7 +1079,7 @@ fn check_pending_waiters(
     let g = graph.borrow();
     let mode = *current_mode.borrow();
     let desired = routing_table.links_for(mode);
-    let missing = count_missing_links(&g, routing_table, mode);
+    let (missing, missing_endpoints) = missing_links_and_endpoints(&g, routing_table, mode);
     let actual = desired.len() - missing;
 
     // Process waiters: remove those that are settled or timed out.
@@ -1077,6 +1092,7 @@ fn check_pending_waiters(
                 desired: desired.len(),
                 actual,
                 missing,
+                missing_endpoints: missing_endpoints.clone(),
                 reason: None,
             });
             false // remove from list
@@ -1088,6 +1104,7 @@ fn check_pending_waiters(
                 desired: desired.len(),
                 actual,
                 missing,
+                missing_endpoints: missing_endpoints.clone(),
                 reason: Some("timeout".to_string()),
             });
             false // remove from list
