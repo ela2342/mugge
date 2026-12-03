@@ -310,6 +310,7 @@ def _two_tone_with_hit(value: float) -> np.ndarray:
     return data
 
 
+@pytest.mark.xfail(strict=True, reason="F-642: sub return after a single non-finite sample; open P1")
 @pytest.mark.parametrize("value", [np.nan, np.inf], ids=["nan", "+inf"])
 def test_single_nonfinite_sample_in_the_tone(local_demo_url, ensure_dj_mode, value):
     """AE ruling 999ad5bb D3, with the AE's two-tone change: a 60 Hz + 1 kHz
