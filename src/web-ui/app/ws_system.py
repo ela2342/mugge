@@ -129,11 +129,18 @@ def _gate_section(cdsp_col) -> dict:
     banner shows MUTING, UX 428b03d6 W7).  The latch is set for the whole
     sweep, so the state is never "closed" before every gain reads 0.
     """
-    state = cdsp_col.gate_state() if cdsp_col else "unknown"
+    if cdsp_col is None:
+        state, reason = "unknown", "no_collector"
+    elif hasattr(cdsp_col, "gate_state_reason"):
+        state, reason = cdsp_col.gate_state_reason()
+    else:   # a collector without the F-580 reason (older fakes)
+        state, reason = cdsp_col.gate_state(), "unspecified"
     latched = gain_guard.mute_unverified()
     in_progress = gain_guard.mute_in_progress()
     if latched or in_progress:
         state = "unknown"  # never MUTED before a verified mute (Arch R3, D5)
+        reason = "mute_in_progress" if in_progress else "mute_unverified"
+    _log_gate_state_change(state, reason)
     gm_state = cdsp_col.get_gm_state() if cdsp_col else None
     if gm_state:
         return {
@@ -141,6 +148,8 @@ def _gate_section(cdsp_col) -> dict:
             "venue": gm_state.get("persisted_venue"),
             "venue_loaded": gm_state.get("venue_loaded", False),
             "state": state,
+            # F-580: the rule that decided the state (categorical).
+            "state_reason": reason,
             "mute_unverified": latched,
             "mute_in_progress": in_progress,
             # F-320 E c2 (AE): why GM last closed the gate on its own.
@@ -152,8 +161,20 @@ def _gate_section(cdsp_col) -> dict:
             "close_reason_at_ms": gm_state.get("close_reason_at_ms"),
         }
     return {"gate_open": False, "venue": None, "venue_loaded": False,
-            "state": state, "mute_unverified": latched,
+            "state": state, "state_reason": reason, "mute_unverified": latched,
             "mute_in_progress": in_progress}
+
+
+_last_gate_state: tuple | None = None
+
+
+def _log_gate_state_change(state: str, reason: str) -> None:
+    """F-580: one INFO line on every change of the reported (state, reason),
+    so the stack log shows why the status bar read "not confirmed"."""
+    global _last_gate_state
+    if (state, reason) != _last_gate_state:
+        log.info("Gate state for /ws/system: %s (%s)", state, reason)
+        _last_gate_state = (state, reason)
 
 
 # UX (WS-A) push cadence for /ws/system (real mode).

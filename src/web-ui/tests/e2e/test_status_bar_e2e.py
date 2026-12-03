@@ -31,6 +31,23 @@ PANIC_TITLE_MUTED = ("All outputs are muted. Press to apply the venue levels "
                      "(asks first).")
 
 
+def _expect_title_open(page, btn, title, timeout_ms):
+    """F-580: the gate-open title, with what the page's output control saw
+    (its last /ws/system gate frames, each with the server's state_reason)
+    and what the server says now, if it is not the open title."""
+    try:
+        expect(btn).to_have_attribute("title", title, timeout=timeout_ms)
+    except AssertionError:
+        seen = page.evaluate("() => (window.PiAudio && PiAudio.OutputControl && "
+                             "PiAudio.OutputControl.debugState) ? "
+                             "PiAudio.OutputControl.debugState() : null")
+        base = page.url.split("/#")[0].rstrip("/")
+        status = page.evaluate(
+            "(u) => fetch(u + '/api/v1/audio/mute-status').then(r => r.json())", base)
+        pytest.fail(f"F-580: title not the gate-open one; output control saw {seen}; "
+                    f"mute-status now {status}", pytrace=False)
+
+
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -181,7 +198,7 @@ class TestPanicButton:
         _wait_for_ws_data(demo_page)
         btn = demo_page.locator('[data-testid="panic-button"]')
         expect(btn).to_have_text("MUTE")
-        expect(btn).to_have_attribute("title", PANIC_TITLE_MUTE)
+        _expect_title_open(demo_page, btn, PANIC_TITLE_MUTE, 5_000)   # the default, unchanged
 
 
 # ===========================================================================

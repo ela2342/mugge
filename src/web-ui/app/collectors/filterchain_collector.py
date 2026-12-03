@@ -139,20 +139,29 @@ class FilterChainCollector:
         ``unknown`` when there is no state, the collector is disconnected,
         or the state is older than ``GATE_STATE_MAX_AGE_S`` (F-439).
         """
-        if (self._state is None or self._state_time is None
-                or not self._connected):
-            return "unknown"
+        return self.gate_state_reason()[0]
+
+    def gate_state_reason(self) -> tuple[str, str]:
+        """(state, why): the gate_state() rules with the rule that decided
+        (F-580: the reason travels in the /ws/system gate frame and is
+        logged on change, so an "unknown" with the gate open is explained)."""
+        if self._state is None or self._state_time is None:
+            return "unknown", "no_reading"
+        if not self._connected:
+            return "unknown", "disconnected"
         if time.monotonic() - self._state_time > GATE_STATE_MAX_AGE_S:
-            return "unknown"
+            return "unknown", "reading_older_than_max_age"
         if (self._stale_before is not None
                 and (self._state_sent is None or self._state_sent < self._stale_before)):
-            return "unknown"
+            return "unknown", "reading_before_a_level_raise"
         # F-320 E: GM reports "unknown" until it has read all 8 gains back
         # at 0 since its start (or after a closed-gate gain). An older GM
         # without the field falls back to gate_open.
         if self._state.get("gate_state") == "unknown":
-            return "unknown"
-        return "open" if self._state.get("gate_open") is True else "closed"
+            return "unknown", "gm_gate_state_unknown"
+        if self._state.get("gate_open") is True:
+            return "open", "gm_open"
+        return "closed", "gm_closed"
 
     def limiter_state(self) -> dict | None:
         """GM's ``limiter`` status from a FRESH get_state, else None.

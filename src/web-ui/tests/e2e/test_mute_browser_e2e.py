@@ -100,6 +100,23 @@ def _get(url: str, path: str) -> dict:
 # and the Playwright trace go to E2E_DIAG_DIR (default: a /tmp dir).
 DIAG_DIR = os.environ.get("E2E_DIAG_DIR") or os.path.join(
     tempfile.gettempdir(), "test-e2e-diag")
+def _expect_title_open(page, btn, title, timeout_ms):
+    """F-580: the gate-open title, with what the page's output control saw
+    (its last /ws/system gate frames, each with the server's state_reason)
+    and what the server says now, if it is not the open title."""
+    try:
+        expect(btn).to_have_attribute("title", title, timeout=timeout_ms)
+    except AssertionError:
+        seen = page.evaluate("() => (window.PiAudio && PiAudio.OutputControl && "
+                             "PiAudio.OutputControl.debugState) ? "
+                             "PiAudio.OutputControl.debugState() : null")
+        base = page.url.split("/#")[0].rstrip("/")
+        status = page.evaluate(
+            "(u) => fetch(u + '/api/v1/audio/mute-status').then(r => r.json())", base)
+        pytest.fail(f"F-580: title not the gate-open one; output control saw {seen}; "
+                    f"mute-status now {status}", pytrace=False)
+
+
 DIAG_JS = """() => {
     const ov = document.getElementById('reconnect-overlay');
     const btn = document.querySelector('[data-testid="panic-button"]');
@@ -110,6 +127,9 @@ DIAG_JS = """() => {
         button_title: btn ? btn.title : null,
         active_view: view ? view.id : null,
         dsp_state: (document.getElementById('sb-dsp-state') || {}).textContent || null,
+        output_control: (window.PiAudio && PiAudio.OutputControl &&
+                         PiAudio.OutputControl.debugState) ?
+                        PiAudio.OutputControl.debugState() : null,
     };
 }"""
 
@@ -266,7 +286,7 @@ class TestMuteClosesGate:
         _wait_for_ws_data(demo_page)
         btn = demo_page.locator('[data-testid="panic-button"]')
         expect(btn).to_have_text("MUTE", timeout=GATE_UI_TIMEOUT_MS)
-        expect(btn).to_have_attribute("title", PANIC_TITLE_MUTE)
+        _expect_title_open(demo_page, btn, PANIC_TITLE_MUTE, GATE_UI_TIMEOUT_MS)
         gains = read_back_gains()
         assert nonzero_gains(gains, "Mult"), (
             "gate open but every Mult is 0: the mute check would prove nothing")

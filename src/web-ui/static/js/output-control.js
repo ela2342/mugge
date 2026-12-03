@@ -84,6 +84,8 @@
     var OWN_APPLY_HOLD_MS = 1500;
     var holdOpenUntil = 0;
     var lastKind = null;
+    // F-580 diagnostics (tests): the last /ws/system gate frames seen.
+    var frameLog = [];
     var dialog = null;
 
     function buttonState() {
@@ -380,6 +382,14 @@
         onSystem: function (data) {
             if (!data) return;
             var gate = data.gate;
+            frameLog.push({
+                t: new Date().toISOString(), stale: !!data.stale,
+                state: gate ? gate.state : null,
+                reason: gate ? gate.state_reason : null,
+                muting: gate ? gate.mute_in_progress : null,
+                unverified: gate ? gate.mute_unverified : null
+            });
+            if (frameLog.length > 20) frameLog.shift();
             if (gate) {
                 var st = gate.state === "open" || gate.state === "closed" ?
                     gate.state : "unknown";
@@ -407,7 +417,13 @@
         press: press,
         mute: mute,
         openApplyDialog: openApplyDialog,
-        closeApplyDialog: closeDialog
+        closeApplyDialog: closeDialog,
+        // F-580 diagnostics (tests): what this control saw and decided.
+        debugState: function () {
+            return { sys: sys, localFailed: localFailed,
+                     holdOpenUntil: holdOpenUntil, frames: frameLog.slice(),
+                     button: buttonState() };
+        }
     };
 
 })();
