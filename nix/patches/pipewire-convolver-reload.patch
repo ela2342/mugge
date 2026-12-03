@@ -1,3 +1,5 @@
+diff --git a/spa/plugins/filter-graph/plugin_builtin.c b/spa/plugins/filter-graph/plugin_builtin.c
+index 15867e6..18bbe84 100644
 --- a/spa/plugins/filter-graph/plugin_builtin.c
 +++ b/spa/plugins/filter-graph/plugin_builtin.c
 @@ -21,6 +21,7 @@
@@ -7,24 +9,24 @@
 +#include <spa/support/loop.h>
  #include <spa/plugins/audioconvert/resample.h>
  #include <spa/debug/log.h>
-
-@@ -38,6 +39,8 @@
-
+ 
+@@ -38,6 +39,8 @@ struct plugin {
+ 
  	struct spa_fga_dsp *dsp;
  	struct spa_log *log;
 +	struct spa_loop *data_loop;
 +	struct spa_loop *main_loop;
  };
-
+ 
  struct builtin {
-@@ -699,10 +702,22 @@
+@@ -699,10 +702,22 @@ struct convolver_impl {
  	struct spa_log *log;
  	struct spa_fga_dsp *dsp;
  	unsigned long rate;
 -	float *port[3];
 +	float *port[4];
  	float latency;
-
+ 
  	struct convolver *conv;
 +	struct convolver *next;
 +	struct convolver *old;
@@ -39,21 +41,21 @@
 +	int channel;
 +	int resample_quality;
  };
-
+ 
  struct finfo {
-@@ -983,6 +998,8 @@
+@@ -983,6 +998,8 @@ error:
  #endif
  }
-
+ 
 +static void convolver_cleanup(void * Instance);
 +
  static void * convolver_instantiate(const struct spa_fga_plugin *plugin, const struct spa_fga_descriptor * Descriptor,
  		unsigned long SampleRate, int index, const char *config)
  {
-@@ -1109,11 +1126,9 @@
+@@ -1109,11 +1126,9 @@ static void * convolver_instantiate(const struct spa_fga_plugin *plugin, const s
  		samples = resample_buffer(pl, samples, &n_samples,
  				rate, SampleRate, resample_quality);
-
+ 
 -	for (i = 0; i < MAX_RATES; i++)
 -		if (filenames[i])
 -			free(filenames[i]);
@@ -64,10 +66,10 @@
  		errno = ENOENT;
  		return NULL;
  	}
-@@ -1135,6 +1150,17 @@
+@@ -1135,6 +1150,17 @@ static void * convolver_instantiate(const struct spa_fga_plugin *plugin, const s
  	impl->dsp = pl->dsp;
  	impl->rate = SampleRate;
-
+ 
 +	for (i = 0; i < MAX_RATES; i++)
 +		impl->filenames[i] = filenames[i];
 +	impl->blocksize = blocksize;
@@ -82,7 +84,7 @@
  	impl->conv = convolver_new(impl->dsp, blocksize, tailsize, samples, n_samples);
  	if (impl->conv == NULL)
  		goto error;
-@@ -1149,7 +1175,12 @@
+@@ -1149,7 +1175,12 @@ static void * convolver_instantiate(const struct spa_fga_plugin *plugin, const s
  	return impl;
  error:
  	free(samples);
@@ -95,8 +97,8 @@
 +	}
  	return NULL;
  }
-
-@@ -1163,8 +1194,15 @@
+ 
+@@ -1163,8 +1194,15 @@ static void convolver_connect_port(void * Instance, unsigned long Port,
  static void convolver_cleanup(void * Instance)
  {
  	struct convolver_impl *impl = Instance;
@@ -111,8 +113,8 @@
 +		free(impl->filenames[i]);
  	free(impl);
  }
-
-@@ -1182,8 +1220,80 @@
+ 
+@@ -1182,8 +1220,80 @@ static struct spa_fga_port convolve_ports[] = {
  	  .hint = SPA_FGA_HINT_LATENCY,
  	  .flags = SPA_FGA_PORT_OUTPUT | SPA_FGA_PORT_CONTROL,
  	},
@@ -123,7 +125,7 @@
 +	  .def = 0.0f, .min = 0.0f, .max = 1.0f,
 +	},
  };
-
+ 
 +static int
 +do_convolver_swap(struct spa_loop *loop, bool async, uint32_t seq, const void *data,
 +		size_t size, void *user_data)
@@ -193,20 +195,20 @@
  static void convolver_activate(void * Instance)
  {
  	struct convolver_impl *impl = Instance;
-@@ -1215,6 +1325,7 @@
-
+@@ -1215,6 +1325,7 @@ static const struct spa_fga_descriptor convolve_desc = {
+ 
  	.instantiate = convolver_instantiate,
  	.connect_port = convolver_connect_port,
 +	.control_changed = convolver_control_changed,
  	.activate = convolver_activate,
  	.deactivate = convolver_deactivate,
  	.run = convolve_run,
-@@ -3387,6 +3498,8 @@
-
+@@ -3170,6 +3281,8 @@ impl_init(const struct spa_handle_factory *factory,
+ 
  	impl->log = spa_support_find(support, n_support, SPA_TYPE_INTERFACE_Log);
  	impl->dsp = spa_support_find(support, n_support, SPA_TYPE_INTERFACE_FILTER_GRAPH_AudioDSP);
 +	impl->data_loop = spa_support_find(support, n_support, SPA_TYPE_INTERFACE_DataLoop);
 +	impl->main_loop = spa_support_find(support, n_support, SPA_TYPE_INTERFACE_Loop);
-
+ 
  	for (uint32_t i = 0; info && i < info->n_items; i++) {
  		const char *k = info->items[i].key;

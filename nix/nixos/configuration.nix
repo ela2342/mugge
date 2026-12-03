@@ -23,6 +23,7 @@
     ./audio/wireplumber.nix
     ./audio/udev.nix
     ./audio/usb-audio-irq-prio.nix  # F-549 FIX-1
+    ./audio/usbstreamer-clock.nix   # F-574 clock selector -> Internal
     # Phase 4: Display + applications
     ./display.nix
     ./applications.nix
@@ -61,10 +62,14 @@
       # drivers we've removed (r600/radeonsi/nouveau for VDPAU/VA-API)
       # or subsystems unused on the Pi 4 audio workstation.
       mesonFlags = (oldAttrs.mesonFlags or []) ++ [
-        (prev.lib.mesonEnable "gallium-vdpau" false)  # needs r600/radeonsi/nouveau
         (prev.lib.mesonEnable "gallium-va" false)      # VA-API: no HW video decode needed
         (prev.lib.mesonEnable "intel-rt" false)        # Intel ray-tracing: not our HW
-      ];
+      ]
+      # VDPAU (needs r600/radeonsi/nouveau): Mesa removed the gallium-vdpau
+      # option, and 26.11's mesa 26.3 rejects it ("Unknown option", WS-B Pi
+      # build 46294113393; mesa-26.3.1 meson.options has no vdpau option).
+      ++ prev.lib.optional (prev.lib.versionOlder prev.mesa.version "26")
+        (prev.lib.mesonEnable "gallium-vdpau" false);
 
       # Remove spirv2dxil output — the DirectX SPIR-V compiler needs
       # the d3d12 gallium driver which we don't build.  Nix fails if a
@@ -90,45 +95,29 @@
         echo $opencl/lib/libRusticlOpenCL.so > $opencl/etc/OpenCL/vendors/rusticl.icd
       '';
     });
-
   })];
 
-  # PipeWire 1.6.2 (US-128) for the SYSTEM audio stack only, not a global
-  # overlay (F-626 Pi build 46302714244; the same fix as WS-B b8e09dfe): an
-  # overlay re-bases every package that links libpipewire (sdl3, ffmpeg,
-  # libadwaita, zenity, alsa-plugins, ...) onto this build, so each new patch
-  # here is a mass rebuild with nothing in any cache (it failed in
-  # libadwaita's test suite). The desktop libraries keep the cached stock
-  # PipeWire; the daemon, WirePlumber, Mixxx (dj-autostart.nix) and the tools
-  # on GM's and the web UI's PATH use this one. libpipewire is ABI-stable
-  # across 1.x, and the daemon is the one that matters (it does the f32 -> int
-  # output conversion that F-626 patches).
-  # PipeWire: upgrade to 1.6.2 (US-128), disable Bluetooth + libcamera.
-  # Source + nixpkgs patches from nixpkgs-unstable (pwUnstablePkg);
-  # build deps from nixos-25.11.  Adds US-112 convolver-reload patch.
-  # D-019: Bluetooth fully disabled (kernel BT=n, dtoverlay=disable-bt).
-  # US-119: libcamera not needed (audio workstation, no camera).
-  services.pipewire.package = (pkgs.pipewire.override {
-    bluezSupport = false;
-  }).overrideAttrs (oldAttrs: {
-    version = pwUnstablePkg.version;
-    src = pwUnstablePkg.src;
-    # Replace mesonFlags entirely — nixos-25.11 passes -Dsystemd=enabled
-    # which doesn't exist in PW 1.6.2 (renamed to -Dlibsystemd=enabled).
-    mesonFlags = pwUnstablePkg.mesonFlags ++ [
-      (lib.mesonEnable "libcamera" false)
-    ];
-    # Replace nixos-25.11 PW patches with nixpkgs-unstable versions
-    # (written for 1.6.2), plus US-112 convolver-reload patch.
-    patches = pwUnstablePkg.patches ++ [
-      ../patches/pipewire-convolver-reload.patch
-      # F-626 (AE (b)): a NaN sample becomes 0 at the f32 -> int output
-      # conversion instead of negative full scale (FTOI in fmt-ops.h).
-      ../patches/pipewire-ftoi-nan.patch
-    ];
-  });
-
-  # WirePlumber: the base recipe, built against the PipeWire above.
+  # PipeWire 1.6.12 + WirePlumber 0.5.19 (US-128, F-554) for the SYSTEM
+  # audio stack only, not as a global overlay: an overlay re-based every
+  # package that links libpipewire (sdl3, ffmpeg, libadwaita, zenity, ...)
+  # onto 1.6.12, a mass rebuild with nothing in any cache (PR #97 Pi build
+  # 46292733882 failed in libadwaita's test suite). The desktop libraries keep
+  # the cached stock PipeWire; the daemon, the Rust services (flake.nix
+  # rustPwArgs, the same builder), Mixxx (dj-autostart.nix) and the tools on
+  # GM's and the web UI's PATH use this one. libpipewire is ABI-stable across
+  # 1.x, and the daemon is the one that matters.
+  # PipeWire: source (audio-pins.nix) + recipe/patches from nixos-26.11
+  # (pwUnstablePkg, flake.nix mkPipewire; the name is historical), build deps
+  # from the base nixpkgs, plus the US-112 convolver-reload patch and the
+  # F-626 NaN -> 0 patch (both in pipewire-system.nix). Bluetooth and
+  # libcamera off.
+  services.pipewire.package = import ../pkgs/pipewire-system.nix {
+    inherit lib;
+    base = pkgs.pipewire;
+    recipe = pwUnstablePkg;
+  };
+  # WS-B: WirePlumber 0.5.19 is nixos-26.11's own package (the same version
+  # and hash as audio-pins.nix), built against the PipeWire above.
   services.pipewire.wireplumber.package =
     pkgs.wireplumber.override { pipewire = config.services.pipewire.package; };
 

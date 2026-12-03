@@ -25,7 +25,7 @@
 # and PermitRootLogin no. No password authentication, no account with a
 # password or an empty password. Host keys are generated on each boot; the
 # installer hop is the only place where host-key checking may be relaxed.
-{ config, lib, pkgs, modulesPath, ... }:
+{ config, lib, pkgs, modulesPath, installerKernelPackages, ... }:
 
 let
   installerDir = "nixos-installer";
@@ -63,8 +63,11 @@ in
   system.stateVersion = "25.11";
   networking.hostName = "mugge-installer";
 
-  # The cached nixpkgs RPi kernel (bcm2711_defconfig): no local kernel build.
-  boot.kernelPackages = pkgs.linuxPackages_rpi4;
+  # WS-B (Architect (c), one kernel): nixos-26.11 removed linux_rpi4, so the
+  # installer boots the SAME RT kernel as the full system (bcm2711_defconfig,
+  # nixos-hardware 6.18.60), passed in from mugge-pi5-deploy and served from
+  # mugge cachix.
+  boot.kernelPackages = installerKernelPackages;
   # hardware.nix forces the SD/USB root modules; add the netboot store ones.
   boot.initrd.availableKernelModules = lib.mkForce [ "squashfs" "overlay" "loop" ];
   netboot.squashfsCompression = "zstd -Xcompression-level 6";

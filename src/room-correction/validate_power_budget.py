@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """
-Power budget validator for CamillaDSP production configurations.
+Power budget validator for CamillaDSP-format YAML configurations.
+
+Legacy format (D-040: CamillaDSP is abandoned and configs/camilladsp/ is
+removed). The config path is a required argument; there is no default.
 
 For each output channel, traces the gain chain from 0 dBFS input through
 the mixer, all pipeline filters, and the amplifier to compute worst-case
@@ -38,7 +41,8 @@ PROJECT_ROOT = _THIS_DIR.parent.parent
 
 IDENTITIES_DIR = PROJECT_ROOT / "configs" / "speakers" / "identities"
 PROFILES_DIR = PROJECT_ROOT / "configs" / "speakers" / "profiles"
-PRODUCTION_DIR = PROJECT_ROOT / "configs" / "camilladsp" / "production"
+# No default config path: configs/camilladsp/ was removed (D-040, F-623).
+# The config is a required CLI argument (a CamillaDSP-format YAML, legacy).
 
 
 # ----- YAML loading -------------------------------------------------------

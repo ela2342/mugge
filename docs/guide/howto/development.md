@@ -559,7 +559,7 @@ commits.
 
 ### 7.2 CI Jobs
 
-CI runs these jobs:
+The CI workflow (`.github/workflows/ci.yml`) runs these jobs on every PR:
 
 | Job | Runner | What it does | When |
 |-----|--------|-------------|------|
@@ -595,6 +595,21 @@ T3 (the SD image build) runs only in `release.yml`, for releases (tag `v*` or
 manual; owner 2026-11-28: T3 for releases only, D-082).
 
 Nix store caching uses `cachix/cachix-action@v17` with the `mugge` cache.
+
+**Separate manual workflow: `build-pi-closure`**
+(`.github/workflows/build-pi-closure.yml`). It is not part of the PR pipeline
+above and never runs on a PR or push.
+
+| Workflow | Runner | What it does | When |
+|-----|--------|-------------|------|
+| **`build-pi-closure`** | `ubuntu-24.04-arm` | Builds the Pi 5 RT kernel (`target=kernel`) or the whole `mugge-pi5-deploy` system (`target=toplevel`) and pushes exactly that run's out path to the `mugge` cachix. The log prints the ref, head sha and out paths. | Manual `workflow_dispatch` only |
+
+Dispatch it on a branch with
+`gh workflow run build-pi-closure.yml --ref <branch> -f target=kernel`.
+It exists because nixos-26.11 has no cached Raspberry Pi kernel: the runner
+builds ours and pushes it to cachix, instead of a slow local build on the
+Mac's linux-builder. Its security conditions (SecSpec W1-W8) are listed in
+the file header.
 
 ### 7.3 Reading CI Results
 

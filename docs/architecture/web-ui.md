@@ -58,7 +58,7 @@ implementation details.
 ```
 Browser(s)
    |
-   | HTTPS / WSS (port 8080, self-signed cert)
+   | HTTPS / WSS (LAN port 443, redirected to uvicorn's 8080; self-signed cert)
    v
 FastAPI (uvicorn, 1 worker, SCHED_OTHER, Nice=10)
    |
@@ -686,7 +686,7 @@ The 10-year validity avoids cert expiry during venue use. The `-nodes` flag
 produces an unencrypted private key (acceptable for a LAN-only service on a
 single-user system).
 
-**Browser access:** The first connection to `https://mugge:8080` will show a
+**Browser access:** The first connection to `https://mugge.local` will show a
 self-signed certificate warning. The operator accepts the certificate once per
 browser. After acceptance, the dashboard and spectrum display function normally.
 

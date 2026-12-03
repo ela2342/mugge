@@ -510,11 +510,12 @@ class TestBoseHomeMatchesReference(unittest.TestCase):
         """Load both the generated config and the reference config."""
         cls.generated = generate_config("bose-home", mode="live")
 
+        # D-040: CamillaDSP is abandoned and configs/camilladsp/ is removed
+        # (WS-B f45fd2eb); the reference config is kept as a test fixture.
         ref_path = (
-            config_generator.PROJECT_ROOT
-            / "configs"
+            Path(__file__).resolve().parent
+            / "fixtures"
             / "camilladsp"
-            / "production"
             / "bose-home.yml"
         )
         with open(ref_path, "r") as f:

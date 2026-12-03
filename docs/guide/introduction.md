@@ -199,7 +199,7 @@ maps to a deployment path on the Pi.
 
 | Directory | Description | Pi Path |
 |-----------|-------------|---------|
-| [configs/camilladsp/](../../configs/camilladsp/) | Historical CamillaDSP configs (pre-D-040, service stopped) | `/etc/camilladsp/` (no longer active) |
+| [src/room-correction/tests/fixtures/camilladsp/](../../src/room-correction/tests/fixtures/camilladsp/) | Historical CamillaDSP configs (pre-D-040), kept only as test fixtures; `configs/camilladsp/` was removed (F-623) | none (CamillaDSP is not installed on the Pi 5) |
 | [configs/pipewire/](../../configs/pipewire/) | PipeWire quantum, filter-chain convolver, USBStreamer configs | `~/.config/pipewire/pipewire.conf.d/` |
 | [configs/systemd/](../../configs/systemd/) | systemd service units and overrides (PipeWire FIFO/88, labwc, graph-manager, etc.) | `/etc/systemd/system/` and `~/.config/systemd/user/` |
 | [configs/wireplumber/](../../configs/wireplumber/) | WirePlumber device routing rules | `~/.config/wireplumber/wireplumber.conf.d/` |

@@ -23,15 +23,14 @@
     };
 
     kernel.variant = lib.mkOption {
-      type = lib.types.enum [ "rt" "rpi-cached" ];
+      type = lib.types.enum [ "rt" ];
       default = "rt";
       description = ''
-        "rt": the pinned RPi 6.12.62 fork with PREEMPT_RT and the US-114
-        strip list (kernel-rt.nix, D-013). Mandatory for anything that
-        produces audio.
-        "rpi-cached": the unmodified nixpkgs linux_rpi4 (bcm2711_defconfig,
-        4K pages, non-RT), substituted from cache.nixos.org. Bootstrap only:
-        lets a board's first system install without a local kernel build.
+        "rt": the RPi kernel (nixos-hardware raspberry-pi/common/kernel.nix)
+        with PREEMPT_RT and the US-114 strip list (kernel-rt.nix, D-013).
+        WS-B (Architect, option (c)): the only variant. nixos-26.11 removed
+        linux_rpi4, so the former "rpi-cached" bootstrap kernel is gone; the
+        bootstrap uses this same RT kernel, served from mugge cachix.
       '';
     };
 

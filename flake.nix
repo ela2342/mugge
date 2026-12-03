@@ -7,12 +7,16 @@
   };
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
-    # US-128: PipeWire 1.6.2 source — nixos-25.11 ships 1.4.9.
-    # Only PW is imported from this input; everything else stays on nixos-25.11.
-    nixpkgs-pw.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    # WS-B: nixos-26.11 (PipeWire 1.6.11 recipe, WirePlumber 0.5.19, Mixxx 2.5.6).
+    # The separate nixpkgs-pw (unstable) input for PipeWire is gone (F-554 Arch
+    # d279c352 foresaw it): 26.11's own recipe is used, and
+    # nix/pkgs/audio-pins.nix moves the PipeWire source to 1.6.12.
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils/11707dc2f618dd54ca8739b309ec4fc024de578b";
-    nixos-hardware.url = "github:NixOS/nixos-hardware";
+    nixos-hardware = {
+      url = "github:NixOS/nixos-hardware";
+      inputs.nixpkgs.follows = "nixpkgs";   # WS-B: one nixpkgs (it now has its own input)
+    };
     nixgl = {
       url = "github:nix-community/nixGL";
       inputs.nixpkgs.follows = "nixpkgs";       # prevent GLIBC version mismatch
@@ -24,7 +28,32 @@
     };
   };
 
-  outputs = { self, nixpkgs, nixpkgs-pw, flake-utils, nixos-hardware, nixgl, disko }:
+  outputs = { self, nixpkgs, flake-utils, nixos-hardware, nixgl, disko }:
+    let
+      # F-554: PipeWire 1.6.12 / WirePlumber 0.5.19 source pins (ported from
+      # WS-B, the same hashes; Arch d279c352).
+      audioPins = import ./nix/pkgs/audio-pins.nix;
+
+      # PipeWire 1.6.12 on nixos-26.11's 1.6.11 recipe, Bluetooth off (D-019).
+      # nixpkgs' patches, checked with git apply --check on the 1.6.12 tarball
+      # (no fuzz, no offset):
+      #   - libcamera-0.8-compat: dropped, 1.6.12 contains it (NEWS 1.6.12);
+      #   - 0070-installed-tests-path: replaced by a copy refreshed for 1.6.12
+      #     (still needed: the recipe builds installedTests with
+      #     -Dinstalled_test_prefix, which the patch defines);
+      #   - 0060-libjack-path, musl: unchanged.
+      # Our US-112 reload patch is added at the use sites.
+      mkPipewire = system:
+        let pwPkgs = import nixpkgs { inherit system; }; in
+        (pwPkgs.pipewire.override { bluezSupport = false; }).overrideAttrs (old:
+          audioPins.pinSrc pwPkgs.fetchFromGitLab "pipewire" audioPins.pipewire old // {
+            patches = builtins.filter
+              (p: !(pwPkgs.lib.hasInfix "libcamera-0.8-compat" (toString p))
+                  && !(pwPkgs.lib.hasInfix "0070-installed-tests-path" (toString p)))
+              old.patches
+              ++ [ ./nix/patches/pipewire-1.6.12-installed-tests-path.patch ];
+          });
+    in
     (flake-utils.lib.eachSystem [
       "x86_64-darwin"   # macOS Intel dev
       "aarch64-darwin"  # macOS Apple Silicon dev
@@ -178,16 +207,10 @@
             || pkgs.lib.hasPrefix (toString ./src/signal-gen) (toString path);
         };
 
-        # US-128: PipeWire 1.6.2 from nixpkgs-unstable with US-112 reload patch.
-        # nixos-25.11 ships PW 1.4.9; we upgrade source + nixpkgs patches from
-        # nixpkgs-unstable while keeping all build deps from nixos-25.11.
-        # The convolver-reload patch (1.6.2 version) uses the clean API:
-        # plugin_builtin.c, spa_loop_locked, control_changed callback.
-        pwUnstable = ((import nixpkgs-pw { inherit system; }).pipewire.override {
-          # Disable Bluetooth codecs — build deps from nixos-25.11 may lack
-          # ldacbt-dec and other BT libraries present in nixpkgs-unstable.
-          bluezSupport = false;
-        });
+        # US-128, F-554: PipeWire 1.6.12 (mkPipewire above: 26.11's recipe, the
+        # 1.6.12 source) with the US-112 reload patch (regenerated at 1.6.12;
+        # plugin_builtin.c, spa_loop_locked, control_changed).
+        pwUnstable = mkPipewire system;
         pipewire-patched = pkgs.pipewire.overrideAttrs (oldAttrs: {
           version = pwUnstable.version;
           src = pwUnstable.src;
@@ -426,7 +449,6 @@
           board-guard = import ./nix/checks/board-guard.nix {
             inherit pkgs;
             inherit (self) nixosConfigurations;
-            cachedKernel = (import nixpkgs { system = "aarch64-linux"; }).linuxPackages_rpi4.kernel;
           };
 
           # US-163 AC2a: offline test of the Pi 5 FAT generation prune.
@@ -511,11 +533,16 @@
           # audioconvert (-Ofast) and clamp plugins, stock PipeWire as the
           # negative control, plus the source tests at -O2 and -Ofast.
           pipewire-ftoi-nan = import ./nix/checks/pipewire-ftoi-nan.nix {
+            # B (F-554): pwUnstable is mkPipewire = 1.6.12, so pwSrc is the 1.6.12
+            # source; stock = nixos-26.11's unpatched pkgs.pipewire.
             inherit pkgs; pwSrc = pwUnstable.src; stock = pkgs.pipewire;
             patched = { local-demo = pipewire-patched; }
               // pkgs.lib.optionalAttrs (system == "aarch64-linux") {
                 pi5 = self.nixosConfigurations.mugge-pi5-deploy.config.services.pipewire.package; };
           };
+          # F-574: the USBStreamer clock selector -> Internal before PipeWire.
+          f574-usbstreamer-clock = import ./nix/checks/f574-usbstreamer-clock.nix {
+            inherit pkgs; inherit (self) nixosConfigurations; };
         };
 
         # -----------------------------------------------------------------
@@ -883,7 +910,16 @@
           # units can reference Nix store paths instead of ~/bin.
           rustPwArgs = {
             nativeBuildInputs = [ pkgs.pkg-config pkgs.llvmPackages.libclang ];
-            buildInputs = [ pkgs.pipewire ];
+            # F-554 (WS-B d4c8fd31, worker-10's finding): GM, level-bridge,
+            # pcm-bridge and signal-gen build against the PipeWire the Pi runs
+            # (1.6.12), not the plain pkgs.pipewire (on 25.11 that pulled
+            # pipewire-1.4.9 into the toplevel next to the 1.6.x daemon; on 26.11
+            # it would be an unpatched 1.6.11).
+            buildInputs = [ (import ./nix/pkgs/pipewire-system.nix {
+              inherit (pkgs) lib;
+              base = pkgs.pipewire;
+              recipe = pwUnstablePkg;
+            }) ];
             LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
             BINDGEN_EXTRA_CLANG_ARGS = builtins.toString [
               "-isystem ${pkgs.llvmPackages.libclang.lib}/lib/clang/${pkgs.llvmPackages.libclang.version}/include"
@@ -903,16 +939,17 @@
               || pkgs.lib.hasPrefix (toString ./src/signal-gen) (toString path);
           };
 
-          # US-128: PipeWire 1.6.2 from nixpkgs-unstable for NixOS overlay.
-          # Apply bluezSupport=false here so mesonFlags already have bluez
-          # disabled — the NixOS overlay inherits these flags directly.
-          pwUnstablePkg = ((import nixpkgs-pw { inherit system; }).pipewire.override {
-            bluezSupport = false;
-          });
+          # US-128, F-554: PipeWire 1.6.12 for the NixOS overlay (mkPipewire
+          # above; bluezSupport=false there, so mesonFlags already have bluez
+          # disabled — the NixOS overlay inherits these flags directly).
+          pwUnstablePkg = mkPipewire system;
 
           # Shared specialArgs for both NixOS configurations.
           sharedSpecialArgs = {
-            inherit pwUnstablePkg;
+            inherit pwUnstablePkg audioPins;
+            # WS-B: kernel-rt.nix builds the RT kernel from nixos-hardware's
+            # raspberry-pi/common/kernel.nix (26.11 removed linux_rpi4).
+            nixosHardware = nixos-hardware;
             pi4audio-packages = {
               graph-manager = pkgs.rustPlatform.buildRustPackage (rustPwArgs // {
                 pname = "pi4audio-graph-manager";
@@ -1035,13 +1072,16 @@
           # (Without the kexec phase nixos-anywhere connects as root@; the
           # installer allows root with the users.nix keys only. The first
           # reboot is a separate, announced step.)
+          # WS-B (Architect (c)): the bootstrap uses the same RT kernel as the
+          # full system, substituted from mugge cachix (pushed by the CI
+          # kernel workflow); nixos-26.11 has no cached RPi kernel any more.
           mugge-pi5-bootstrap = nixpkgs.lib.nixosSystem {
             inherit system;
+            specialArgs = { nixosHardware = nixos-hardware; };
             modules = [
               ./nix/nixos/base.nix
               {
                 mugge.bootstrap.minimal = true;
-                mugge.board.kernel.variant = "rpi-cached";
               }
             ] ++ pi5Modules;
           };
@@ -1050,6 +1090,7 @@
           # Usage: nix build .#nixosConfigurations.pi5-installer.config.system.build.pi5TrybootBundle
           pi5-installer = nixpkgs.lib.nixosSystem {
             inherit system;
+            specialArgs.installerKernelPackages = self.nixosConfigurations.mugge-pi5-deploy.config.boot.kernelPackages;
             modules = [ ./nix/nixos/boards/pi5/installer.nix ];
           };
 

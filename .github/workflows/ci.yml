@@ -301,6 +301,7 @@ jobs:
               run nix build --no-link --print-build-logs .#checks.aarch64-linux.mixxx-preseed         # US-183 AC2
               run nix build --no-link --print-build-logs .#checks.aarch64-linux.limiter-offline       # AE limiter r4 Q2
               run nix build --no-link --print-build-logs .#checks.aarch64-linux.pipewire-ftoi-nan     # F-626/F-632 built .so
+              run nix build --no-link --print-build-logs .#checks.aarch64-linux.f574-usbstreamer-clock # F-574
               ;;
             unit)    run nix run .#test-all ;;
             bridges)

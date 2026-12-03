@@ -40,6 +40,9 @@
 #    remain whenever >=2 exist (AC2a). "Newest other present" is the
 #    highest-numbered system-N-link whose id is not <new> and that is
 #    present in g/. Directories are only ever kept, never recreated.
+#    F-594 (Architect): the PINNED rollback generations (bootloader.nix
+#    pi5Pinned, <id8> names) are kept too, so a rollback survives on
+#    purpose, not by being the newest other present one.
 #    Then rewrites g/MAP.txt (profile generation -> id ->
 #    present/legacy/pruned).
 #
@@ -55,21 +58,29 @@
 # this code against fake directories. It holds no store path except its
 # PATH line; binPath is exported so the check can swap in host tools (and
 # a findmnt stub) and nothing else.
-{ lib, pkgs, idLen, container, KERNEL_CLASS_MAX, OVERLAY_CLASS_MAX, dtbs, configTemplate }:
+{ lib, pkgs, idLen, container, KERNEL_CLASS_MAX, OVERLAY_CLASS_MAX, dtbs, configTemplate
+, pinned ? [ ] }:
 
 let
   binPath = lib.makeBinPath [ pkgs.coreutils pkgs.gnused pkgs.util-linux ];
   # Case pattern for n characters of the Nix base32 alphabet (no e o t u).
   b32 = n: lib.concatStrings (lib.genList (_: "[0-9a-df-np-sv-z]") n);
+  # F-594: every pinned name is an <id8> (idLen Nix base32 characters).
+  pinnedOk = builtins.all (p: builtins.match "[0-9a-df-np-sv-z]{${toString idLen}}" p != null) pinned;
+  pinnedLine = "pinned=${lib.escapeShellArg (lib.concatStringsSep " " pinned)}";
   containerDir = lib.removeSuffix "/" container;
   templateFile = pkgs.writeText "pi5-config.txt" configTemplate;
 in
+assert lib.assertMsg pinnedOk "prune-gens: pinned generations must be <id8> names: ${toString pinned}";
 pkgs.writeShellScript "install-pi5-gen" ''
   set -euo pipefail
   export PATH=${binPath}
   export LC_ALL=C
+  # F-594: the pinned rollback generations (<id8>), never pruned.
+  ${pinnedLine}
 
   die() { echo "install-pi5-gen: $*" >&2; exit 1; }
+  ispinned() { for p in $pinned; do [ "$p" != "$1" ] || return 0; done; return 1; }
 
   usage="usage: install-pi5-gen <fw> <template> <profiles> <booted> <chosen> [--stage-only] <toplevel>"
   [ "$#" -ge 6 ] || die "$usage"
@@ -278,7 +289,12 @@ pkgs.writeShellScript "install-pi5-gen" ''
       name=$(basename "$d")
       case "$name" in
         "$id8"|"$prev8"|"$booted8"|"$chosen8"|"$alt8") ;;
-        ${b32 idLen}|${b32 idLen}.tmp) rm -rf "$d" ;;
+        ${b32 idLen}|${b32 idLen}.tmp)
+          if ispinned "$name"; then
+            echo "install-pi5-gen: keeping pinned rollback $name (F-594)" >&2
+          else
+            rm -rf "$d"
+          fi ;;
       esac
     done
   fi
@@ -340,4 +356,4 @@ pkgs.writeShellScript "install-pi5-gen" ''
     rmdir "$legacy" 2>/dev/null || true
     sync "$fw"
   fi
-'' // { inherit binPath templateFile configTemplate idLen container KERNEL_CLASS_MAX OVERLAY_CLASS_MAX dtbs; }
+'' // { inherit binPath templateFile configTemplate idLen container KERNEL_CLASS_MAX OVERLAY_CLASS_MAX dtbs pinned pinnedLine; }

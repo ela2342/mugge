@@ -5,7 +5,7 @@ venue. It covers everything from power-on through verified room correction and
 readiness to perform. The audience is the operator standing at the rig -- it is
 meant to be read sequentially, top to bottom, one step at a time.
 
-The web UI runs at `https://mugge.local/` (or the Pi's IP; port 443, and port 8080 directly).
+The web UI runs at `https://mugge.local/` (or the Pi's IP), on port 443 only (D-098, from Sprint B). An old `https://mugge.local:8080` bookmark no longer works; use `https://mugge.local/`.
 All steps that say "open" or "go to" refer to tabs in this interface.
 
 ---
@@ -103,6 +103,31 @@ appropriate crossover and protection filters.
 
 14. After activation, confirm in the Config tab that the active profile name
     matches what you selected and the channel assignments look correct.
+
+**Speakers without power data (D-123, D-124).** A speaker whose identity
+has no power data stays silent (gain 0, clamp 0) until you set its limiter
+or enter its power data. At the top of the Speakers section, one amber box
+per such speaker reads "⚠ No power data for <speaker>: this speaker stays
+silent until you set its limiter or enter its power data." The Activate
+result shows the same line for each of them. In the box, enter a value in
+"Limiter for <speaker> (dBFS)" (hint: "max <cap> dBFS (amp limit)") and
+press **Set limiter**. The note under the field reads "No power data for
+this speaker, so this value is not checked against it — only capped at the
+amp limit (<cap> dBFS)." A value above the cap is set to the cap, and the
+result says so: "Set to the amp limit, <cap> dBFS." The alternative, one
+line below: "Or enter its power (W, continuous) and impedance (Ω) from the
+data sheet below; the limiter is then computed for you."
+
+On a profile that is not active, the result reads "Saved. The new limit
+takes effect after the next Activate of this profile." On the active
+profile it reads "Saved. Publishing..." and the value is published like an
+Activate (step 13: it takes effect after the audio engine restart). The box
+then becomes the line "✎ Limiter for <speaker> set by you: <value> dBFS.
+Your value, not checked against this speaker." with a **Change** button. If
+the speaker also has power data, your value wins and the line shows both:
+"Limiter for <speaker> set by you (you: <value> dBFS; from data: <data>
+dBFS). Your value, not checked against this speaker." In the status bar the
+speaker's chip reads L off until a value is set, then L ✎ (step 32).
 
 If no existing profile matches your speakers, you can create a new one from
 the Config tab's speaker configuration section. This requires defining speaker

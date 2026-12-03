@@ -854,8 +854,9 @@ echo '{"cmd":"get_gate"}' | nc localhost 4002
 ```
 
 The typical venue setup workflow is: boot system (gate closed, all muted) -> load
-venue config -> run room correction measurements -> open gate -> perform. After the
-gig, closing the gate mutes all channels safely before power-down.
+venue config -> run room correction measurements -> apply the venue levels (F-609:
+**MUTED · Apply venue levels…**) -> perform. After the gig, MUTE mutes all channels
+safely before power-down.
 
 #### Quantum Switching
 
@@ -1611,7 +1612,7 @@ desktop view that would appear on a connected monitor, with full interactive con
 
 The pi4audio web UI provides a comprehensive dashboard for monitoring and controlling
 the audio system from any browser on the local network. Access it at
-`https://mugge/` (port 443, redirected to the service's 8080; `https://mugge:8080` works too).
+`https://mugge/` (port 443, redirected to the service's 8080; since D-098 the LAN cannot reach 8080 directly).
 On the Pi itself, use `https://localhost:8080` (the redirect is for inbound LAN traffic only).
 It runs as a systemd user service:
 
@@ -1883,7 +1884,7 @@ to change modes and quantum values.
 | Start Mixxx (DJ mode) | `pw-jack mixxx` (via labwc/VNC session) |
 | Start Reaper (Live mode) | `~/opt/REAPER/reaper` (via labwc/VNC session) |
 | Check system health | `~/bin/health-check` |
-| View web UI | Browse to `https://mugge/` (or `https://mugge:8080`) |
+| View web UI | Browse to `https://mugge/` (port 443) |
 | Connect via VNC | VNC client to `mugge:5900` |
 | Load venue config | `curl -sk -X POST https://localhost:8080/api/v1/venue/select -H 'Content-Type: application/json' -d '{"venue":"production"}'` |
 | Open audio gate | `curl -sk -X POST https://localhost:8080/api/v1/venue/gate/open` |

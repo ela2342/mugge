@@ -100,8 +100,18 @@ let
   # APPLIED test at the new length.
   OVERLAY_CLASS_MAX = 40;
 
+  # F-594 (Architect): rollback generations kept on purpose (<id8>), not by
+  # the accident of being the newest other present one. Each entry needs a
+  # reason; remove it once the rollback is no longer wanted.
+  pi5Pinned = [
+    "lxfvf6k4"  # 1b, Mixxx 2.5 via JACK (D-110 rollback)
+    "9v245cbq"  # rollback kept on the boot partition (D-110)
+    "7b61698i"  # the D-110 default boot, the rollback after Sprint B (Arch)
+  ];
+
   pruneGens = import ./prune-gens.nix {
     inherit lib pkgs idLen KERNEL_CLASS_MAX OVERLAY_CLASS_MAX;
+    pinned = pi5Pinned;
     container = pi5Container;
     dtbs = pi5Dtbs;
     configTemplate = configTxt "@ID@";
