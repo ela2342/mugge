@@ -15,7 +15,10 @@ plain (no xfail) loop on the local-demo stack:
     exists (missing == 0, actual == desired).
 
 Whether a cycle actually hits a reused id depends on PipeWire's allocator,
-so a pass is not proof of the mechanism; a failure is a real F-641. On a
+so a pass is not proof of the mechanism; a failure is a real F-641. Each
+cycle records whether a new convolver port got an old port's id (real
+reuse) and how many "F-641: dropped" lines GM logged; the end prints "id
+reuse seen in N of 10 cycles" (also as a warning, so a pass shows it). On a
 failure the test prints GM's reply (with missing_endpoints) and pw-link -l;
 the [stack] log in the job output carries GM's "F-641: dropped ... stale
 link proxy" lines. The helpers are copied from worker-9's F-626 harness
@@ -28,6 +31,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -58,6 +62,15 @@ def _node_ids(name: str) -> list:
     return [o["id"] for o in _pw_dump()
             if o.get("type") == "PipeWire:Interface:Node"
             and ((o.get("info") or {}).get("props") or {}).get("node.name") == name]
+
+
+def _port_ids(node_names) -> set:
+    """Ids of every port on the nodes with these names."""
+    objs = _pw_dump()
+    nodes = {o["id"] for o in objs if o.get("type") == "PipeWire:Interface:Node"
+             and ((o.get("info") or {}).get("props") or {}).get("node.name") in node_names}
+    return {o["id"] for o in objs if o.get("type") == "PipeWire:Interface:Port"
+            and ((o.get("info") or {}).get("props") or {}).get("node.id") in nodes}
 
 
 def _wait(pred, timeout: float, step: float = 0.2) -> bool:
@@ -114,6 +127,45 @@ class _Chain:
             assert _gm("watchdog_unlatch").get("ok"), "watchdog_unlatch failed"
 
 
+DROP_MARK = "F-641: dropped"
+
+
+def _gm_log_path():
+    """GM's log file (its stderr/stdout redirect), found through /proc, or
+    None (no Linux /proc, or GM logs to a pipe). The local-demo stack sends
+    GM's output into the runner's start log."""
+    proc = Path("/proc")
+    if not proc.is_dir():
+        return None
+    for pid in proc.iterdir():
+        if not pid.name.isdigit():
+            continue
+        try:
+            argv0 = (pid / "cmdline").read_bytes().split(b"\0")[0]
+        except OSError:
+            continue
+        if not argv0.endswith(b"pi4audio-graph-manager"):
+            continue
+        for fd in ("2", "1"):
+            try:
+                target = os.readlink(pid / "fd" / fd)
+            except OSError:
+                continue
+            if os.path.isfile(target):
+                return target
+    return None
+
+
+def _drops_since(path, offset):
+    """(GM's "F-641: dropped" lines after ``offset``, the new offset)."""
+    if path is None:
+        return 0, offset
+    with open(path, "rb") as fh:
+        fh.seek(offset)
+        text = fh.read()
+    return text.count(DROP_MARK.encode()), offset + len(text)
+
+
 def _settle(mode: str) -> dict:
     epoch = _gm("set_mode", mode=mode).get("epoch", 0)
     return _gm("await_settled", since_epoch=epoch, timeout_ms=SETTLE_TIMEOUT_MS,
@@ -122,15 +174,31 @@ def _settle(mode: str) -> dict:
 
 def test_f641_every_dj_link_after_repeated_convolver_recreations(ensure_dj_mode):
     chain = _Chain()
+    log_path = _gm_log_path()
+    log_offset = os.path.getsize(log_path) if log_path else 0
+    reuse_cycles = []
     first = _settle("dj")
     assert first.get("missing") == 0, f"DJ links incomplete before any recreation: {first}"
     desired = first.get("desired")
     assert desired, f"no desired DJ links: {first}"
     for cycle in range(1, CYCLES + 1):
+        old_ports = _port_ids((CONVOLVER, CONVOLVER_OUT))
         chain.recreate()
         standby = _settle("standby")
         assert standby.get("cmd") == "await_settled", f"cycle {cycle}: standby: {standby}"
         after = _settle("dj")
+        # The Arch / CM: record per cycle whether this run actually hit
+        # PipeWire id REUSE (a new convolver port got an old port's id); not
+        # asserted, since reuse is not guaranteed per run. GM's "F-641:
+        # dropped" lines come on every cycle (each removed link drops its
+        # own key), so they show the cleanup, not the reuse.
+        new_ports = _port_ids((CONVOLVER, CONVOLVER_OUT))
+        reused = sorted(old_ports & new_ports)
+        if reused:
+            reuse_cycles.append(cycle)
+        drops, log_offset = _drops_since(log_path, log_offset)
+        print(f"F-641 cycle {cycle}: reused port ids {reused}; {drops} stale-proxy "
+              f"drop line(s); DJ links {after.get('actual')}/{after.get('desired')}")
         if after.get("missing") != 0 or after.get("actual") != after.get("desired"):
             links = subprocess.run(["pw-link", "-l"], capture_output=True, text=True,
                                    timeout=10).stdout
@@ -143,3 +211,8 @@ def test_f641_every_dj_link_after_repeated_convolver_recreations(ensure_dj_mode)
             f"missing_endpoints {after.get('missing_endpoints')})")
         assert after.get("actual") == after.get("desired") == desired, (
             f"F-641 cycle {cycle}/{CYCLES}: {after}")
+    summary = (f"F-641: id reuse seen in {len(reuse_cycles)} of {CYCLES} cycles "
+               f"(cycles {reuse_cycles}; GM log {'unknown' if log_path is None else log_path})")
+    print(summary)
+    # A passing test's prints are hidden in CI; the warnings summary is not.
+    warnings.warn(UserWarning(summary))
