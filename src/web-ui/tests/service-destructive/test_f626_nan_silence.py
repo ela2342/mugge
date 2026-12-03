@@ -147,10 +147,16 @@ def test_nan_reaches_the_sink_as_exactly_zero(local_demo_url, ensure_dj_mode, ga
                 rawdata = raw.read(min_frames=RATE // 2)
             data = cap.read(min_frames=RATE)
         rt = rawdata[-RATE // 2:]
-        print(f"F-626 gate {gate}: F32 chain output during NaN per channel: " + str({
+        raw_stats = {
             ch: {"nan": int(np.isnan(rt[:, ch]).sum()), "inf": int(np.isinf(rt[:, ch]).sum()),
                  "finite_nonzero": int(np.count_nonzero(np.isfinite(rt[:, ch]) & (rt[:, ch] != 0)))}
-            for ch in range(CH)}))
+            for ch in range(CH)}
+        print(f"F-626 gate {gate}: F32 chain output during NaN per channel: {raw_stats}")
+        # F-632 (AE 6cebac8e): with a backstop clamp last on all 8 channels,
+        # the chain output itself is exactly 0.0 in F32 (any consumer), not
+        # only after the f32 -> s32 conversion.
+        raw_bad = {ch: v for ch, v in raw_stats.items() if v["nan"] or v["inf"] or v["finite_nonzero"]}
+        assert not raw_bad, f"gate {gate}: the F32 chain output is not exactly 0 during NaN: {raw_bad}"
         head = data[HEAD]
         head_peak = np.abs(head.astype(np.int64)).max(axis=0)
         print(f"F-626 gate {gate}: same-capture tone peaks before the NaN: {head_peak.tolist()}")

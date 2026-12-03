@@ -506,6 +506,14 @@ let
             && countIn ''"clamp_${ch}:Out"'' convCode == 1)
           (builtins.attrNames limChains)
         && lib.hasInfix ''outputs = [ "clamp_left_hp:Out" "clamp_right_hp:Out" "clamp_sub1_lp:Out" "clamp_sub2_lp:Out"'' convCode; }
+    { name = "a backstop clamp is the LAST stage on ALL 8 channels; HP/IEM clamps at +-1.0 (F-632, AE 6cebac8e)"; ok =
+        lib.all (ch: countIn ''output = "clamp_${ch}:Out"'' convCode == 0
+            && countIn ''"clamp_${ch}:Out"'' convCode == 1
+            && countIn ''output = "gain_${ch}:Out" input = "clamp_${ch}:In"'' convCode == 1
+            && countIn ''name = clamp_${ch} label = clamp control = { "Min" = -1.0 "Max" = 1.0 }'' convCode == 1)
+          [ "hp_l" "hp_r" "iem_l" "iem_r" ]
+        && lib.hasInfix (''outputs = [ "clamp_left_hp:Out" "clamp_right_hp:Out" "clamp_sub1_lp:Out" "clamp_sub2_lp:Out" ''
+             + ''"clamp_hp_l:Out" "clamp_hp_r:Out" "clamp_iem_l:Out" "clamp_iem_r:Out" ]'') convCode; }
     { name = "PipeWire gets the LSP plugins (extraLv2Packages -> LV2_PATH)"; ok =
         builtins.any (p: (p.pname or "") == "lsp-plugins") c.services.pipewire.extraLv2Packages
         && lib.hasSuffix "/lib/lv2" lv2; }

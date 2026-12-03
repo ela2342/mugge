@@ -172,13 +172,14 @@ class TestProductionFilterChainConfig(unittest.TestCase):
 
     def test_outputs_after_the_limiters(self):
         """Limiter r4: speaker outputs come from the backstop clamps after
-        the limiters (gain -> limiter -> clamp); HP/IEM from their gains."""
+        the limiters (gain -> limiter -> clamp); F-632 (AE 6cebac8e): HP/IEM
+        from their +-1.0 backstop clamps after the gains."""
         import re
         block = re.search(r"outputs\s*=\s*\[(.*?)\]", self.config, re.S).group(1)
         outs = re.findall(r'"([^"]+)"', block)
         self.assertEqual(outs, [
             "clamp_left_hp:Out", "clamp_right_hp:Out", "clamp_sub1_lp:Out", "clamp_sub2_lp:Out",
-            "gain_hp_l:Out", "gain_hp_r:Out", "gain_iem_l:Out", "gain_iem_r:Out"])
+            "clamp_hp_l:Out", "clamp_hp_r:Out", "clamp_iem_l:Out", "clamp_iem_r:Out"])
 
     def test_capture_is_audio_sink(self):
         self.assertIn("Audio/Sink", self.config)
